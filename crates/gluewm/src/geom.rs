@@ -178,6 +178,21 @@ pub fn magnet(pos: (i32, i32), size: (i32, i32), area: Rect, strength: i32) -> (
     )
 }
 
+/// Pull a single window edge at coordinate `edge` onto `lo` or `hi` (the two
+/// edges of the area on that axis) when it is within `strength` px of one.
+/// Used while resizing, where only the dragged edge may move.
+pub fn magnet_edge(edge: i32, lo: i32, hi: i32, strength: i32) -> i32 {
+    if strength <= 0 {
+        edge
+    } else if (edge - lo).abs() <= strength {
+        lo
+    } else if (edge - hi).abs() <= strength {
+        hi
+    } else {
+        edge
+    }
+}
+
 /// Clamp a window size to the client's min/max hints (0 = no hint) and to a
 /// sane lower bound so a window can never be resized into nothing.
 pub fn clamp_size(w: i32, h: i32, hints: (i32, i32, i32, i32)) -> (i32, i32) {
@@ -308,6 +323,15 @@ mod tests {
         assert_eq!(magnet((1515, 725), (400, 300), area, 12), (1520, 732));
         assert_eq!(magnet((-10, -5), (400, 300), area, 12), (0, 0));
         assert_eq!(magnet((8, 8), (400, 300), area, 0), (8, 8));
+    }
+
+    #[test]
+    fn edge_magnetism() {
+        assert_eq!(magnet_edge(1910, 0, 1920, 12), 1920);
+        assert_eq!(magnet_edge(1930, 0, 1920, 12), 1920);
+        assert_eq!(magnet_edge(-7, 0, 1920, 12), 0);
+        assert_eq!(magnet_edge(1900, 0, 1920, 12), 1900);
+        assert_eq!(magnet_edge(1910, 0, 1920, 0), 1910);
     }
 
     #[test]

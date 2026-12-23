@@ -1211,25 +1211,71 @@ impl Wm {
                 edges,
                 start,
             }) => {
+                // Where the dragged edges would land without magnetism; an
+                // axis that is not being resized keeps its start edges.
+                let mut left = start.x;
+                let mut right = start.right();
+                let mut top = start.y;
+                let mut bottom = start.bottom();
+
+                if edges & EDGE_RIGHT != 0 {
+                    right += dx;
+                } else if edges & EDGE_LEFT != 0 {
+                    left += dx;
+                }
+
+                if edges & EDGE_BOTTOM != 0 {
+                    bottom += dy;
+                } else if edges & EDGE_TOP != 0 {
+                    top += dy;
+                }
+
+                // The dragged edges stick to the screen edges and the panel
+                // of the monitor the dragged edge or corner is on, falling
+                // back to the window's monitor when it is off every screen.
+                let (cx, cy) = start.center();
+                let (mut probe_x, mut probe_y) = (cx, cy);
+
+                if edges & EDGE_RIGHT != 0 {
+                    probe_x = right;
+                } else if edges & EDGE_LEFT != 0 {
+                    probe_x = left;
+                }
+
+                if edges & EDGE_BOTTOM != 0 {
+                    probe_y = bottom;
+                } else if edges & EDGE_TOP != 0 {
+                    probe_y = top;
+                }
+
+                let area = self
+                    .output_at(probe_x, probe_y)
+                    .or_else(|| self.output_at(cx, cy))
+                    .and_then(|o| self.output(o))
+                    .map(|o| o.work_area().inset(self.cfg.appearance.border_width));
+
+                if let Some(area) = area {
+                    let strength = self.cfg.snap.magnet;
+
+                    if edges & EDGE_RIGHT != 0 {
+                        right = geom::magnet_edge(right, area.x, area.right(), strength);
+                    } else if edges & EDGE_LEFT != 0 {
+                        left = geom::magnet_edge(left, area.x, area.right(), strength);
+                    }
+
+                    if edges & EDGE_BOTTOM != 0 {
+                        bottom = geom::magnet_edge(bottom, area.y, area.bottom(), strength);
+                    } else if edges & EDGE_TOP != 0 {
+                        top = geom::magnet_edge(top, area.y, area.bottom(), strength);
+                    }
+                }
+
                 let Some(w) = self.window_mut(window) else {
                     return;
                 };
 
                 let mut r = start;
-
-                if edges & EDGE_RIGHT != 0 {
-                    r.w = start.w + dx;
-                } else if edges & EDGE_LEFT != 0 {
-                    r.w = start.w - dx;
-                }
-
-                if edges & EDGE_BOTTOM != 0 {
-                    r.h = start.h + dy;
-                } else if edges & EDGE_TOP != 0 {
-                    r.h = start.h - dy;
-                }
-
-                (r.w, r.h) = geom::clamp_size(r.w, r.h, w.hints);
+                (r.w, r.h) = geom::clamp_size(right - left, bottom - top, w.hints);
 
                 if edges & EDGE_LEFT != 0 {
                     r.x = start.right() - r.w;

@@ -39,7 +39,7 @@ corner_size = 240
 # Fill color of the preview rectangle shown while dragging into a snap zone.
 preview_color = "#4c9df340"
 # Window edges "stick" to the screen edges and the panel when a moved
-# window gets within this many pixels of them. 0 disables it.
+# or resized window gets within this many pixels of them. 0 disables it.
 magnet = 12
 # Dragging to the top edge gives the top half. Set to true to maximize
 # instead (the Windows / KDE behaviour).

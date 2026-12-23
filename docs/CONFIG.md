@@ -51,7 +51,7 @@ Colors are written `"#rrggbb"` or `"#rrggbbaa"` (the last pair is opacity).
 | `edge_threshold` | `16`          | How close (px) the pointer must get to a screen edge during a drag to snap. |
 | `corner_size`    | `240`         | How far (px) from a screen corner, along either edge, still means "corner" (quarter) rather than "half". |
 | `preview_color`  | `"#4c9df340"` | Fill of the rectangle previewing where the window will land. |
-| `magnet`         | `12`          | While moving a window, its edges stick to the screen edges and the panel when within this many px. `0` turns it off. |
+| `magnet`         | `12`          | While moving or resizing a window, its edges stick to the screen edges and the panel when within this many px. `0` turns it off. |
 | `top_maximizes`  | `false`       | `true`: dragging to the top edge maximizes instead of snapping to the top half. |
 
 Edges shared with a neighbouring monitor do not snap, so windows can be
@@ -153,6 +153,7 @@ its keys to `"none"`.
 | XF86AudioRaiseVolume / LowerVolume | `spawn wpctl set-volume ... 1%+` / `1%-` |
 | XF86AudioMute, XF86AudioMicMute | `spawn wpctl set-mute ... toggle` |
 | XF86AudioPlay / Pause / Next / Prev / Stop | `spawn playerctl ...` |
+| Super + l | `spawn swaylock -f -c 000000` (lock the screen; any ext-session-lock client works: swaylock, hyprlock, gtklock, ...) |
 | Super + Shift + r | `reload` |
 | Super + Shift + p | `spawn pkill -x glue-panel` (restart the panel) |
 | Super + Shift + e | `exit` |

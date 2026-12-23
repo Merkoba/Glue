@@ -44,8 +44,8 @@ screen edge:
 
 A translucent rectangle shows where the window will land before you let go.
 A corner counts when the pointer touches an edge within 240 px of the corner,
-so you can slide into it along either edge. While moving, window edges
-stick lightly to the screen edges and the panel. Dragging a snapped or maximized
+so you can slide into it along either edge. While moving or resizing, window
+edges stick lightly to the screen edges and the panel. Dragging a snapped or maximized
 window pulls it loose at its previous floating size.
 
 The numpad does the same from the keyboard, laid out like the screen:
