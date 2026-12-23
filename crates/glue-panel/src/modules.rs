@@ -91,27 +91,9 @@ pub fn volume(hub: &Rc<Hub>) -> gtk::Widget {
     audio.changed.connect(update);
     let a = audio.clone();
     ind.button.connect_clicked(move |_| a.toggle_mute());
-    let step = hub.cfg.panel.volume_step as i32;
-    let max = hub.cfg.panel.volume_max;
-    let scroll = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::VERTICAL);
-    let pending = Cell::new(0.0f64);
-    let a = audio.clone();
+    ind.button
+        .add_controller(volume_scroll(hub, &audio, || true));
 
-    scroll.connect_scroll(move |_, _, dy| {
-        // Mice report whole notches, touchpads many small fractions.
-        let mut total = pending.get() + dy;
-
-        while total.abs() >= 1.0 {
-            let direction = if total < 0.0 { 1 } else { -1 };
-            a.step(direction * step, max);
-            total -= total.signum();
-        }
-
-        pending.set(total);
-        glib::Propagation::Stop
-    });
-
-    ind.button.add_controller(scroll);
     let mixer = hub.cfg.panel.mixer_command.clone();
 
     if !mixer.is_empty() {
@@ -122,6 +104,90 @@ pub fn volume(hub: &Rc<Hub>) -> gtk::Widget {
     }
 
     ind.button.upcast()
+}
+
+/// A scroll controller that steps the volume, for scrolls where `accept`
+/// returns true; other scrolls propagate.
+fn volume_scroll(
+    hub: &Rc<Hub>,
+    audio: &Rc<crate::audio::Audio>,
+    accept: impl Fn() -> bool + 'static,
+) -> gtk::EventControllerScroll {
+    let step = hub.cfg.panel.volume_step as i32;
+    let max = hub.cfg.panel.volume_max;
+    let scroll = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::VERTICAL);
+    let pending = Cell::new(0.0f64);
+    let audio = audio.clone();
+
+    scroll.connect_scroll(move |_, _, dy| {
+        if !accept() {
+            return glib::Propagation::Proceed;
+        }
+
+        // Mice report whole notches, touchpads many small fractions.
+        let mut total = pending.get() + dy;
+
+        while total.abs() >= 1.0 {
+            let direction = if total < 0.0 { 1 } else { -1 };
+            audio.step(direction * step, max);
+            total -= total.signum();
+        }
+
+        pending.set(total);
+        glib::Propagation::Stop
+    });
+
+    scroll
+}
+
+/// Lets the wheel change the volume anywhere from the volume indicator's
+/// left edge to the screen's right edge, over the full panel height, so the
+/// bottom-right corner works without aiming at the indicator itself.
+/// `volume` must be the rightmost widget of `bar`.
+pub fn volume_corner(hub: &Rc<Hub>, bar: &gtk::Widget, volume: &gtk::Widget) {
+    let Some(audio) = hub.audio.clone() else {
+        return;
+    };
+
+    // Scroll signals carry no position, so track the pointer separately.
+    let pointer_x = Rc::new(Cell::new(None::<f64>));
+    let motion = gtk::EventControllerMotion::new();
+
+    {
+        let pointer_x = pointer_x.clone();
+        motion.connect_enter(move |_, x, _| pointer_x.set(Some(x)));
+    }
+
+    {
+        let pointer_x = pointer_x.clone();
+        motion.connect_motion(move |_, x, _| pointer_x.set(Some(x)));
+    }
+
+    {
+        let pointer_x = pointer_x.clone();
+        motion.connect_leave(move |_| pointer_x.set(None));
+    }
+
+    bar.add_controller(motion);
+    let bar_weak = bar.downgrade();
+    let volume_weak = volume.downgrade();
+
+    // Scrolls on the indicator itself are handled (and stopped) by its own
+    // controller; this one only sees the margins and gaps around it.
+    let accept = move || {
+        let (Some(bar), Some(volume), Some(x)) =
+            (bar_weak.upgrade(), volume_weak.upgrade(), pointer_x.get())
+        else {
+            return false;
+        };
+
+        volume.is_visible()
+            && volume
+                .compute_bounds(&bar)
+                .is_some_and(|b| x >= b.x() as f64)
+    };
+
+    bar.add_controller(volume_scroll(hub, &audio, accept));
 }
 
 // ----- shared applet pieces -----------------------------------------------

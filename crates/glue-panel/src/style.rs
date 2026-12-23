@@ -32,10 +32,11 @@ tooltip, tooltip label { font-size: @FONT@px; }
 
 /* Taskbar */
 /* The button fills the whole panel height with no gaps between items, so
-   the screen corner and edges are clickable; the pill is the inner body. */
+   the screen corner and edges are clickable; the square highlight is the
+   inner body. */
 button.task { padding: 0; margin: 0; border-radius: 0; }
 button.task, button.task:hover, button.task:active, button.task:checked { background: none; }
-.task-body { margin: 4px 2px; border-radius: 9px; }
+.task-body { margin: 4px 2px; border-radius: 0; }
 button.task:first-child { min-width: @ITEM_FIRST@px; }
 button.task:first-child .task-body { margin-left: 6px; }
 button.task:hover .task-body { background-color: @FG_08@; }

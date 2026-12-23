@@ -98,6 +98,7 @@ one the pointer is on if you moved the pointer to another monitor since.
 | Super + Space      | launcher (`rofi -show drun -show-icons`) |
 | Super + Return     | terminal (`alacritty`)         |
 | Super + Shift + Backspace | next keyboard layout    |
+| Super + L          | lock the screen (`swaylock`)   |
 | Super + Shift + R  | reload `config.toml`           |
 | Super + Shift + P  | restart the panel              |
 | Super + Shift + E  | end the session                |
@@ -122,15 +123,17 @@ Volume and media keys work out of the box (through `wpctl` and `playerctl`).
   NetworkManager.
 - **Bluetooth** – click for devices; click one to pair, connect or
   disconnect. Uses BlueZ.
-- **Volume** – `Vol: 88%`. Scroll over it to change, click to mute. Uses the
-  PulseAudio API, which PipeWire provides.
+- **Volume** – `Vol: 88%`. Scroll over it to change, click to mute. When it is
+  the last module, scrolling anywhere in the bottom-right corner (right of its
+  left edge) changes the volume too. Uses the PulseAudio API, which PipeWire
+  provides.
 
 ## Installing
 
 ### Requirements
 
 At run time: [river] 0.4 or newer, and for the full experience `rofi`,
-`wpctl` (WirePlumber), `playerctl`, NetworkManager and BlueZ. An icon theme
+`swaylock`, `wpctl` (WirePlumber), `playerctl`, NetworkManager and BlueZ. An icon theme
 with symbolic icons (Adwaita, Breeze, Papirus, ...) should be installed.
 
 To build: Rust 1.85 or newer, pkg-config, and the development files of
@@ -153,8 +156,10 @@ your system configuration and register the package as a session:
 { inputs, pkgs, ... }:
 let glue = inputs.glue.packages.${pkgs.system}.default; in
 {
-  environment.systemPackages = [ glue pkgs.rofi pkgs.playerctl ];
+  environment.systemPackages = [ glue pkgs.rofi pkgs.playerctl pkgs.swaylock ];
   services.displayManager.sessionPackages = [ glue ];
+  # swaylock needs a PAM service to check the password.
+  security.pam.services.swaylock = { };
 }
 ```
 

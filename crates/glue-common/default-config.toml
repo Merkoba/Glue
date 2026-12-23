@@ -155,6 +155,9 @@ pointer_speed = 0.0
 "XF86AudioStop" = "spawn playerctl stop"
 
 # Session.
+# Lock the screen (any ext-session-lock client works: swaylock, hyprlock, gtklock, ...).
+"Super+l" = "spawn swaylock -f -c 000000"
+
 "Super+Shift+r" = "reload"
 # Restart the panel (glue-session starts it again right away).
 "Super+Shift+p" = "spawn pkill -x glue-panel"

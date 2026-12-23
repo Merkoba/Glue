@@ -122,25 +122,39 @@ fn build_panel(
     right.add_css_class("modules");
     right.append(&config_warning(hub, config_error.clone()));
     let mut tray_view = None;
+    let mut last_module = None;
 
     for module in &cfg.modules {
-        match module.as_str() {
+        let widget = match module.as_str() {
             "tray" => {
                 let view = tray::TrayView::new(hub);
-                right.append(&view.widget);
+                let widget = view.widget.clone().upcast::<gtk::Widget>();
                 tray_view = Some(view);
+                widget
             }
-            "layout" => right.append(&modules::layout(hub)),
-            "wifi" => right.append(&modules::wifi(hub)),
-            "bluetooth" => right.append(&modules::bluetooth(hub)),
-            "volume" => right.append(&modules::volume(hub)),
-            other => log::warn!("unknown panel module {other:?}"),
-        }
+            "layout" => modules::layout(hub),
+            "wifi" => modules::wifi(hub),
+            "bluetooth" => modules::bluetooth(hub),
+            "volume" => modules::volume(hub),
+            other => {
+                log::warn!("unknown panel module {other:?}");
+                continue;
+            }
+        };
+
+        right.append(&widget);
+        last_module = Some((module.as_str(), widget));
     }
 
     let bar = gtk::CenterBox::new();
     bar.set_start_widget(Some(&taskbar.widget));
     bar.set_end_widget(Some(&right));
+
+    // With volume in the corner, the wheel works anywhere in that corner.
+    if let Some(("volume", volume)) = &last_module {
+        modules::volume_corner(hub, bar.upcast_ref(), volume);
+    }
+
     window.set_child(Some(&bar));
     window.present();
 
