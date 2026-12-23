@@ -47,7 +47,7 @@ crates/gluewm
   src/ipc_server.rs          Unix socket server: clients, subscriptions, replies
 
 crates/gluectl
-  src/main.rs                commands: state, watch, default-config, [-w id] <action ...>
+  src/main.rs                commands: state, watch, layout, default-config, [-w id] <action ...>
 
 crates/glue-panel
   src/main.rs                Hub (shared services), per-monitor layer-shell windows, CSS, config warning
@@ -75,6 +75,7 @@ IPC  (JSON lines over $XDG_RUNTIME_DIR/glue-$WAYLAND_DISPLAY.sock or $GLUE_SOCKE
   types           glue-common/src/ipc.rs
   server          gluewm/src/ipc_server.rs -> handled in gluewm/src/main.rs
   subscribe/get   -> Wm::ipc_state / broadcast_state (wm.rs)
+  layout          -> Wm::ipc_layout (wm.rs): outputs and on-screen window rectangles, asked by jabo (screenshots)
   action          -> Action::parse (action.rs) -> Wm::run_action (wm/actions.rs)
   clients         glue-panel/src/wmclient.rs, gluectl/src/main.rs
 

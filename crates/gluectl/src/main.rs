@@ -11,6 +11,7 @@ Usage:
   gluectl -w <id> <action...>    run an action on a specific window
   gluectl state                  print the current state as JSON
   gluectl watch                  print the state every time it changes
+  gluectl layout                 print where the monitors and windows are as JSON
   gluectl default-config         print the built-in default configuration
 
 Actions are the same as in config.toml key bindings, for example:
@@ -61,6 +62,8 @@ fn run() -> Result<(), String> {
         Request::Subscribe
     } else if args[0] == "state" && args.len() == 1 {
         Request::Get
+    } else if args[0] == "layout" && args.len() == 1 {
+        Request::Layout
     } else {
         Request::Action {
             action: args.join(" "),
@@ -84,6 +87,12 @@ fn run() -> Result<(), String> {
                 };
 
                 let text = text.map_err(|e| format!("cannot print the state: {e}"))?;
+                println!("{text}");
+            }
+            Ok(Reply::Layout(layout)) => {
+                let text = serde_json::to_string_pretty(&layout)
+                    .map_err(|e| format!("cannot print the layout: {e}"))?;
+
                 println!("{text}");
             }
             Ok(Reply::Ok) => {}

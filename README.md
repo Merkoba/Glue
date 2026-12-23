@@ -250,6 +250,7 @@ gluectl workspace 3
 gluectl -w 12 toggle-above       # act on a specific window id
 gluectl state                    # windows, monitors, workspaces as JSON
 gluectl watch                    # one JSON line per change, for scripts
+gluectl layout                   # where the monitors and the windows on screen are, as JSON
 ```
 
 The same socket (`$XDG_RUNTIME_DIR/glue-$WAYLAND_DISPLAY.sock`, one JSON

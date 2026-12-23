@@ -39,6 +39,7 @@ fn autostart(cfg: &Config) {
 fn handle_incoming(wm: &mut Wm, incoming: Incoming) {
     let (client, reply) = match incoming {
         Incoming::Get { client } => (client, Reply::State(wm.ipc_state())),
+        Incoming::Layout { client } => (client, Reply::Layout(wm.ipc_layout())),
         Incoming::Action {
             client,
             action,

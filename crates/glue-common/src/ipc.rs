@@ -3,7 +3,7 @@
 //! A Unix stream socket carrying one JSON object per line in each direction.
 //! Clients send [`Request`]s. gluewm answers each `action` and `get` with one
 //! [`Reply`]; after `subscribe` it additionally pushes a `state` reply every
-//! time something changes.
+//! time something changes. `layout` is answered with one `layout` reply.
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -15,6 +15,10 @@ pub enum Request {
     Subscribe,
     /// Send the current state once.
     Get,
+    /// Say once where the monitors and the visible windows are on screen
+    /// (for screenshot tools and the like). Not part of the state, so that
+    /// moving a window does not wake every subscriber.
+    Layout,
     /// Run an action (same grammar as key bindings), optionally on a
     /// specific window instead of the focused one.
     Action {
@@ -28,6 +32,7 @@ pub enum Request {
 #[serde(tag = "type", rename_all = "kebab-case")]
 pub enum Reply {
     State(State),
+    Layout(Layout),
     Ok,
     Error { message: String },
 }
@@ -99,6 +104,35 @@ pub struct WindowState {
     pub minimized: bool,
     /// Windows with a parent are dialogs; taskbars usually skip them.
     pub has_parent: bool,
+}
+
+/// A rectangle in the compositor's logical coordinates, the ones the
+/// outputs are positioned in.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Rect {
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+}
+
+/// Where things are on screen right now.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Layout {
+    pub outputs: Vec<OutputState>,
+    /// The windows that are shown, topmost first.
+    pub windows: Vec<WindowLayout>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct WindowLayout {
+    pub id: u64,
+    pub output: Option<u64>,
+    pub focused: bool,
+    /// The whole window: content, title bar and border.
+    pub frame: Rect,
+    /// What the application draws.
+    pub content: Rect,
 }
 
 /// Path of gluewm's socket for the current Wayland session.

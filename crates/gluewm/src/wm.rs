@@ -612,24 +612,72 @@ impl Wm {
 
     // ----- IPC -----------------------------------------------------------
 
-    pub fn ipc_state(&self) -> ipc::State {
+    fn ipc_outputs(&self) -> Vec<ipc::OutputState> {
         let active = self.fallback_output();
 
-        ipc::State {
-            outputs: self
-                .outputs
-                .iter()
-                .map(|o| ipc::OutputState {
-                    id: o.id,
-                    name: self.wl_output_of(o).and_then(|e| e.connector.clone()),
-                    x: o.rect.x,
-                    y: o.rect.y,
-                    width: o.rect.w,
-                    height: o.rect.h,
-                    workspace: o.workspace,
-                    active: Some(o.id) == active,
+        self.outputs
+            .iter()
+            .map(|o| ipc::OutputState {
+                id: o.id,
+                name: self.wl_output_of(o).and_then(|e| e.connector.clone()),
+                x: o.rect.x,
+                y: o.rect.y,
+                width: o.rect.w,
+                height: o.rect.h,
+                workspace: o.workspace,
+                active: Some(o.id) == active,
+            })
+            .collect()
+    }
+
+    /// Where the outputs and the windows on screen are, topmost window
+    /// first. Windows that are hidden or were never positioned are left out.
+    pub fn ipc_layout(&self) -> ipc::Layout {
+        let windows = self
+            .render_order()
+            .into_iter()
+            .rev()
+            .filter_map(|id| self.window(id))
+            .filter(|w| w.sent.shown == Some(true))
+            .filter_map(|w| {
+                // river places a fullscreen window itself: over its output.
+                let content = if w.fullscreen {
+                    self.output_of(w)?.rect
+                } else {
+                    w.shown_rect()?
+                };
+
+                // The width is 0 where no border is drawn. The title bar
+                // has the border around its own top.
+                let border = w.sent.border.map_or(0, |(_, width, _)| width);
+                let top = self.titlebar(w) + border;
+
+                let frame = Rect::new(
+                    content.x - border,
+                    content.y - top,
+                    content.w + 2 * border,
+                    content.h + top + border,
+                );
+
+                Some(ipc::WindowLayout {
+                    id: w.id,
+                    output: w.output,
+                    focused: self.focus == Some(w.id),
+                    frame: frame.into(),
+                    content: content.into(),
                 })
-                .collect(),
+            })
+            .collect();
+
+        ipc::Layout {
+            outputs: self.ipc_outputs(),
+            windows,
+        }
+    }
+
+    pub fn ipc_state(&self) -> ipc::State {
+        ipc::State {
+            outputs: self.ipc_outputs(),
             windows: self
                 .windows
                 .iter()

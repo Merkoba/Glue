@@ -78,6 +78,9 @@ pub enum Incoming {
     Get {
         client: usize,
     },
+    Layout {
+        client: usize,
+    },
     Action {
         client: usize,
         action: String,
@@ -209,6 +212,7 @@ impl IpcServer {
                     out.push(Incoming::Get { client: slot });
                 }
                 Ok(Request::Get) => out.push(Incoming::Get { client: slot }),
+                Ok(Request::Layout) => out.push(Incoming::Layout { client: slot }),
                 Ok(Request::Action { action, window }) => out.push(Incoming::Action {
                     client: slot,
                     action,

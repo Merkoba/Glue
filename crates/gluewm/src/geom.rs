@@ -52,6 +52,17 @@ impl Rect {
     }
 }
 
+impl From<Rect> for glue_common::ipc::Rect {
+    fn from(r: Rect) -> Self {
+        glue_common::ipc::Rect {
+            x: r.x,
+            y: r.y,
+            width: r.w,
+            height: r.h,
+        }
+    }
+}
+
 /// The part of `area` covered by a snap zone. Halves and quarters share
 /// their split lines exactly, so neighbouring snapped windows tile without
 /// overlap or a one pixel hole when the area has an odd size.
