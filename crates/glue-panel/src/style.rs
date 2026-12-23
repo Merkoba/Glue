@@ -115,6 +115,45 @@ popover.glue-applet button.row-extra { min-width: 44px; min-height: 44px; paddin
 .clock-time { font-size: @FONT_HUGE@px; font-weight: bold; font-feature-settings: "tnum"; padding: 0 12px; }
 .clock-date { opacity: 0.75; padding: 0 12px 2px 12px; }
 
+/* Notifications: the popups, and the history in the clock popup */
+window.glue-notify { background: transparent; font-size: @FONT@px; color: @FG@; }
+window.glue-notify button {
+  background: none;
+  box-shadow: none;
+  border: none;
+  color: @FG@;
+  font-weight: normal;
+  transition: none;
+}
+.notify-card {
+  background-color: @RAISED@;
+  border-radius: 12px;
+  border: 1px solid @FG_12@;
+  padding: 8px;
+}
+.notify-card.critical { border-color: #ff7b72; }
+button.notify-main { padding: 6px; border-radius: 8px; }
+button.notify-main:hover, button.notify-close:hover { background-color: @FG_10@; }
+window.glue-notify button.notify-close, popover.glue-applet button.notify-close {
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0;
+  border-radius: 8px;
+  opacity: 0.75;
+}
+window.glue-notify button.notify-action {
+  padding: 8px 12px;
+  border-radius: 8px;
+  background-color: @FG_08@;
+}
+window.glue-notify button.notify-action:hover { background-color: @ACCENT_30@; }
+.notify-app { opacity: 0.6; font-size: @FONT_SMALL@px; }
+.notify-summary { font-weight: bold; }
+.notify-body { opacity: 0.85; }
+.notify-history { margin-top: 8px; }
+.notify-row { padding: 8px 4px 8px 8px; border-radius: 8px; }
+.notify-row:hover { background-color: @FG_08@; }
+
 /* Workspace switch indicator */
 window.glue-osd { background: transparent; }
 .osd-box {

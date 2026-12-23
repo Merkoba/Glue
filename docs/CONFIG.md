@@ -206,6 +206,40 @@ monitor for details (interface, memory in GiB, sensor). `temp` hides itself
 when no CPU temperature sensor is found. Without any of them in `modules`
 nothing is sampled at all.
 
+## `[notifications]`
+
+glue-panel is the session's notification service
+(`org.freedesktop.Notifications`): it shows what applications and
+`notify-send` send as popups, and keeps a history.
+
+| Key           | Default          | Meaning |
+|---------------|------------------|---------|
+| `enabled`     | `true`           | Show notifications. Set to `false` to use another daemon (mako, dunst, ...). |
+| `position`    | `"bottom-right"` | Corner of the focused monitor the popups stack in: `top-left`, `top-right`, `bottom-left` or `bottom-right`. |
+| `timeout`     | `6`              | Seconds a popup stays up when the application does not ask for a time of its own (0 to 3600). `0` keeps popups until they are clicked. |
+| `max_visible` | `4`              | Most popups shown at once (1 to 20). With more, the oldest ones leave; they stay in the history. |
+| `width`       | `400`            | Popup width in pixels (240 to 1000). |
+| `history`     | `50`             | Notifications kept in the history (0 to 500; `0` keeps none). |
+
+A click on a popup runs the notification's default action in its application
+(usually: show the window it is about) and closes it; without such an action
+it only closes it. The cross closes it without doing anything. Buttons the
+application added are shown below the text. Critical notifications have a red
+outline and stay until clicked.
+
+The history is in the clock's popup, newest first, so it needs `clock` in
+the panel's `modules`. It is kept in memory only: nothing is written to disk
+and it starts empty when the panel does. Notifications marked transient by
+their application (volume changes and the like) are not kept. The same popup
+has the **do not disturb** switch: while it is on, only critical
+notifications pop up; the others go straight to the history. It is off again
+after a panel restart.
+
+If another notification service is already running when the panel starts,
+the panel leaves notifications to it, says so in the clock's popup, and takes
+over by itself when that service exits. Like
+the rest of the panel, this section is read when the panel starts.
+
 ## `[desktop]`
 
 | Key              | Default     | Meaning |
@@ -225,7 +259,8 @@ a wallpaper needs no panel restart.
 there wins. Useful selectors: `window.glue-panel`, `button.task`,
 `button.task.active`, `button.indicator`, `button.indicator.volume`,
 `button.indicator.clock`, `.clock-time`, `.clock-date`, `button.tray-item`, `popover.glue-menu`, `popover.glue-applet`,
-`window.glue-desktop`.
+`window.glue-desktop`, `window.glue-notify`, `.notify-card`, `.notify-card.critical`, `.notify-summary`,
+`.notify-body`, `.notify-row`.
 
 ---
 

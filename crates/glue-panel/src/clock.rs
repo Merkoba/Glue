@@ -1,7 +1,10 @@
 //! The clock module: an icon on the panel that shows no time itself; a click
-//! opens a popup with the date and the time, live down to the second.
+//! opens a popup with the date and the time, live down to the second, and
+//! below them the notification history.
 
+use crate::notify_view::History;
 use crate::ui::{self, Indicator};
+use crate::Hub;
 use gtk::glib;
 use gtk::prelude::*;
 use std::cell::Cell;
@@ -28,17 +31,25 @@ struct Clock {
     popover: gtk::Popover,
     time: gtk::Label,
     date: gtk::Label,
+    /// Only there when the panel shows the notifications.
+    history: Option<Rc<History>>,
     /// The pending update, only set while the popup is open. Cleared by the
     /// timer itself when it fires, so a source is never removed twice.
     timer: Cell<Option<glib::SourceId>>,
 }
 
 /// The clock indicator for the right side of the panel.
-pub fn clock() -> gtk::Widget {
+pub fn clock(hub: &Rc<Hub>) -> gtk::Widget {
+    let with_history = hub.cfg.notifications.enabled;
     let ind = Indicator::new(true);
     ind.button.add_css_class("clock");
     ind.label.set_visible(false);
-    ind.button.set_tooltip_text(Some("Date and time"));
+
+    ind.button.set_tooltip_text(Some(if with_history {
+        "Date, time and notifications"
+    } else {
+        "Date and time"
+    }));
 
     ind.icon.set_icon_name(Some(ui::pick_icon(&[
         "preferences-system-time-symbolic",
@@ -56,12 +67,19 @@ pub fn clock() -> gtk::Widget {
     let date = gtk::Label::new(None);
     date.add_css_class("clock-date");
     content.append(&date);
+    let history = with_history.then(|| History::new(&hub.notify));
+
+    if let Some(history) = &history {
+        content.append(&history.widget);
+    }
+
     popover.set_child(Some(&content));
 
     let clock = Rc::new(Clock {
         popover: popover.clone(),
         time,
         date,
+        history,
         timer: Cell::new(None),
     });
 
@@ -71,6 +89,14 @@ pub fn clock() -> gtk::Widget {
         if let Some(clock) = weak.upgrade() {
             clock.stop();
             clock.tick();
+            clock.show_history(true);
+        }
+    });
+
+    // The history is only kept current while somebody can see it.
+    hub.notify.changed.connect_weak(&clock, |clock| {
+        if clock.popover.is_visible() {
+            clock.show_history(false);
         }
     });
 
@@ -90,6 +116,13 @@ pub fn clock() -> gtk::Widget {
 }
 
 impl Clock {
+    /// Bring the notification history up to date; from scratch if `fresh`.
+    fn show_history(&self, fresh: bool) {
+        if let Some(history) = &self.history {
+            history.refresh(fresh);
+        }
+    }
+
     /// Cancel the pending update, if any.
     fn stop(&self) {
         if let Some(timer) = self.timer.take() {
@@ -160,8 +193,8 @@ fn format_date(day: i32, month: i32, year: i32) -> String {
     format!("{day}{} {name} {year}", ordinal(day))
 }
 
-/// "1:32:33 pm", from a 24-hour time.
-fn format_time(hour: i32, minute: i32, second: i32) -> String {
+/// Hour and suffix of a 24-hour time on the 12-hour clock: (1, "pm").
+fn hour12(hour: i32) -> (i32, &'static str) {
     let suffix = if hour < 12 { "am" } else { "pm" };
 
     let hour12 = match hour % 12 {
@@ -169,7 +202,31 @@ fn format_time(hour: i32, minute: i32, second: i32) -> String {
         h => h,
     };
 
-    format!("{hour12}:{minute:02}:{second:02} {suffix}")
+    (hour12, suffix)
+}
+
+/// "1:32:33 pm", from a 24-hour time.
+fn format_time(hour: i32, minute: i32, second: i32) -> String {
+    let (hour, suffix) = hour12(hour);
+    format!("{hour}:{minute:02}:{second:02} {suffix}")
+}
+
+/// When something happened, for a reader at `now`: "1:32 pm" if that was
+/// today, "25th October, 1:32 pm" otherwise.
+pub fn format_stamp(then: &glib::DateTime, now: &glib::DateTime) -> String {
+    let (hour, suffix) = hour12(then.hour());
+    let time = format!("{hour}:{:02} {suffix}", then.minute());
+
+    if then.ymd() == now.ymd() {
+        return time;
+    }
+
+    let date = format_date(then.day_of_month(), then.month(), then.year());
+
+    // Without the year, which is the last word.
+    let day = date.rsplit_once(' ').map_or(date.as_str(), |(day, _)| day);
+
+    format!("{day}, {time}")
 }
 
 #[cfg(test)]
@@ -189,6 +246,18 @@ mod tests {
         assert_eq!(format_date(22, 8, 2027), "22nd August 2027");
         assert_eq!(format_date(23, 12, 2027), "23rd December 2027");
         assert_eq!(format_date(31, 12, 2027), "31st December 2027");
+    }
+
+    #[test]
+    fn stamps() {
+        let at = |day, hour, minute| {
+            let utc = glib::TimeZone::utc();
+            glib::DateTime::new(&utc, 2026, 10, day, hour, minute, 0.0).unwrap()
+        };
+
+        let yesterday = format_stamp(&at(25, 0, 30), &at(26, 0, 0));
+        assert_eq!(format_stamp(&at(26, 13, 5), &at(26, 23, 0)), "1:05 pm");
+        assert_eq!(yesterday, "25th October, 12:30 am");
     }
 
     #[test]

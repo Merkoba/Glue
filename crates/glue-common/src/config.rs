@@ -21,6 +21,7 @@ pub struct Config {
     pub input: Input,
     pub bindings: BTreeMap<String, String>,
     pub panel: Panel,
+    pub notifications: Notifications,
     pub desktop: Desktop,
 }
 
@@ -119,6 +120,46 @@ pub struct Panel {
     pub accent: Color,
     pub background: Color,
     pub foreground: Color,
+}
+
+/// Desktop notifications, served and shown by glue-panel.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Notifications {
+    pub enabled: bool,
+    /// Corner of the focused monitor the popups stack in.
+    pub position: Corner,
+    /// Seconds a popup stays when the application does not say; 0 keeps it
+    /// until it is dismissed.
+    pub timeout: u32,
+    /// Popups shown at once; the oldest ones leave when there are more.
+    pub max_visible: u32,
+    /// Popup width in pixels.
+    pub width: i32,
+    /// Notifications kept in the history of the clock popup.
+    pub history: u32,
+}
+
+/// A corner of a monitor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Corner {
+    TopLeft,
+    TopRight,
+    BottomLeft,
+    BottomRight,
+}
+
+impl Corner {
+    /// Whether it is one of the two upper corners.
+    pub fn is_top(self) -> bool {
+        matches!(self, Corner::TopLeft | Corner::TopRight)
+    }
+
+    /// Whether it is one of the two left corners.
+    pub fn is_left(self) -> bool {
+        matches!(self, Corner::TopLeft | Corner::BottomLeft)
+    }
 }
 
 /// The desktop behind all windows, drawn by glue-panel.
@@ -383,6 +424,10 @@ impl Config {
         self.panel.volume_step = self.panel.volume_step.clamp(1, 50);
         self.panel.volume_max = self.panel.volume_max.clamp(10, 200);
         self.panel.monitor_interval = self.panel.monitor_interval.clamp(1, 60);
+        self.notifications.timeout = self.notifications.timeout.clamp(0, 3600);
+        self.notifications.max_visible = self.notifications.max_visible.clamp(1, 20);
+        self.notifications.width = self.notifications.width.clamp(240, 1000);
+        self.notifications.history = self.notifications.history.clamp(0, 500);
     }
 }
 
@@ -428,6 +473,23 @@ mod tests {
     #[test]
     fn unknown_key_is_an_error() {
         assert!(Config::from_user_str("[appearance]\nborder = 5\n").is_err());
+    }
+
+    #[test]
+    fn notifications() {
+        let c = Config::defaults();
+        assert!(c.notifications.enabled);
+        assert_eq!(c.notifications.position, Corner::BottomRight);
+
+        let c = Config::from_user_str(
+            "[notifications]\nposition = \"top-left\"\nmax_visible = 0\nwidth = 5\n",
+        )
+        .unwrap();
+
+        assert_eq!(c.notifications.position, Corner::TopLeft);
+        assert_eq!(c.notifications.max_visible, 1);
+        assert_eq!(c.notifications.width, 240);
+        assert!(Config::from_user_str("[notifications]\nposition = \"middle\"\n").is_err());
     }
 
     #[test]

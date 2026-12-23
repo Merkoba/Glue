@@ -144,7 +144,16 @@ Volume and media keys work out of the box (through `wpctl` and `playerctl`).
   watched, scanned or refreshed in the background, so the panel icons do not
   show the connection state.
 - **Clock** – an icon that shows no time on the panel. Click it for the date
-  and the time, down to the second (`26th October 2026`, `1:32:33 pm`).
+  and the time, down to the second (`26th October 2026`, `1:32:33 pm`), and
+  for the notification history.
+- **Notifications** – the panel is the session's notification service
+  (`org.freedesktop.Notifications`), so `notify-send` and applications just
+  work, with no other daemon. Popups appear in a corner of the focused
+  monitor: click one to open it in its application (or to dismiss it), the
+  cross to dismiss it. Past notifications are listed in the clock's popup,
+  next to a do-not-disturb switch (critical notifications still pop up).
+  See `[notifications]` in the config; `enabled = false` leaves the job to
+  mako, dunst or another daemon.
 - **Volume** – `Vol: 88%`. Scroll over it to change, click to mute. When it is
   the last module, scrolling anywhere in the bottom-right corner (right of its
   left edge) changes the volume too. Uses the PulseAudio API, which PipeWire

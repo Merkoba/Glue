@@ -10,6 +10,16 @@ Keep the map small. One or two lines per file saying what it owns; no function, 
 - Run `cargo clippy --workspace --all-targets` and fix new lints rather than silencing them; if an `#[allow(...)]` is truly needed, add a comment saying why.
 - Shared types and anything crossing process boundaries (IPC messages, actions, config) belong in `glue-common`, not duplicated across crates.
 
+## Builds & Testing
+
+The user is usually working in a glue session on this machine while changes are made, and tries them there. Keep the machine quiet and leave that session alone:
+
+- **Incremental debug builds only.** Plain `cargo build`, `cargo clippy --workspace --all-targets` and `cargo fmt --all` are fine at any time; they share the `target/debug` cache and rebuild in a second or two. Never use `--profile quick` or `--release` unless the user asks for that profile: they recompile everything optimized and load every core.
+- **Do not run tests or start test sessions unless asked.** No `cargo test`, no headless compositors or throwaway sessions to try a change. The user says when they want testing.
+- **Never touch the running session.** Do not run `scripts/dev-session` or `glue-session`, do not `pkill` / restart `gluewm`, `glue-panel` or `river` (the names match the user's own processes), do not send actions with `gluectl`, and do not talk to the user's session D-Bus or open windows on their display. Anything that was asked to run goes in an isolated environment (own `XDG_RUNTIME_DIR`, `XDG_CONFIG_HOME`, `XDG_STATE_HOME`, own bus) and is cleaned up afterwards.
+- Run cargo through the dev shell (`nix develop --command ...`), batching commands into one invocation instead of re-entering it for each.
+- In the end-of-task summary, say plainly what was not built, run or tested, and how the user can try it.
+
 ## Vertical Spacing (Blank Lines)
 
 `rustfmt` does not decide blank lines, so follow a strict structural rule rather than grouping statements by logical relatedness:

@@ -9,6 +9,8 @@ mod desktop;
 mod modules;
 mod mpris;
 mod network;
+mod notify;
+mod notify_view;
 mod osd;
 mod style;
 mod sysmon;
@@ -37,6 +39,7 @@ pub struct Hub {
     pub audio: Option<Rc<audio::Audio>>,
     pub net: Rc<network::Network>,
     pub bt: Rc<bluetooth::Bluetooth>,
+    pub notify: Rc<notify::Notifications>,
     /// Only there when a system monitor is among the panel's modules.
     pub sysmon: Option<Rc<sysmon::Sysmon>>,
 }
@@ -120,7 +123,7 @@ fn build_panel(
             "layout" => modules::layout(hub),
             "wifi" => modules::wifi(hub),
             "bluetooth" => modules::bluetooth(hub),
-            "clock" => clock::clock(),
+            "clock" => clock::clock(hub),
             "volume" => modules::volume(hub),
             other => match (sysmon::Metric::from_module(other), &hub.sysmon) {
                 (Some(metric), Some(sysmon)) => sysmon::view(sysmon, metric),
@@ -332,12 +335,17 @@ fn main() -> glib::ExitCode {
             audio: audio::Audio::new(),
             net: network::Network::new(),
             bt: bluetooth::Bluetooth::new(),
+            notify: notify::Notifications::new(&cfg.notifications),
             sysmon: sysmon::Sysmon::new(&cfg.panel),
             backdrop: desktop::Backdrop::new(&display, &cfg.desktop),
             cfg: cfg.clone(),
         });
 
         hub.wm.changed.connect(desktop_reloader(&hub));
+
+        if cfg.notifications.enabled {
+            notify_view::Popups::start(app, &hub);
+        }
 
         // One panel per monitor, following monitors as they come and go.
         let panels: RefCell<Vec<Panel>> = RefCell::new(Vec::new());

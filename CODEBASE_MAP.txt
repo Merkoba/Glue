@@ -3,7 +3,8 @@ CODEBASE MAP — routing table. One or two lines per file; see AGENTS.md.
 PROCESSES
   river        compositor; runs glue-session --inner as its init
   gluewm       window manager (river-window-management client) + IPC server
-  glue-panel   GTK4 layer-shell panel and desktop background, one each per monitor; IPC client
+  glue-panel   GTK4 layer-shell panel and desktop background, one each per monitor; IPC client;
+               notification service
   gluectl      CLI IPC client
 
 TOP LEVEL
@@ -22,7 +23,7 @@ crates/glue-common  (shared by all binaries)
   src/action.rs              Action / SnapZone / Direction and the action string grammar (parse + tests)
   src/config.rs              Config types, load + merge of user config over embedded defaults
   default-config.toml        embedded defaults: general, appearance, snap, mouse, keyboard, input, bindings, panel,
-                             desktop
+                             notifications, desktop
   src/ipc.rs                 Request / Reply / State wire types, line encoding, socket path
   src/process.rs             detached shell commands (spawn action, autostart, panel launches), process name
   src/logging.rs             stderr logger, level from GLUE_LOG
@@ -59,7 +60,12 @@ crates/glue-panel
   src/taskbar.rs             pinned apps + windows of the monitor's workspace, window menus, drag to reorder pins
   src/apps.rs                .desktop index, icons, pinned list (pin, unpin, reorder), launching
   src/modules.rs             right-side indicators: keyboard layout, Wi-Fi, Bluetooth, volume (+ popups)
-  src/clock.rs               clock module: icon on the panel, popup with live date and time
+  src/clock.rs               clock module: icon on the panel, popup with live date and time, hosts the
+                             notification history
+  src/notify.rs              org.freedesktop.Notifications server (D-Bus), popups that are up, history,
+                             do-not-disturb, body markup
+  src/notify_view.rs         notification popups (overlay layer surface on the focused monitor) and the
+                             history list widget
   src/sysmon.rs              system monitor modules (cpu, ram, temp, net-up, net-down): shared sampler of
                              /proc and /sys, text labels
   src/tray.rs                StatusNotifierItem host (and watcher if none running)
@@ -92,4 +98,6 @@ FLOWS
   config              config.rs load in both gluewm and glue-panel; reload action -> Wm::reload_config (wm/actions.rs);
                       errors surface via State.config_error to the panel warning; State.config_serial
                       (or a gluewm reconnect) -> glue-panel main.rs re-reads [desktop] -> desktop.rs
+  notifications       applications -> D-Bus Notify -> notify.rs -> notify_view.rs popups / clock.rs history;
+                      clicks -> notify.rs -> ActionInvoked / NotificationClosed signals
   session             glue-session -> river -> glue-session --inner -> gluewm + glue-panel (restarted on exit)

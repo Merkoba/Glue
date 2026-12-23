@@ -206,7 +206,8 @@ mixer_command = ""
 # Parts shown on the right side of the panel, in order. Remove entries to
 # hide them. Available: cpu, ram, temp, net-down, net-up, tray, layout,
 # wifi, bluetooth, clock, volume.
-# The clock shows no time on the panel; click it for the date and time.
+# The clock shows no time on the panel; click it for the date and time,
+# and for the notification history.
 # cpu, ram, temp, net-down and net-up are the system monitors: CPU and
 # memory use in percent, CPU temperature in degrees Celsius, and the
 # download and upload rate in Mbps of the connection in use (the Wi-Fi or
@@ -234,6 +235,27 @@ accent = "#4c9df3"
 # Panel background and text colors.
 background = "#17191d"
 foreground = "#e8eaed"
+
+[notifications]
+# Show the notifications applications send (the panel is the session's
+# org.freedesktop.Notifications service). Turn this off to use another
+# notification daemon such as mako or dunst.
+enabled = true
+# Corner of the focused monitor the popups appear in: top-left, top-right,
+# bottom-left or bottom-right.
+position = "bottom-right"
+# Seconds a popup stays up when the application does not ask for a time of
+# its own. 0 keeps popups until they are clicked. Critical notifications
+# always stay until clicked.
+timeout = 6
+# Most popups shown at once; with more, the oldest ones leave (they stay in
+# the history).
+max_visible = 4
+# Popup width in pixels.
+width = 400
+# Notifications kept in the history, which is in the clock's popup together
+# with the do-not-disturb switch. The history is lost when the panel exits.
+history = 50
 
 [desktop]
 # Wallpaper image (PNG, JPEG, WebP, SVG, ...), shown on every monitor.
