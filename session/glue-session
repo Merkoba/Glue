@@ -16,6 +16,14 @@ if [ "$1" = "--inner" ]; then
     # Running as river's init process, inside the new Wayland session.
     mkdir -p "$logdir"
 
+    # gluewm runs the autostart commands once per session and leaves a marker
+    # next to its socket (same name, extension "autostarted"). The runtime
+    # directory can outlive the session, so a marker left by an earlier one
+    # must go, or nothing would be started this time.
+    sock="${GLUE_SOCKET:-${XDG_RUNTIME_DIR:-/tmp}/glue-$(basename "${WAYLAND_DISPLAY:-wayland-0}").sock}"
+    sockname=$(basename "$sock")
+    rm -f "$(dirname "$sock")/${sockname%.*}.autostarted"
+
     # Let D-Bus and systemd user services (portals, notification daemons,
     # ...) know about the session.
     if command -v dbus-update-activation-environment >/dev/null 2>&1; then

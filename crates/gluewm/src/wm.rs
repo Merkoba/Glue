@@ -289,6 +289,8 @@ pub struct Wm {
     pub stack: Vec<Id>,
     pub stack_dirty: bool,
     pub focus: Option<Id>,
+    /// Focus moved since the last manage sequence; see `manage`.
+    focus_changed: bool,
     pub active_output: Option<Id>,
     pub default_layer_output: Option<Id>,
     pub pending_actions: Vec<(Action, Option<Id>)>,
@@ -343,6 +345,7 @@ impl Wm {
             stack: Vec::new(),
             stack_dirty: false,
             focus: None,
+            focus_changed: false,
             active_output: None,
             default_layer_output: None,
             pending_actions: Vec::new(),
@@ -694,10 +697,7 @@ impl Wm {
         }
 
         self.invalidate_focus();
-
-        if let Some(id) = id {
-            self.leave_fullscreen_of_others(id);
-        }
+        self.focus_changed = true;
     }
 
     /// River renders a fullscreen window above everything else on its
@@ -999,11 +999,16 @@ impl Wm {
             }
             Action::MoveToWorkspace(dir) => {
                 if let Some(id) = target {
-                    let Some(out) = self.window(id).and_then(|w| w.output) else {
-                        return;
-                    };
+                    let Some(w) = self.window(id) else { return };
+                    let (ws, sticky) = (w.workspace, w.sticky);
+                    let Some(out) = w.output else { return };
+                    let shown = self.output(out).map_or(0, |o| o.workspace);
 
-                    let current = self.output(out).map_or(0, |o| o.workspace);
+                    // Counted from where the window is, which is not the
+                    // workspace on screen when the request names a window
+                    // (panel, gluectl -w). A sticky one is on all of them.
+                    let current = if sticky { shown } else { ws };
+
                     let next = self.resolve_workspace(current, dir);
 
                     if next != current {
@@ -1592,6 +1597,15 @@ impl Wm {
             }
         }
 
+        // Only decided here, not when the focus moves: a new window takes the
+        // focus before river says whose dialog it is, and a dialog must not
+        // throw its own fullscreen parent out of fullscreen.
+        if std::mem::take(&mut self.focus_changed) {
+            if let Some(id) = self.focus {
+                self.leave_fullscreen_of_others(id);
+            }
+        }
+
         // New layer surfaces without an output of their own (rofi, menus)
         // open on the active monitor.
         if let Some(active) = self.fallback_output() {
@@ -1690,6 +1704,17 @@ impl Wm {
                 }
 
                 let seat = &mut self.seats[i];
+
+                // Without the xkb global this runs again next sequence; the
+                // bindings of the previous attempt must not pile up in river.
+                for b in seat.pointer_bindings.drain(..) {
+                    b.destroy();
+                }
+
+                for b in seat.key_bindings.drain(..) {
+                    b.destroy();
+                }
+
                 seat.pointer_bindings = pointer;
                 seat.key_bindings = keys_made;
 

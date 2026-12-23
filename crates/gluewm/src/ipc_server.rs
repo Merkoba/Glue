@@ -3,6 +3,7 @@
 use glue_common::ipc::{self, Reply, Request};
 use std::io::{ErrorKind, Read, Write};
 use std::os::fd::{AsRawFd, RawFd};
+use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
 
@@ -91,6 +92,14 @@ impl IpcServer {
 
         let _ = std::fs::remove_file(&path);
         let listener = UnixListener::bind(&path)?;
+
+        // Whoever can connect can run commands (`spawn`), and the socket is
+        // not always inside the private runtime directory. Not worth losing
+        // the window manager over if it fails.
+        if let Err(e) = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)) {
+            log::warn!("cannot restrict {} to this user: {e}", path.display());
+        }
+
         listener.set_nonblocking(true)?;
 
         Ok(IpcServer {
@@ -160,7 +169,15 @@ impl IpcServer {
                     client.dead = true;
                     break;
                 }
-                Ok(n) => client.inbuf.extend_from_slice(&buf[..n]),
+                Ok(n) => {
+                    client.inbuf.extend_from_slice(&buf[..n]);
+
+                    // Enough for now: a client that never stops writing must
+                    // not grow the buffer forever. poll() reports the rest.
+                    if client.inbuf.len() > MAX_LINE {
+                        break;
+                    }
+                }
                 Err(e) if e.kind() == ErrorKind::WouldBlock => break,
                 Err(e) if e.kind() == ErrorKind::Interrupted => continue,
                 Err(_) => {

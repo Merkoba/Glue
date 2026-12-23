@@ -349,9 +349,17 @@ impl Bluetooth {
         // matches the empty state, so the applet can stop showing "loading".
         let first = !self.loaded.replace(true);
 
+        // Discovery is started when the applet opens, which does nothing
+        // with the adapter off: catch up when it is switched on meanwhile.
+        let switched_on = !first && new.powered && !self.state.borrow().powered;
+
         if first || *self.state.borrow() != new {
             *self.state.borrow_mut() = new;
             self.changed.emit();
+        }
+
+        if switched_on {
+            self.discovery("StartDiscovery");
         }
     }
 

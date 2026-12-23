@@ -348,6 +348,12 @@ impl Config {
         self.snap.magnet = self.snap.magnet.clamp(0, 200);
         self.keyboard.repeat_rate = self.keyboard.repeat_rate.clamp(0, 200);
         self.keyboard.repeat_delay = self.keyboard.repeat_delay.clamp(0, 5000);
+
+        // `nan` is valid TOML and survives clamp().
+        if self.input.pointer_speed.is_nan() {
+            self.input.pointer_speed = 0.0;
+        }
+
         self.input.pointer_speed = self.input.pointer_speed.clamp(-1.0, 1.0);
 
         if self.keyboard.layouts.is_empty() {
@@ -393,6 +399,14 @@ mod tests {
         assert_eq!(c.bindings["Super+q"], "none");
         assert_eq!(c.bindings["Super+x"], "close");
         assert_eq!(c.bindings["Super+KP_5"], "maximize");
+    }
+
+    #[test]
+    fn pointer_speed_is_always_a_number() {
+        let c = Config::from_user_str("[input]\npointer_speed = nan\n").unwrap();
+        assert_eq!(c.input.pointer_speed, 0.0);
+        let c = Config::from_user_str("[input]\npointer_speed = inf\n").unwrap();
+        assert_eq!(c.input.pointer_speed, 1.0);
     }
 
     #[test]

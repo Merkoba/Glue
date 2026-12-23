@@ -120,9 +120,17 @@ pub struct Tray {
     pub changed: Signal,
 }
 
+/// Split "<bus name><object path>". Other watchers may list an item by its
+/// bus name alone, which means the standard path.
 fn split_key(key: &str) -> Option<(String, String)> {
-    let slash = key.find('/')?;
-    Some((key[..slash].to_string(), key[slash..].to_string()))
+    if key.is_empty() {
+        return None;
+    }
+
+    match key.find('/') {
+        Some(slash) => Some((key[..slash].to_string(), key[slash..].to_string())),
+        None => Some((key.to_string(), "/StatusNotifierItem".to_string())),
+    }
 }
 
 fn parse_pixmap(value: &Value<'_>) -> Option<(i32, i32, Vec<u8>)> {
@@ -348,17 +356,22 @@ impl Tray {
                     return;
                 };
 
-                let key = tray
+                // The sender is a unique name. An item registered under a
+                // well-known name cannot be told apart from others with the
+                // same path here, so all of those are refetched: picking the
+                // first would leave the icons of the rest stale.
+                let keys: Vec<String> = tray
                     .items
                     .borrow()
                     .iter()
-                    .find(|i| {
+                    .filter(|i| {
                         i.path == path.as_str()
                             && (i.bus == sender.as_str() || !i.bus.starts_with(':'))
                     })
-                    .map(|i| i.key.clone());
+                    .map(|i| i.key.clone())
+                    .collect();
 
-                if let Some(key) = key {
+                for key in keys {
                     let _ = tx.try_send(key);
                 }
             }));
@@ -918,5 +931,15 @@ mod tests {
             super::split_key(":1.42/StatusNotifierItem"),
             Some((":1.42".into(), "/StatusNotifierItem".into()))
         );
+
+        assert_eq!(
+            super::split_key("org.kde.StatusNotifierItem-7-1"),
+            Some((
+                "org.kde.StatusNotifierItem-7-1".into(),
+                "/StatusNotifierItem".into()
+            ))
+        );
+
+        assert_eq!(super::split_key(""), None);
     }
 }
