@@ -162,6 +162,7 @@ its keys to `"none"`.
 | Print | `spawn jabo region` (screenshot of a region) |
 | Ctrl + Print | `spawn jabo window` (screenshot of a window) |
 | Ctrl + Shift + Print | `spawn jabo monitor` (screenshot of a monitor) |
+| Ctrl + grave (the `` ` `` key) | `spawn clipton` (clipboard manager) |
 | Super + BackSpace | `maximize` |
 | Super + Shift + BackSpace | `next-layout` |
 | XF86AudioRaiseVolume / LowerVolume | `spawn wpctl set-volume ... 1%+` / `1%-` |

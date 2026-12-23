@@ -32,6 +32,32 @@ if [ "$1" = "--inner" ]; then
             QT_QPA_PLATFORMTHEME QT_QUICK_CONTROLS_STYLE >/dev/null 2>&1
     fi
 
+    # Wallet: the KWallet PAM module starts the wallet daemon at login and
+    # leaves it waiting on this socket for the session's environment; only
+    # then does it open the wallet with the login password. Plasma sends it
+    # from an autostart entry, which nothing runs here. That entry is also
+    # the one place that says where the helper is installed, so the command
+    # is read from it. Without the PAM module the variable is unset and the
+    # wallet simply asks for its password on first use.
+    if [ -n "$PAM_KWALLET5_LOGIN" ]; then
+        wallet_init=
+        old_ifs=$IFS
+        IFS=:
+        for dir in ${XDG_CONFIG_DIRS:-/etc/xdg}; do
+            entry="$dir/autostart/pam_kwallet_init.desktop"
+            if [ -z "$wallet_init" ] && [ -f "$entry" ]; then
+                wallet_init=$(sed -n 's/^Exec=//p' "$entry" | head -n 1)
+            fi
+        done
+        IFS=$old_ifs
+
+        # Fails harmlessly when the daemon already got its environment (a
+        # nested session, or a second one in the same login).
+        if [ -n "$wallet_init" ] && [ -x "$wallet_init" ]; then
+            "$wallet_init" >/dev/null 2>&1
+        fi
+    fi
+
     supervise() {
         name=$1
         quick=0

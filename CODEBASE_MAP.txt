@@ -10,8 +10,9 @@ PROCESSES
 TOP LEVEL
   Cargo.toml                 workspace members, shared deps, build profiles
   flake.nix                  nix package + devShell (system libs in buildDeps)
-  session/glue-session       starts river; --inner supervises gluewm and glue-panel, logs
+  session/glue-session       starts river; --inner supervises gluewm and glue-panel, logs, wallet unlock handoff
   session/glue.desktop       display-manager session entry
+  session/glue-portals.conf  xdg-desktop-portal backends for the session (wallet as the Secret portal)
   scripts/dev-session        build this checkout and start a session with it (dev testing)
   img/wallpaper.jpg          default wallpaper, compiled into glue-panel (desktop.rs)
   protocols/*.xml            river protocol definitions (bindings generated in gluewm/src/protocol.rs)

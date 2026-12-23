@@ -155,6 +155,9 @@ pointer_speed = 0.0
 "Ctrl+Print" = "spawn jabo window"
 "Ctrl+Shift+Print" = "spawn jabo monitor"
 
+# Clipboard manager.
+"Ctrl+grave" = "spawn clipton"
+
 "Super+BackSpace" = "maximize"
 
 # Keyboard layout.

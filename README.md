@@ -104,6 +104,7 @@ one the pointer is on if you moved the pointer to another monitor since.
 | Print              | screenshot of a region (`jabo region`) |
 | Ctrl + Print       | screenshot of a window (`jabo window`) |
 | Ctrl + Shift + Print | screenshot of a monitor (`jabo monitor`) |
+| Ctrl + `           | clipboard manager (`clipton`)  |
 | Super + Shift + Backspace | next keyboard layout    |
 | Super + L          | lock the screen (`swaylock`)   |
 | Super + Shift + R  | reload `config.toml`           |
@@ -169,7 +170,7 @@ Volume and media keys work out of the box (through `wpctl` and `playerctl`).
 ### Requirements
 
 At run time: [river] 0.4 or newer, and for the full experience `rofi`,
-`swaylock`, `jabo` (screenshots), `wpctl` (WirePlumber), `playerctl`, NetworkManager and BlueZ. An icon theme
+`swaylock`, `jabo` (screenshots), `clipton` (clipboard), `wpctl` (WirePlumber), `playerctl`, NetworkManager and BlueZ. An icon theme
 with symbolic icons (Adwaita, Breeze, Papirus, ...) should be installed.
 
 Password prompts need polkit running as a system service, with its
@@ -214,6 +215,8 @@ let glue = inputs.glue.packages.${pkgs.system}.default; in
   security.pam.services.swaylock = { };
   # The panel's password prompts need the polkit daemon and its helper.
   security.polkit.enable = true;
+  # Portal backends of the session (glue-portals.conf), wallet included.
+  xdg.portal.configPackages = [ glue ];
 }
 ```
 
@@ -231,6 +234,43 @@ cargo build --release
 sudo install -Dm755 target/release/gluewm target/release/glue-panel \
     target/release/gluectl session/glue-session -t /usr/local/bin
 sudo install -Dm644 session/glue.desktop -t /usr/local/share/wayland-sessions
+sudo install -Dm644 session/glue-portals.conf -t /etc/xdg/xdg-desktop-portal
+```
+
+### Wallet
+
+glue has no password store of its own; it uses the one you install.
+Browsers, mail clients and anything else that saves passwords talk to it
+over D-Bus (`org.freedesktop.secrets`), sandboxed applications through the
+Secret portal, which `glue-portals.conf` points at KWallet, or at
+gnome-keyring when KWallet is not installed.
+
+With **KWallet** (the `kwallet` and `kwallet-pam` packages), the wallet is
+opened with your login password when the display manager's PAM
+configuration loads `pam_kwallet5.so`, and `glue-session` then tells the
+wallet daemon about the session, as Plasma would. On NixOS that is
+
+```nix
+security.pam.services.sddm.kwallet.enable = true;   # or your display manager
+```
+
+which a system with Plasma enabled already has. It only works when the
+wallet is named `kdewallet`, has the same password as your login, and you
+log in by typing that password (not with autologin, a fingerprint or a
+security key). Otherwise, or when starting from a TTY, the wallet asks for
+its password the first time something needs it.
+
+Applications that are not from KDE reach KWallet through `ksecretd`, which
+the PAM module starts. Without the PAM module, start it with the session:
+`autostart = ["ksecretd"]` in the config.
+
+To check, in a terminal of the session (`secret-tool` is part of
+libsecret):
+
+```sh
+secret-tool store --label=test glue test    # asks for a value to store
+secret-tool lookup glue test                # prints it, with no prompt
+secret-tool clear glue test
 ```
 
 ### Starting
