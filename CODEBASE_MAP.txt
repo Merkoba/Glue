@@ -11,6 +11,7 @@ TOP LEVEL
   flake.nix                  nix package + devShell (system libs in buildDeps)
   session/glue-session       starts river; --inner supervises gluewm and glue-panel, logs
   session/glue.desktop       display-manager session entry
+  scripts/dev-session        build this checkout and start a session with it (dev testing)
   protocols/*.xml            river protocol definitions (bindings generated in gluewm/src/protocol.rs)
   docs/CONFIG.md             user-facing config reference
   README.md                  overview, install, usage

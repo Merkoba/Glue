@@ -1,0 +1,37 @@
+#!/bin/sh
+# dev-session: build glue from this checkout and start a session with it.
+#
+# Usage: scripts/dev-session [debug|quick|release]   (default: debug)
+#
+# Run it from a TTY for a full session, or inside another Wayland/X11
+# session to get river in a window. Enters `nix develop` by itself when
+# needed (river and the build tools come from the dev shell). Logs go to
+# ~/.local/state/glue/ with GLUE_LOG=debug unless GLUE_LOG is already set.
+set -eu
+
+root=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
+profile=${1:-debug}
+
+case $profile in
+    debug) dir=debug cargo_profile=dev ;;
+    quick | release) dir=$profile cargo_profile=$profile ;;
+    *)
+        echo "usage: $0 [debug|quick|release]" >&2
+        exit 2
+        ;;
+esac
+
+# Re-run inside the dev shell unless we already are in one.
+if [ -z "${IN_NIX_SHELL:-}" ]; then
+    exec nix develop "$root" --command "$root/scripts/dev-session" "$profile"
+fi
+
+cd "$root"
+cargo build --workspace --profile "$cargo_profile"
+
+# glue-session starts gluewm and glue-panel by name from PATH, so putting
+# the build directory first makes it pick up the binaries just built.
+GLUE_LOG=${GLUE_LOG:-debug}
+PATH="$root/target/$dir:$PATH"
+export GLUE_LOG PATH
+exec "$root/session/glue-session"

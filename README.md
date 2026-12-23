@@ -152,6 +152,12 @@ While hacking, `cargo build --profile quick` gives optimized binaries in
 `target/quick/` that rebuild in about a second (`--release` adds LTO, which
 makes every rebuild take 10–20 s). The dev shell links with `mold`.
 
+To try your changes, run `scripts/dev-session [debug|quick|release]` from a
+TTY (or inside another session, where river opens as a window). It enters
+the dev shell, builds, and starts a session using the fresh binaries with
+debug logging. After rebuilding, `pkill glue-panel` or `pkill gluewm` makes
+the session restart that part with the new binary.
+
 To get a "glue" entry in your display manager, add the flake as an input of
 your system configuration and register the package as a session:
 
