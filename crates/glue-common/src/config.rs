@@ -112,6 +112,8 @@ pub struct Panel {
     pub volume_max: u32,
     pub mixer_command: String,
     pub modules: Vec<String>,
+    /// Seconds between two samples of the system monitors.
+    pub monitor_interval: u32,
     /// Briefly show the new workspace in the middle of the monitor on a switch.
     pub workspace_indicator: bool,
     pub accent: Color,
@@ -380,6 +382,7 @@ impl Config {
         self.panel.tray_icon_size = self.panel.tray_icon_size.clamp(12, 128);
         self.panel.volume_step = self.panel.volume_step.clamp(1, 50);
         self.panel.volume_max = self.panel.volume_max.clamp(10, 200);
+        self.panel.monitor_interval = self.panel.monitor_interval.clamp(1, 60);
     }
 }
 

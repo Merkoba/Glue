@@ -11,6 +11,7 @@ mod mpris;
 mod network;
 mod osd;
 mod style;
+mod sysmon;
 mod taskbar;
 mod tray;
 mod ui;
@@ -36,6 +37,8 @@ pub struct Hub {
     pub audio: Option<Rc<audio::Audio>>,
     pub net: Rc<network::Network>,
     pub bt: Rc<bluetooth::Bluetooth>,
+    /// Only there when a system monitor is among the panel's modules.
+    pub sysmon: Option<Rc<sysmon::Sysmon>>,
 }
 
 /// Kept alive for as long as its monitor exists.
@@ -119,10 +122,13 @@ fn build_panel(
             "bluetooth" => modules::bluetooth(hub),
             "clock" => clock::clock(),
             "volume" => modules::volume(hub),
-            other => {
-                log::warn!("unknown panel module {other:?}");
-                continue;
-            }
+            other => match (sysmon::Metric::from_module(other), &hub.sysmon) {
+                (Some(metric), Some(sysmon)) => sysmon::view(sysmon, metric),
+                _ => {
+                    log::warn!("unknown panel module {other:?}");
+                    continue;
+                }
+            },
         };
 
         right.append(&widget);
@@ -326,6 +332,7 @@ fn main() -> glib::ExitCode {
             audio: audio::Audio::new(),
             net: network::Network::new(),
             bt: bluetooth::Bluetooth::new(),
+            sysmon: sysmon::Sysmon::new(&cfg.panel),
             backdrop: desktop::Backdrop::new(&display, &cfg.desktop),
             cfg: cfg.clone(),
         });

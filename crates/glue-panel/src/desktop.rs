@@ -36,10 +36,35 @@ pub struct Backdrop {
     pub changed: Signal,
 }
 
-/// Decode an image file. `~/` is the home directory.
+/// The wallpaper shipped with glue, compiled in so that it needs no data
+/// directory and is there however the panel was installed.
+static BUILTIN_WALLPAPER: &[u8] = include_bytes!("../../../img/wallpaper.jpg");
+
+/// Name that selects [`BUILTIN_WALLPAPER`] in place of a file.
+const BUILTIN_NAME: &str = "default";
+
+/// Decode the built-in wallpaper.
+fn builtin_texture() -> Option<gdk::Texture> {
+    let bytes = gtk::glib::Bytes::from_static(BUILTIN_WALLPAPER);
+
+    match gdk::Texture::from_bytes(&bytes) {
+        Ok(texture) => Some(texture),
+        Err(e) => {
+            log::error!("cannot load the built-in wallpaper: {e}");
+            None
+        }
+    }
+}
+
+/// Decode an image file, or the built-in wallpaper for `default`. `~/` is
+/// the home directory.
 fn load_texture(file: &str) -> Option<gdk::Texture> {
     if file.is_empty() {
         return None;
+    }
+
+    if file == BUILTIN_NAME {
+        return builtin_texture();
     }
 
     let path = match file.strip_prefix("~/") {

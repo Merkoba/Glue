@@ -63,6 +63,10 @@ button.indicator:hover, button.tray-item:hover { background-color: @FG_08@; }
 button.indicator.muted label { opacity: 0.55; }
 button.indicator.warning { color: #ffb454; }
 .tray { margin: 0 4px; }
+/* System monitors; tabular digits keep the numbers from shifting. */
+.monitor { padding: 0 7px; font-weight: 500; }
+.monitor-name { opacity: 0.6; }
+.monitor-value { font-feature-settings: "tnum"; }
 button.tray-item { padding: 0 9px; margin: 7px 0; border-radius: 9px; }
 
 /* Popups */

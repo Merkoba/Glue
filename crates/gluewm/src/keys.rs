@@ -104,6 +104,7 @@ mod tests {
         assert_eq!(parse("Super+Q").unwrap().keysyms, vec![0x71]);
         assert_eq!(parse("Super+KP_5").unwrap().keysyms, vec![0xffb5, 0xff9d]);
         assert_eq!(parse("XF86AudioMute").unwrap().modifiers, 0);
+        assert_eq!(parse("Ctrl+Shift+Print").unwrap().keysyms, vec![0xff61]);
         assert!(parse("Hyper+x").is_err());
         assert!(parse("Super+NoSuchKey").is_err());
         assert!(parse("Super+").is_err());

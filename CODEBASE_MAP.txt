@@ -12,6 +12,7 @@ TOP LEVEL
   session/glue-session       starts river; --inner supervises gluewm and glue-panel, logs
   session/glue.desktop       display-manager session entry
   scripts/dev-session        build this checkout and start a session with it (dev testing)
+  img/wallpaper.jpg          default wallpaper, compiled into glue-panel (desktop.rs)
   protocols/*.xml            river protocol definitions (bindings generated in gluewm/src/protocol.rs)
   docs/CONFIG.md             user-facing config reference
   README.md                  overview, install, usage
@@ -59,6 +60,8 @@ crates/glue-panel
   src/apps.rs                .desktop index, icons, pinned list (pin, unpin, reorder), launching
   src/modules.rs             right-side indicators: keyboard layout, Wi-Fi, Bluetooth, volume (+ popups)
   src/clock.rs               clock module: icon on the panel, popup with live date and time
+  src/sysmon.rs              system monitor modules (cpu, ram, temp, net-up, net-down): shared sampler of
+                             /proc and /sys, text labels
   src/tray.rs                StatusNotifierItem host (and watcher if none running)
   src/mpris.rs               MPRIS media players
   src/network.rs             NetworkManager Wi-Fi (D-Bus)

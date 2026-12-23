@@ -5,8 +5,9 @@ A fast, opinionated floating desktop for Wayland.
 - **gluewm** – a window manager for the [river] compositor. Windows float.
   Nothing is tiled automatically, but any window can be snapped to a half or
   a quarter of the screen by dragging it to an edge or with the numpad.
-- **glue-panel** – a dark bottom panel: icon-only taskbar, tray, keyboard
-  layout, Wi-Fi, Bluetooth, clock and volume. It also draws the wallpaper.
+- **glue-panel** – a dark bottom panel: icon-only taskbar, system monitors,
+  tray, keyboard layout, Wi-Fi, Bluetooth, clock and volume. It also draws
+  the wallpaper.
 - **gluectl** – command line control and scripting.
 
 No animations, no clock, no start menu. Applications that draw their own
@@ -100,6 +101,9 @@ one the pointer is on if you moved the pointer to another monitor since.
 |--------------------|--------------------------------|
 | Super + Space      | launcher (`rofi -show drun -show-icons`) |
 | Super + Return     | terminal (`alacritty`)         |
+| Print              | screenshot of a region (`jabo region`) |
+| Ctrl + Print       | screenshot of a window (`jabo window`) |
+| Ctrl + Shift + Print | screenshot of a monitor (`jabo monitor`) |
 | Super + Shift + Backspace | next keyboard layout    |
 | Super + L          | lock the screen (`swaylock`)   |
 | Super + Shift + R  | reload `config.toml`           |
@@ -120,9 +124,15 @@ Volume and media keys work out of the box (through `wpctl` and `playerctl`).
   move to workspace, maximize, minimize, close.
 - **Pinned applications** stay on the panel when closed and start with a double click.
   Drag one sideways to change their order.
-- **Wallpaper** – set `wallpaper` in the `[desktop]` section of the config,
-  and `wallpaper_3` and the like for a different one on single workspaces.
+- **Wallpaper** – glue comes with one. Set `wallpaper` in the `[desktop]`
+  section of the config for your own (or `""` for a plain color), and
+  `wallpaper_3` and the like for a different one on single workspaces.
   Clicking the empty desktop closes any open panel menu.
+- **System monitors** – plain text, updated every 3 seconds: `CPU 12%`,
+  `RAM 41%`, the CPU temperature (`48°`), and the download and upload rate in
+  Mbps (`↓ 12.4`, `↑ 0.3`) of the connection in use (Wi-Fi or Ethernet, not
+  VPN tunnels). Hover one for details. Each is a module of its own (`cpu`,
+  `ram`, `temp`, `net-down`, `net-up`), so any of them can be removed.
 - **Tray** – StatusNotifier items with their menus.
 - **Keyboard layout** – click to switch (`us` / `lat` by default).
 - **Wi-Fi** – an icon; click for the list of networks, click one to connect
@@ -145,7 +155,7 @@ Volume and media keys work out of the box (through `wpctl` and `playerctl`).
 ### Requirements
 
 At run time: [river] 0.4 or newer, and for the full experience `rofi`,
-`swaylock`, `wpctl` (WirePlumber), `playerctl`, NetworkManager and BlueZ. An icon theme
+`swaylock`, `jabo` (screenshots), `wpctl` (WirePlumber), `playerctl`, NetworkManager and BlueZ. An icon theme
 with symbolic icons (Adwaita, Breeze, Papirus, ...) should be installed.
 
 To build: Rust 1.85 or newer, pkg-config, and the development files of

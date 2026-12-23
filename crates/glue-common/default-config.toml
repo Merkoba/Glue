@@ -150,6 +150,11 @@ pointer_speed = 0.0
 "Super+space" = "spawn rofi -show drun -show-icons"
 "Super+Return" = "spawn alacritty"
 
+# Screenshots.
+"Print" = "spawn jabo region"
+"Ctrl+Print" = "spawn jabo window"
+"Ctrl+Shift+Print" = "spawn jabo monitor"
+
 "Super+BackSpace" = "maximize"
 
 # Keyboard layout.
@@ -199,9 +204,28 @@ volume_max = 100
 # Left click toggles mute.
 mixer_command = ""
 # Parts shown on the right side of the panel, in order. Remove entries to
-# hide them. Available: tray, layout, wifi, bluetooth, clock, volume.
+# hide them. Available: cpu, ram, temp, net-down, net-up, tray, layout,
+# wifi, bluetooth, clock, volume.
 # The clock shows no time on the panel; click it for the date and time.
-modules = ["tray", "layout", "wifi", "bluetooth", "clock", "volume"]
+# cpu, ram, temp, net-down and net-up are the system monitors: CPU and
+# memory use in percent, CPU temperature in degrees Celsius, and the
+# download and upload rate in Mbps of the connection in use (the Wi-Fi or
+# Ethernet interface of the default route, not VPN tunnels).
+modules = [
+    "cpu",
+    "ram",
+    "temp",
+    "net-down",
+    "net-up",
+    "tray",
+    "layout",
+    "wifi",
+    "bluetooth",
+    "clock",
+    "volume",
+]
+# Seconds between two updates of the system monitors (1 to 60).
+monitor_interval = 3
 # Briefly show the workspace numbers in the middle of the monitor when its
 # workspace changes.
 workspace_indicator = true
@@ -213,8 +237,9 @@ foreground = "#e8eaed"
 
 [desktop]
 # Wallpaper image (PNG, JPEG, WebP, SVG, ...), shown on every monitor.
-# "~/" is your home directory. Empty shows the plain color below.
-wallpaper = ""
+# "~/" is your home directory. "default" is the wallpaper that comes with
+# glue. Empty shows the plain color below.
+wallpaper = "default"
 # A different wallpaper on single workspaces: wallpaper_<number>, e.g.
 #   wallpaper_3 = "~/Pictures/forest.jpg"
 # The other workspaces keep the one above. "" gives that workspace the

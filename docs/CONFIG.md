@@ -159,6 +159,9 @@ its keys to `"none"`.
 | Alt + Tab / Alt + Shift + Tab | `focus-next` / `focus-prev` |
 | Super + space | `spawn rofi -show drun -show-icons` |
 | Super + Return | `spawn alacritty` |
+| Print | `spawn jabo region` (screenshot of a region) |
+| Ctrl + Print | `spawn jabo window` (screenshot of a window) |
+| Ctrl + Shift + Print | `spawn jabo monitor` (screenshot of a monitor) |
 | Super + BackSpace | `maximize` |
 | Super + Shift + BackSpace | `next-layout` |
 | XF86AudioRaiseVolume / LowerVolume | `spawn wpctl set-volume ... 1%+` / `1%-` |
@@ -182,7 +185,8 @@ its keys to `"none"`.
 | `volume_step`    | `1`     | Percent per mouse-wheel notch on the volume indicator. |
 | `volume_max`     | `100`   | Highest volume the wheel goes to, in percent (up to 200 to allow amplification). |
 | `mixer_command`  | `""`    | Run on middle click on the volume indicator, e.g. `"pavucontrol"`. Left click toggles mute. |
-| `modules`        | `["tray", "layout", "wifi", "bluetooth", "clock", "volume"]` | What appears on the right side, in order. Remove entries to hide them. Available: `tray`, `layout`, `wifi`, `bluetooth`, `clock`, `volume`. |
+| `modules`        | `["cpu", "ram", "temp", "net-down", "net-up", "tray", "layout", "wifi", "bluetooth", "clock", "volume"]` | What appears on the right side, in order. Remove entries to hide them. Available: `cpu`, `ram`, `temp`, `net-down`, `net-up`, `tray`, `layout`, `wifi`, `bluetooth`, `clock`, `volume`. |
+| `monitor_interval` | `3`   | Seconds between two updates of the system monitors (1 to 60). |
 | `workspace_indicator` | `true` | Briefly show the workspace numbers, with the new one highlighted, in the middle of the monitor when its workspace changes. |
 | `accent`         | `"#4c9df3"` | Accent color (active task, highlights). |
 | `background`     | `"#17191d"` | Panel background. |
@@ -193,11 +197,20 @@ Wi-Fi and Bluetooth indicators are always shown (they do not look at
 NetworkManager / BlueZ until clicked); remove them from `modules` on machines
 without Wi-Fi or Bluetooth.
 
+`cpu`, `ram`, `temp`, `net-down` and `net-up` are the system monitors, shown
+as text: CPU and memory use in percent, the CPU temperature in °C, and the
+download and upload rate in Mbps. The rates are those of the connection in
+use, i.e. the interface of the default route (Wi-Fi or Ethernet; VPN tunnels
+such as Tailscale are not counted), and show `–` while offline. Hover a
+monitor for details (interface, memory in GiB, sensor). `temp` hides itself
+when no CPU temperature sensor is found. Without any of them in `modules`
+nothing is sampled at all.
+
 ## `[desktop]`
 
 | Key              | Default     | Meaning |
 |------------------|-------------|---------|
-| `wallpaper`      | `""`        | Image file shown on every monitor (PNG, JPEG, WebP, SVG, ... whatever gdk-pixbuf can load). `~/` is your home directory. Empty shows the plain `color`. |
+| `wallpaper`      | `"default"` | Image file shown on every monitor (PNG, JPEG, WebP, SVG, ... whatever gdk-pixbuf can load). `~/` is your home directory. `"default"` is the wallpaper that comes with glue (built into glue-panel). Empty shows the plain `color`. |
 | `wallpaper_<N>`  | not set     | Wallpaper of workspace N only, e.g. `wallpaper_3 = "~/Pictures/forest.jpg"`; the other workspaces keep `wallpaper`. `""` gives that workspace the plain `color`. |
 | `wallpaper_mode` | `"fill"`    | `fill`: cover the monitor, cropping what does not fit. `fit`: show the whole image, with bars in `color`. `stretch`: distort it to the monitor's shape. |
 | `color`          | `"#101216"` | Desktop color without a wallpaper, and behind one that leaves bars. |
