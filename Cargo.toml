@@ -20,5 +20,14 @@ codegen-units = 4
 panic = "abort"
 strip = true
 
+# Optimized but fast to rebuild, for trying changes at release speed
+# (`cargo build --profile quick`); LTO and few codegen units are what make
+# `--release` rebuilds slow.
+[profile.quick]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true
+
 [profile.dev]
 panic = "abort"

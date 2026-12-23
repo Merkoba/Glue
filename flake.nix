@@ -61,10 +61,14 @@
             rustfmt
             rust-analyzer
             pkg-config
+            mold
           ];
           buildInputs = buildDeps pkgs;
           packages = with pkgs; [ river grim wlr-randr foot ];
           RUST_SRC_PATH = "${pkgs.rustPlatform.rustLibSrc}";
+          # Link with mold in the dev shell only; linking the GTK panel is a
+          # large share of each incremental rebuild.
+          RUSTFLAGS = "-C link-arg=-fuse-ld=mold";
         };
       });
     };

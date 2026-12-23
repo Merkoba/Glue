@@ -1,4 +1,4 @@
-# glue
+# Glue
 
 A fast, opinionated floating desktop for Wayland.
 
@@ -147,6 +147,10 @@ The repository is a flake.
 nix build            # builds ./result with gluewm, glue-panel, gluectl, glue-session
 nix develop          # shell with everything needed for `cargo build`
 ```
+
+While hacking, `cargo build --profile quick` gives optimized binaries in
+`target/quick/` that rebuild in about a second (`--release` adds LTO, which
+makes every rebuild take 10–20 s). The dev shell links with `mold`.
 
 To get a "glue" entry in your display manager, add the flake as an input of
 your system configuration and register the package as a session:
