@@ -6,10 +6,12 @@ use crate::keys;
 use crate::protocol::wm::river_seat_v1::Modifiers;
 use crate::protocol::wm::river_window_v1::{Capabilities, Edges};
 use glue_common::Action;
+use std::time::Instant;
 
 impl Wm {
     pub fn manage(&mut self) {
         let Some(wm) = self.wm.clone() else { return };
+        let started = Instant::now();
         self.ensure_layer_objects();
         self.adopt_orphans();
         let actions = std::mem::take(&mut self.pending_actions);
@@ -56,6 +58,7 @@ impl Wm {
         self.manage_seats();
         self.manage_windows();
         wm.manage_finish();
+        self.sequence = Some((started, Instant::now()));
     }
 
     fn ensure_layer_objects(&mut self) {

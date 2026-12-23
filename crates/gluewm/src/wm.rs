@@ -31,6 +31,7 @@ use crate::protocol::xkb_bindings::river_xkb_bindings_v1::RiverXkbBindingsV1;
 use crate::protocol::xkb_config::river_xkb_config_v1::RiverXkbConfigV1;
 use glue_common::ipc;
 use glue_common::{Action, Config, SnapZone};
+use std::time::Instant;
 use wayland_client::protocol::wl_compositor::WlCompositor;
 use wayland_client::protocol::wl_shm::WlShm;
 use wayland_client::QueueHandle;
@@ -89,6 +90,11 @@ pub struct Wm {
     pub pending_actions: Vec<(Action, Option<Id>)>,
     pub pending_close: Vec<Id>,
     pub preview: Preview,
+    /// When the manage sequence in progress began and when our part of it
+    /// was sent, for the slow sequence report in `render`.
+    sequence: Option<(Instant, Instant)>,
+    /// When a stalled sequence was last reported, to not flood the log.
+    stall_reported: Option<Instant>,
     next_id: Id,
 
     // Input configuration.
@@ -140,6 +146,8 @@ impl Wm {
             pending_actions: Vec::new(),
             pending_close: Vec::new(),
             preview: Preview::default(),
+            sequence: None,
+            stall_reported: None,
             next_id: 1,
             keyboards: Vec::new(),
             keymap: None,

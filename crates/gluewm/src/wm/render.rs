@@ -5,13 +5,26 @@ use super::{keep_reachable, Id, Mode, Window, Wm, EDGE_ALL, EDGE_LEFT, EDGE_TOP}
 use crate::deco::{Deco, Globals, Look};
 use crate::geom::Rect;
 use crate::protocol::wm::river_window_v1::Edges;
+use std::time::{Duration, Instant};
 
 /// Offset between windows that would otherwise open exactly on top of each other.
 const CASCADE_STEP: i32 = 36;
 
+/// A manage and render sequence that takes this long is reported in the
+/// debug log, see the end of `render`.
+const SLOW_SEQUENCE: Duration = Duration::from_millis(8);
+
+/// River gives windows 100 ms to take a new state before it goes on without
+/// them; a wait this long between manage and render means it gave up.
+const STALLED_SEQUENCE: Duration = Duration::from_millis(90);
+
+/// Stalled sequences come in streaks; say so this often at most.
+const STALL_REPORT_INTERVAL: Duration = Duration::from_secs(30);
+
 impl Wm {
     pub fn render(&mut self) {
         let Some(wm) = self.wm.clone() else { return };
+        let render_started = Instant::now();
         let need_manage = self.place_new_windows();
         let border = self.cfg.appearance.border_width;
         let focused_color = self.cfg.appearance.border_focused;
@@ -154,7 +167,68 @@ impl Wm {
             wm.manage_dirty();
         }
 
+        // River holds all input back, pointer motion included, from the
+        // start of a manage sequence until the render sequence after it is
+        // finished, so a slow one is felt as a pointer that sticks. The
+        // time between the two halves is river waiting for windows to
+        // take their new state.
+        if let Some((started, managed)) = self.sequence.take() {
+            let total = started.elapsed();
+            let waited = render_started.duration_since(managed);
+
+            if waited >= STALLED_SEQUENCE {
+                self.report_stall();
+            } else if total >= SLOW_SEQUENCE {
+                log::debug!(
+                    "slow sequence: input held for {} ms, {} ms of it between manage and render",
+                    total.as_millis(),
+                    waited.as_millis()
+                );
+            }
+        }
+
         self.broadcast_state();
+    }
+
+    /// Warn that river ran into its timeout waiting for a window, which it
+    /// does again in every sequence for as long as that window does not
+    /// answer: each time, all input is frozen for those 100 ms. Answering
+    /// means drawing a new frame, which an application that only draws when
+    /// it has something new to show (Tauon while idle, for one) does not do
+    /// after losing the focus or being minimized. River does not say which
+    /// window it is; those that have never shown anything are named.
+    fn report_stall(&mut self) {
+        let now = Instant::now();
+
+        if self
+            .stall_reported
+            .is_some_and(|last| now.duration_since(last) < STALL_REPORT_INTERVAL)
+        {
+            return;
+        }
+
+        self.stall_reported = Some(now);
+
+        let unshown: Vec<String> = self
+            .windows
+            .iter()
+            .filter(|w| w.actual.is_none())
+            .map(|w| format!("{:?} ({:?}, pid {:?})", w.app_id, w.title, w.pid))
+            .collect();
+
+        let suspects = if unshown.is_empty() {
+            "an idle application that has not redrawn its window since it last \
+             lost the focus or was minimized, or one that is not responding"
+                .to_string()
+        } else {
+            format!("a window that was never shown: {}", unshown.join(", "))
+        };
+
+        log::warn!(
+            "river waited 100 ms for a window and froze all input meanwhile; \
+             this repeats on every window change until the window redraws or closes. \
+             Probably {suspects}"
+        );
     }
 
     /// Position windows that just reported their first size. Returns true
