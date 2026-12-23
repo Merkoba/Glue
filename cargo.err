@@ -1,0 +1,18 @@
+   Compiling proc-macro2 v1.0.107
+   Compiling rustix v1.1.7
+   Compiling winnow v1.0.5
+   Compiling memchr v2.8.4
+   Compiling toml_parser v1.1.7+spec-1.1.0
+   Compiling serde_json v1.0.157
+   Compiling quote v1.0.47
+   Compiling syn v3.0.10
+   Compiling wayland-scanner v0.31.11
+   Compiling toml v1.2.3+spec-1.1.0
+   Compiling serde_derive v1.0.230
+   Compiling wayland-backend v0.3.17
+   Compiling serde v1.0.230
+   Compiling wayland-client v0.31.15
+   Compiling glue-common v0.1.0 (/mnt/struct_1/code/gluewm/crates/glue-common)
+   Compiling wayland-protocols v0.32.13
+   Compiling gluewm v0.1.0 (/mnt/struct_1/code/gluewm/crates/gluewm)
+    Finished `release` profile [optimized] target(s) in 20.45s

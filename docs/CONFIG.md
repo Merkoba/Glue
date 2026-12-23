@@ -150,7 +150,7 @@ its keys to `"none"`.
 | Super + Return | `spawn alacritty` |
 | Super + BackSpace | `maximize` |
 | Super + Shift + BackSpace | `next-layout` |
-| XF86AudioRaiseVolume / LowerVolume | `spawn wpctl set-volume ... 5%+` / `5%-` |
+| XF86AudioRaiseVolume / LowerVolume | `spawn wpctl set-volume ... 1%+` / `1%-` |
 | XF86AudioMute, XF86AudioMicMute | `spawn wpctl set-mute ... toggle` |
 | XF86AudioPlay / Pause / Next / Prev / Stop | `spawn playerctl ...` |
 | Super + Shift + r | `reload` |
@@ -167,7 +167,7 @@ its keys to `"none"`.
 | `item_width`     | `66`    | Width of each taskbar item (wider than the icon for easier clicking). |
 | `tray_icon_size` | `22`    | Tray icon size. |
 | `pinned`         | `[]`    | Desktop file ids (file name without `.desktop`, e.g. `"firefox"`, `"org.kde.dolphin"`) pinned to the taskbar. Once you pin or unpin from the panel, the list is kept in `~/.local/state/glue/pinned` and that file takes precedence; delete it to go back to this setting. |
-| `volume_step`    | `5`     | Percent per mouse-wheel notch on the volume indicator. |
+| `volume_step`    | `1`     | Percent per mouse-wheel notch on the volume indicator. |
 | `volume_max`     | `100`   | Highest volume the wheel goes to, in percent (up to 200 to allow amplification). |
 | `mixer_command`  | `""`    | Run on middle click on the volume indicator, e.g. `"pavucontrol"`. Left click toggles mute. |
 | `modules`        | `["tray", "layout", "wifi", "bluetooth", "volume"]` | What appears on the right side, in order. Remove entries to hide them. |

@@ -144,8 +144,8 @@ pointer_speed = 0.0
 "Super+Shift+BackSpace" = "next-layout"
 
 # Volume and media keys.
-"XF86AudioRaiseVolume" = "spawn wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+"
-"XF86AudioLowerVolume" = "spawn wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-"
+"XF86AudioRaiseVolume" = "spawn wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 1%+"
+"XF86AudioLowerVolume" = "spawn wpctl set-volume @DEFAULT_AUDIO_SINK@ 1%-"
 "XF86AudioMute" = "spawn wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"
 "XF86AudioMicMute" = "spawn wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"
 "XF86AudioPlay" = "spawn playerctl play-pause"
@@ -180,7 +180,7 @@ tray_icon_size = 22
 # and takes precedence over this list once it exists.
 pinned = []
 # Volume change per mouse-wheel notch on the volume indicator, in percent.
-volume_step = 5
+volume_step = 1
 # Upper limit for the wheel, in percent (100 = no amplification).
 volume_max = 100
 # Command run when the volume indicator is middle-clicked ("" = nothing).
