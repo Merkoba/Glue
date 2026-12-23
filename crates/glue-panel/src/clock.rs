@@ -48,11 +48,7 @@ pub fn clock() -> gtk::Widget {
         "preferences-system-time",
     ])));
 
-    let popover = gtk::Popover::new();
-    popover.set_parent(&ind.button);
-    popover.set_has_arrow(false);
-    popover.set_position(gtk::PositionType::Top);
-    popover.add_css_class("glue-applet");
+    let popover = ui::popover(&ind.button, "glue-applet");
     let content = gtk::Box::new(gtk::Orientation::Vertical, 4);
     let time = gtk::Label::new(None);
     time.add_css_class("clock-time");

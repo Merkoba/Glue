@@ -226,4 +226,5 @@ there wins. Useful selectors: `window.glue-panel`, `button.task`,
 | `~/.local/state/glue/*.log` | Logs of river, gluewm and glue-panel (previous session in `*.log.old`). |
 | `$XDG_RUNTIME_DIR/glue-$WAYLAND_DISPLAY.sock` | IPC socket of gluewm. |
 
-Set `GLUE_LOG=debug` in the environment for more detailed logs.
+Set `GLUE_LOG=debug` in the environment for more detailed logs, or
+`GLUE_LOG=warn` / `GLUE_LOG=error` for fewer.

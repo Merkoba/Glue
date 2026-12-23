@@ -27,7 +27,7 @@ pub struct App {
 impl App {
     pub fn launch(&self) {
         if !self.exec.is_empty() {
-            crate::util::launch(&self.exec);
+            glue_common::process::spawn_shell(&self.exec);
         }
     }
 }
@@ -50,6 +50,7 @@ fn strip_field_codes(exec: &str) -> String {
     out.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// Read one .desktop file; `None` unless it describes an application.
 fn parse_desktop_file(path: &Path, id: &str) -> Option<App> {
     const GROUP: &str = "Desktop Entry";
     let kf = glib::KeyFile::new();
@@ -100,15 +101,9 @@ fn parse_desktop_file(path: &Path, id: &str) -> Option<App> {
     })
 }
 
+/// The directories that hold .desktop files, most important first.
 fn application_dirs() -> Vec<PathBuf> {
-    let home = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_default();
-
-    let data_home = std::env::var_os("XDG_DATA_HOME")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| home.join(".local/share"));
+    let data_home = glue_common::config::xdg_dir("XDG_DATA_HOME", ".local/share");
 
     let data_dirs = std::env::var("XDG_DATA_DIRS")
         .ok()
@@ -127,6 +122,7 @@ fn application_dirs() -> Vec<PathBuf> {
     dirs
 }
 
+/// Add the applications found in `dir` and its sub directories to `out`.
 fn scan_dir(dir: &Path, prefix: &str, out: &mut HashMap<String, Rc<App>>, depth: u32) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
@@ -211,6 +207,8 @@ impl Apps {
         self.index.borrow().apps.get(id).cloned()
     }
 
+    /// The desktop id matching a Wayland app id: exactly, then ignoring
+    /// case, by `StartupWMClass`, and by the last part of a reverse-DNS name.
     fn resolve_in(index: &Index, app_id: &str) -> Option<String> {
         if index.apps.contains_key(app_id) {
             return Some(app_id.to_string());

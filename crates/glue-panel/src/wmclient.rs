@@ -2,16 +2,27 @@
 
 use crate::util::Signal;
 use glue_common::ipc::{self, OutputState, Reply, Request, State};
+use gtk::gdk;
+use gtk::prelude::*;
 use std::cell::{Cell, RefCell};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::rc::Rc;
 use std::time::Duration;
 
+/// How long an action may take to send and to be answered.
+const ACTION_TIMEOUT: Duration = Duration::from_millis(300);
+
 pub struct WmClient {
     state: RefCell<Rc<State>>,
     connected: Cell<bool>,
     pub changed: Signal,
+}
+
+/// Connector name ("eDP-1") of a monitor, which is how gluewm's outputs are
+/// told apart.
+pub fn connector_of(monitor: &gdk::Monitor) -> Option<String> {
+    monitor.connector().map(|c| c.to_string())
 }
 
 /// The output a monitor's widgets follow: the one with that connector name,
@@ -24,13 +35,15 @@ pub fn output_of<'a>(state: &'a State, connector: &Option<String>) -> Option<&'a
         .or_else(|| state.outputs.first())
 }
 
+/// Forward every state gluewm announces, and `None` whenever the connection
+/// to it is lost, reconnecting for as long as the receiver exists.
 fn subscription_thread(tx: async_channel::Sender<Option<State>>) {
     loop {
         if let Ok(mut stream) = UnixStream::connect(ipc::socket_path()) {
-            let mut line = serde_json::to_vec(&Request::Subscribe).unwrap_or_default();
-            line.push(b'\n');
+            let subscribed =
+                ipc::to_line(&Request::Subscribe).is_ok_and(|line| stream.write_all(&line).is_ok());
 
-            if stream.write_all(&line).is_ok() {
+            if subscribed {
                 for line in BufReader::new(stream).lines() {
                     let Ok(line) = line else { break };
 
@@ -105,11 +118,9 @@ impl WmClient {
 
         let result = (|| -> std::io::Result<()> {
             let mut stream = UnixStream::connect(ipc::socket_path())?;
-            stream.set_write_timeout(Some(Duration::from_millis(300)))?;
-            stream.set_read_timeout(Some(Duration::from_millis(300)))?;
-            let mut line = serde_json::to_vec(&request)?;
-            line.push(b'\n');
-            stream.write_all(&line)?;
+            stream.set_write_timeout(Some(ACTION_TIMEOUT))?;
+            stream.set_read_timeout(Some(ACTION_TIMEOUT))?;
+            stream.write_all(&ipc::to_line(&request)?)?;
             let mut reply = String::new();
             BufReader::new(stream).read_line(&mut reply)?;
 

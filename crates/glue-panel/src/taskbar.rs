@@ -2,9 +2,10 @@
 //! shown on this panel's monitor.
 
 use crate::apps::{icon_image, App};
-use crate::ui::Menu;
+use crate::ui::{self, set_class, Menu};
 use crate::Hub;
 use glue_common::ipc::{State, WindowState};
+use glue_common::process;
 use gtk::prelude::*;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -33,7 +34,8 @@ struct Item {
     button: gtk::Button,
     image: gtk::Image,
     badge: gtk::Image,
-    icon: String,
+    /// Icon shown right now; `None` until the first refresh.
+    icon: Option<String>,
 }
 
 pub struct Taskbar {
@@ -65,13 +67,7 @@ impl Taskbar {
             &hub.mpris.changed,
             &hub.apps.pinned_changed,
         ] {
-            let weak = Rc::downgrade(&bar);
-
-            signal.connect(move || {
-                if let Some(bar) = weak.upgrade() {
-                    bar.refresh();
-                }
-            });
+            signal.connect_weak(&bar, |bar| bar.refresh());
         }
 
         bar.refresh();
@@ -99,9 +95,8 @@ impl Taskbar {
         windows
     }
 
-    fn refresh(self: &Rc<Self>) {
-        let state = self.hub.wm.state();
-        let windows = self.windows(&state);
+    /// The items the taskbar should show, in order.
+    fn keys(&self, windows: &[WindowState]) -> Vec<Key> {
         let app_of = |w: &WindowState| self.hub.apps.for_window(&w.app_id);
 
         // Pinned apps keep their slot; their windows take its place.
@@ -130,44 +125,52 @@ impl Taskbar {
             }
         }
 
-        let same = {
-            let items = self.items.borrow();
-            items.len() == keys.len() && items.iter().zip(&keys).all(|(item, key)| item.key == *key)
-        };
+        keys
+    }
 
-        if !same {
-            // Keep the widgets of items that stay: a pinned app that is
-            // being dragged must not lose its button mid-drag.
-            let mut old = std::mem::take(&mut *self.items.borrow_mut());
-            let mut items = Vec::with_capacity(keys.len());
-
-            for key in keys {
-                let item = match old.iter().position(|item| item.key == key) {
-                    Some(pos) => old.swap_remove(pos),
-                    None => {
-                        let item = self.build_item(key);
-                        self.widget.append(&item.button);
-                        item
-                    }
-                };
-
-                items.push(item);
-            }
-
-            for item in old {
-                self.widget.remove(&item.button);
-            }
-
-            let mut previous: Option<&gtk::Button> = None;
-
-            for item in &items {
-                self.widget.reorder_child_after(&item.button, previous);
-                previous = Some(&item.button);
-            }
-
-            *self.items.borrow_mut() = items;
+    /// Make the buttons match `keys`, building and dropping as few as needed.
+    fn sync_items(self: &Rc<Self>, keys: Vec<Key>) {
+        if self.items.borrow().iter().map(|item| &item.key).eq(&keys) {
+            return;
         }
 
+        // Keep the widgets of items that stay: a pinned app that is being
+        // dragged must not lose its button mid-drag.
+        let mut old = std::mem::take(&mut *self.items.borrow_mut());
+        let mut items = Vec::with_capacity(keys.len());
+
+        for key in keys {
+            let item = match old.iter().position(|item| item.key == key) {
+                Some(pos) => old.swap_remove(pos),
+                None => {
+                    let item = self.build_item(key);
+                    self.widget.append(&item.button);
+                    item
+                }
+            };
+
+            items.push(item);
+        }
+
+        for item in old {
+            self.widget.remove(&item.button);
+        }
+
+        let mut previous: Option<&gtk::Button> = None;
+
+        for item in &items {
+            self.widget.reorder_child_after(&item.button, previous);
+            previous = Some(&item.button);
+        }
+
+        *self.items.borrow_mut() = items;
+    }
+
+    fn refresh(self: &Rc<Self>) {
+        let state = self.hub.wm.state();
+        let windows = self.windows(&state);
+        self.sync_items(self.keys(&windows));
+        let app_of = |w: &WindowState| self.hub.apps.for_window(&w.app_id);
         let size = self.hub.cfg.panel.icon_size;
 
         for item in self.items.borrow_mut().iter_mut() {
@@ -189,22 +192,16 @@ impl Taskbar {
 
                     let app = app_of(w);
 
-                    let icon = app
-                        .as_ref()
-                        .map(|a| a.icon.clone())
-                        .unwrap_or_else(|| w.app_id.clone());
-
-                    set_icon(item, &icon, size);
+                    let icon = app.as_ref().map_or(&w.app_id, |a| &a.icon);
+                    set_icon(item, icon, size);
 
                     let title = if w.title.is_empty() {
-                        app.as_ref()
-                            .map(|a| a.name.clone())
-                            .unwrap_or_else(|| w.app_id.clone())
+                        app.as_ref().map_or(&w.app_id, |a| &a.name)
                     } else {
-                        w.title.clone()
+                        &w.title
                     };
 
-                    item.button.set_tooltip_text(Some(&title));
+                    item.button.set_tooltip_text(Some(title));
                     set_class(&item.button, "active", w.focused);
                     set_class(&item.button, "minimized", w.minimized);
 
@@ -229,7 +226,7 @@ impl Taskbar {
         image.add_css_class("task-icon");
 
         // Small "this app is playing audio" marker in the corner.
-        let badge = gtk::Image::from_icon_name(crate::ui::pick_icon(&[
+        let badge = gtk::Image::from_icon_name(ui::pick_icon(&[
             "audio-volume-high-symbolic",
             "audio-speakers-symbolic",
             "audio-volume-high",
@@ -339,7 +336,7 @@ impl Taskbar {
             button,
             image,
             badge,
-            icon: String::from("\0"),
+            icon: None,
         }
     }
 
@@ -374,21 +371,23 @@ impl Taskbar {
             }
         });
 
-        let weak = Rc::downgrade(self);
+        // A drag ends the same way whether it is dropped or cancelled.
+        let end = {
+            let weak = Rc::downgrade(self);
 
-        drag.connect_drag_end(move |_, _, _| {
-            if let Some(bar) = weak.upgrade() {
-                bar.drag_end();
+            move || {
+                if let Some(bar) = weak.upgrade() {
+                    bar.drag_end();
+                }
             }
+        };
+
+        drag.connect_drag_end({
+            let end = end.clone();
+            move |_, _, _| end()
         });
 
-        let weak = Rc::downgrade(self);
-
-        drag.connect_cancel(move |_, _| {
-            if let Some(bar) = weak.upgrade() {
-                bar.drag_end();
-            }
-        });
+        drag.connect_cancel(move |_, _| end());
 
         self.widget.add_controller(drag);
     }
@@ -585,7 +584,7 @@ impl Taskbar {
         if let Some(app) = &app {
             for action in &app.actions {
                 let exec = action.exec.clone();
-                menu.item(&action.name, None, move || crate::util::launch(&exec));
+                menu.item(&action.name, None, move || process::spawn_shell(&exec));
             }
 
             menu.separator();
@@ -608,7 +607,7 @@ impl Taskbar {
                 } else {
                     "Pin to panel"
                 },
-                Some(crate::ui::pick_icon(&[
+                Some(ui::pick_icon(&[
                     "view-pin-symbolic",
                     "window-pin-symbolic",
                     "pin-symbolic",
@@ -687,37 +686,24 @@ impl Taskbar {
     }
 }
 
-fn set_class(widget: &impl IsA<gtk::Widget>, class: &str, on: bool) {
-    if on {
-        widget.add_css_class(class);
-    } else {
-        widget.remove_css_class(class);
-    }
-}
-
+/// Show `icon` on an item, unless it already does.
 fn set_icon(item: &mut Item, icon: &str, size: i32) {
-    if item.icon == icon {
+    if item.icon.as_deref() == Some(icon) {
         return;
     }
 
-    item.icon = icon.to_string();
+    item.icon = Some(icon.to_string());
 
     // Reuse the lookup rules of `icon_image`, then copy into our widget.
     let source = icon_image(icon, size);
 
     match source.storage_type() {
         gtk::ImageType::IconName => {
-            let name = source.icon_name();
+            let theme = gtk::IconTheme::for_display(&item.image.display());
+            let name = source.icon_name().filter(|n| theme.has_icon(n));
 
-            let known = name
-                .as_ref()
-                .is_some_and(|n| gtk::IconTheme::for_display(&item.image.display()).has_icon(n));
-
-            item.image.set_icon_name(Some(if known {
-                name.as_deref().unwrap()
-            } else {
-                "application-x-executable"
-            }));
+            item.image
+                .set_icon_name(Some(name.as_deref().unwrap_or("application-x-executable")));
         }
         _ => item.image.set_paintable(source.paintable().as_ref()),
     }

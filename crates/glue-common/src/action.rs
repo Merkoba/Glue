@@ -56,13 +56,15 @@ impl Direction {
         match s {
             "prev" | "previous" => Some(Direction::Prev),
             "next" => Some(Direction::Next),
-            n if allow_index => match n.parse::<u32>() {
-                Ok(n) if n >= 1 => Some(Direction::Index(n - 1)),
-                _ => None,
-            },
+            n if allow_index => parse_index(n).map(Direction::Index),
             _ => None,
         }
     }
+}
+
+/// A number counted from 1, as users write them, to a zero-based index.
+fn parse_index(s: &str) -> Option<u32> {
+    s.parse::<u32>().ok()?.checked_sub(1)
 }
 
 impl fmt::Display for Direction {
@@ -119,6 +121,11 @@ impl Action {
             }
         };
 
+        let workspace = || {
+            Direction::parse(arg, true)
+                .ok_or_else(|| format!("bad workspace '{arg}', expected prev, next or a number"))
+        };
+
         match verb {
             "" | "none" => no_arg(Action::None),
             "snap" => SnapZone::parse(arg)
@@ -131,12 +138,8 @@ impl Action {
             "toggle-above" => no_arg(Action::ToggleAbove),
             "toggle-sticky" => no_arg(Action::ToggleSticky),
             "center" => no_arg(Action::Center),
-            "workspace" => Direction::parse(arg, true)
-                .map(Action::Workspace)
-                .ok_or_else(|| format!("bad workspace '{arg}', expected prev, next or a number")),
-            "move-to-workspace" => Direction::parse(arg, true)
-                .map(Action::MoveToWorkspace)
-                .ok_or_else(|| format!("bad workspace '{arg}', expected prev, next or a number")),
+            "workspace" => workspace().map(Action::Workspace),
+            "move-to-workspace" => workspace().map(Action::MoveToWorkspace),
             "move-to-output" => Direction::parse(arg, false)
                 .map(Action::MoveToOutput)
                 .ok_or_else(|| format!("bad output '{arg}', expected prev or next")),
@@ -145,10 +148,9 @@ impl Action {
             "activate" => no_arg(Action::Activate),
             "activate-or-minimize" => no_arg(Action::ActivateOrMinimize),
             "next-layout" => no_arg(Action::NextLayout),
-            "layout" => match arg.parse::<u32>() {
-                Ok(n) if n >= 1 => Ok(Action::Layout(n - 1)),
-                _ => Err(format!("bad layout number '{arg}'")),
-            },
+            "layout" => parse_index(arg)
+                .map(Action::Layout)
+                .ok_or_else(|| format!("bad layout number '{arg}'")),
             "spawn" => {
                 if arg.is_empty() {
                     Err("spawn needs a command".into())
@@ -189,6 +191,8 @@ mod tests {
             Ok(Action::Spawn("rofi -show drun".into()))
         );
 
+        assert_eq!(Action::parse("layout 1"), Ok(Action::Layout(0)));
+        assert!(Action::parse("layout 0").is_err());
         assert!(Action::parse("workspace 0").is_err());
         assert!(Action::parse("close now").is_err());
         assert!(Action::parse("move-to-output 2").is_err());

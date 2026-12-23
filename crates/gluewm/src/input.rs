@@ -4,11 +4,13 @@ use crate::protocol::libinput::river_libinput_device_v1::{DwtState, NaturalScrol
 use crate::protocol::xkb_config::river_xkb_config_v1::KeymapFormat;
 use crate::wm::{Keymap, Wm};
 use std::io::Write;
-use std::os::fd::{AsFd, FromRawFd, OwnedFd};
+use std::os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd};
 use xkbcommon::xkb;
 
 /// Put the keymap text in a sealed memfd, as river asks for.
 fn keymap_fd(text: &str) -> std::io::Result<OwnedFd> {
+    // SAFETY: the name is a valid NUL-terminated string, and the returned
+    // descriptor is checked before use.
     let fd = unsafe {
         libc::memfd_create(
             c"glue-keymap".as_ptr(),
@@ -20,6 +22,7 @@ fn keymap_fd(text: &str) -> std::io::Result<OwnedFd> {
         return Err(std::io::Error::last_os_error());
     }
 
+    // SAFETY: `fd` was just created and is owned by nothing else.
     let owned = unsafe { OwnedFd::from_raw_fd(fd) };
     let mut file = std::fs::File::from(owned);
     file.write_all(text.as_bytes())?;
@@ -27,9 +30,11 @@ fn keymap_fd(text: &str) -> std::io::Result<OwnedFd> {
     file.flush()?;
     let owned = OwnedFd::from(file);
 
+    // SAFETY: `owned` is an open memfd created with MFD_ALLOW_SEALING. A
+    // failure only leaves the file unsealed, which river then rejects.
     unsafe {
         libc::fcntl(
-            std::os::fd::AsRawFd::as_raw_fd(&owned),
+            owned.as_raw_fd(),
             libc::F_ADD_SEALS,
             libc::F_SEAL_SHRINK | libc::F_SEAL_GROW | libc::F_SEAL_WRITE | libc::F_SEAL_SEAL,
         );

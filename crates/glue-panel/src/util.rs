@@ -17,6 +17,18 @@ impl Signal {
         self.handlers.borrow_mut().push(Rc::new(f));
     }
 
+    /// Connect a handler that gets `target`, for as long as that is alive.
+    /// The signal does not keep it alive.
+    pub fn connect_weak<T: 'static>(&self, target: &Rc<T>, f: impl Fn(&Rc<T>) + 'static) {
+        let weak = Rc::downgrade(target);
+
+        self.connect(move || {
+            if let Some(target) = weak.upgrade() {
+                f(&target);
+            }
+        });
+    }
+
     pub fn emit(&self) {
         // Clone first: a handler may connect another handler.
         let handlers = self.handlers.borrow().clone();
@@ -59,31 +71,5 @@ impl Debounce {
             this.pending.set(false);
             (this.action)();
         });
-    }
-}
-
-/// Start a shell command detached from the panel.
-pub fn launch(cmd: &str) {
-    use std::os::unix::process::CommandExt;
-    use std::process::{Command, Stdio};
-    let mut command = Command::new("/bin/sh");
-    command.arg("-c").arg(cmd).stdin(Stdio::null());
-
-    unsafe {
-        command.pre_exec(|| {
-            libc::setsid();
-            Ok(())
-        });
-    }
-
-    match command.spawn() {
-        Ok(mut child) => {
-            let _ = std::thread::Builder::new()
-                .stack_size(64 * 1024)
-                .spawn(move || {
-                    let _ = child.wait();
-                });
-        }
-        Err(e) => log::error!("cannot run {cmd:?}: {e}"),
     }
 }

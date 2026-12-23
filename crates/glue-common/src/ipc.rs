@@ -32,6 +32,22 @@ pub enum Reply {
     Error { message: String },
 }
 
+impl Reply {
+    /// An `error` reply with the given message.
+    pub fn error(message: impl Into<String>) -> Reply {
+        Reply::Error {
+            message: message.into(),
+        }
+    }
+}
+
+/// Encode a request or reply as one line of the wire format.
+pub fn to_line<T: Serialize>(message: &T) -> serde_json::Result<Vec<u8>> {
+    let mut line = serde_json::to_vec(message)?;
+    line.push(b'\n');
+    Ok(line)
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct State {
     pub outputs: Vec<OutputState>,

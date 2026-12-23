@@ -32,7 +32,7 @@ use crate::protocol::xkb_config::river_xkb_keyboard_v1::RiverXkbKeyboardV1;
 use crate::protocol::xkb_config::river_xkb_keymap_v1::RiverXkbKeymapV1;
 use glue_common::config::Color;
 use glue_common::ipc;
-use glue_common::{Action, Config, Direction, SnapZone};
+use glue_common::{process, Action, Config, Direction, SnapZone};
 use std::os::fd::OwnedFd;
 use wayland_client::protocol::wl_buffer::WlBuffer;
 use wayland_client::protocol::wl_compositor::WlCompositor;
@@ -52,13 +52,16 @@ use wayland_protocols::wp::viewporter::client::wp_viewporter::WpViewporter;
 
 pub type Id = u64;
 
-const BTN_LEFT: u32 = 0x110;
+// Linux input event codes of the mouse buttons.
+pub const BTN_LEFT: u32 = 0x110;
 const BTN_RIGHT: u32 = 0x111;
 
+// river_window_v1.edges
 pub const EDGE_TOP: u32 = 1;
 pub const EDGE_BOTTOM: u32 = 2;
 pub const EDGE_LEFT: u32 = 4;
 pub const EDGE_RIGHT: u32 = 8;
+pub const EDGE_ALL: u32 = EDGE_TOP | EDGE_BOTTOM | EDGE_LEFT | EDGE_RIGHT;
 
 /// Pointer travel before dragging a snapped window pulls it loose.
 const UNSNAP_DISTANCE: i32 = 12;
@@ -85,6 +88,18 @@ pub struct Output {
 }
 
 impl Output {
+    pub fn new(id: Id, proxy: RiverOutputV1) -> Output {
+        Output {
+            id,
+            proxy,
+            layer: None,
+            wl_name: None,
+            rect: Rect::default(),
+            work: None,
+            workspace: 0,
+        }
+    }
+
     pub fn work_area(&self) -> Rect {
         match self.work {
             Some(w) if w.w > 0 && w.h > 0 => w,
@@ -145,6 +160,50 @@ pub struct Window {
     pub sent: Sent,
 }
 
+impl Window {
+    fn new(id: Id, proxy: RiverWindowV1, node: RiverNodeV1) -> Window {
+        Window {
+            id,
+            proxy,
+            node,
+            app_id: String::new(),
+            title: String::new(),
+            pid: 0,
+            parent: None,
+            hints: (0, 0, 0, 0),
+            output: None,
+            workspace: 0,
+            float: Rect::default(),
+            mode: Mode::Floating,
+            fullscreen: false,
+            minimized: false,
+            above: false,
+            sticky: false,
+            placed: false,
+            actual: None,
+            resize_edges: None,
+            wants_titlebar: false,
+            deco: None,
+            sent: Sent::default(),
+        }
+    }
+
+    /// Where the window content is on screen right now, as far as river has
+    /// been told and has reported; `None` before both are known.
+    fn shown_rect(&self) -> Option<Rect> {
+        let (pos, size) = (self.sent.pos?, self.actual?);
+        Some(Rect::new(pos.0, pos.1, size.0, size.1))
+    }
+
+    /// Like `shown_rect`, with the floating geometry standing in for
+    /// whatever is not known yet.
+    fn shown_or_float_rect(&self) -> Rect {
+        let (x, y) = self.sent.pos.unwrap_or((self.float.x, self.float.y));
+        let (w, h) = self.actual.unwrap_or((self.float.w, self.float.h));
+        Rect::new(x, y, w, h)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LayerFocus {
     None,
@@ -203,6 +262,42 @@ pub struct Seat {
     pub bindings_enabled: bool,
     pub cursor: Option<Shape>,
     pub theme_sent: bool,
+}
+
+impl Seat {
+    pub fn new(id: Id, proxy: RiverSeatV1) -> Seat {
+        Seat {
+            id,
+            proxy,
+            layer: None,
+            wl_name: None,
+            pointer_pos: (0, 0),
+            pointer_output: None,
+            hovered: None,
+            op: None,
+            op_start_pending: false,
+            op_end_pending: false,
+            layer_focus: LayerFocus::None,
+            sent_focus: None,
+            key_bindings: Vec::new(),
+            pointer_bindings: Vec::new(),
+            bindings_built: false,
+            bindings_enabled: false,
+            cursor: None,
+            theme_sent: false,
+        }
+    }
+
+    /// Take the seat's key and pointer bindings back from river.
+    fn destroy_bindings(&mut self) {
+        for b in self.key_bindings.drain(..) {
+            b.destroy();
+        }
+
+        for b in self.pointer_bindings.drain(..) {
+            b.destroy();
+        }
+    }
 }
 
 pub struct WlSeatEntry {
@@ -309,10 +404,6 @@ pub struct Wm {
     last_state: Option<ipc::State>,
 }
 
-fn edges_from_bits(bits: u32) -> Edges {
-    Edges::from_bits_truncate(bits)
-}
-
 impl Wm {
     pub fn new(
         qh: QueueHandle<Wm>,
@@ -393,8 +484,28 @@ impl Wm {
         self.outputs.iter_mut().find(|o| o.id == id)
     }
 
+    pub fn seat(&self, id: Id) -> Option<&Seat> {
+        self.seats.iter().find(|s| s.id == id)
+    }
+
     pub fn seat_mut(&mut self, id: Id) -> Option<&mut Seat> {
         self.seats.iter_mut().find(|s| s.id == id)
+    }
+
+    /// The seat river made for the `wl_seat` global with this name.
+    pub fn seat_by_wl_name(&mut self, wl_name: u32) -> Option<&mut Seat> {
+        self.seats.iter_mut().find(|s| s.wl_name == Some(wl_name))
+    }
+
+    /// The output a window is on, if it still exists.
+    fn output_of(&self, w: &Window) -> Option<&Output> {
+        w.output.and_then(|o| self.output(o))
+    }
+
+    /// The `wl_output` global river says an output belongs to.
+    fn wl_output_of(&self, o: &Output) -> Option<&WlOutputEntry> {
+        let name = o.wl_name?;
+        self.wl_outputs.iter().find(|e| e.name == name)
     }
 
     fn output_at(&self, x: i32, y: i32) -> Option<Id> {
@@ -416,10 +527,8 @@ impl Wm {
             return false;
         }
 
-        match w.output.and_then(|o| self.output(o)) {
-            Some(o) => w.sticky || w.workspace == o.workspace,
-            None => false,
-        }
+        self.output_of(w)
+            .is_some_and(|o| w.sticky || w.workspace == o.workspace)
     }
 
     fn visible_id(&self, id: Id) -> bool {
@@ -467,22 +576,10 @@ impl Wm {
 
     /// Ids bottom to top as they should be rendered.
     fn render_order(&self) -> Vec<Id> {
-        let mut order: Vec<Id> = Vec::with_capacity(self.stack.len());
+        let (above, mut order): (Vec<Id>, Vec<Id>) =
+            self.stack.iter().partition(|id| self.effective_above(**id));
 
-        order.extend(
-            self.stack
-                .iter()
-                .copied()
-                .filter(|id| !self.effective_above(*id)),
-        );
-
-        order.extend(
-            self.stack
-                .iter()
-                .copied()
-                .filter(|id| self.effective_above(*id)),
-        );
-
+        order.extend(above);
         order
     }
 
@@ -510,7 +607,7 @@ impl Wm {
 
     /// Content rectangle a window should currently occupy.
     fn target_rect(&self, w: &Window) -> Rect {
-        let Some(out) = w.output.and_then(|o| self.output(o)) else {
+        let Some(out) = self.output_of(w) else {
             return w.float;
         };
 
@@ -533,42 +630,37 @@ impl Wm {
             .inset(self.cfg.appearance.border_width)
     }
 
+    /// The area a floating window with a title bar of height `bar` may fill
+    /// on an output: the work area without the room for border and bar.
+    fn float_area(&self, out: &Output, bar: i32) -> Rect {
+        out.work_area()
+            .inset(self.cfg.appearance.border_width)
+            .shrink_top(bar)
+    }
+
     // ----- model changes -------------------------------------------------
+
+    pub fn add_output(&mut self, proxy: RiverOutputV1) {
+        let id = self.alloc_id();
+        self.outputs.push(Output::new(id, proxy));
+
+        if self.active_output.is_none() {
+            self.active_output = Some(id);
+        }
+    }
+
+    pub fn add_seat(&mut self, proxy: RiverSeatV1) {
+        let id = self.alloc_id();
+        self.seats.push(Seat::new(id, proxy));
+    }
 
     pub fn add_window(&mut self, proxy: RiverWindowV1) {
         let id = self.alloc_id();
         let node = proxy.get_node(&self.qh, ());
-        let output = self.fallback_output();
-
-        let workspace = output
-            .and_then(|o| self.output(o))
-            .map_or(0, |o| o.workspace);
-
-        self.windows.push(Window {
-            id,
-            proxy,
-            node,
-            app_id: String::new(),
-            title: String::new(),
-            pid: 0,
-            parent: None,
-            hints: (0, 0, 0, 0),
-            output,
-            workspace,
-            float: Rect::default(),
-            mode: Mode::Floating,
-            fullscreen: false,
-            minimized: false,
-            above: false,
-            sticky: false,
-            placed: false,
-            actual: None,
-            resize_edges: None,
-            wants_titlebar: false,
-            deco: None,
-            sent: Sent::default(),
-        });
-
+        let mut window = Window::new(id, proxy, node);
+        window.output = self.fallback_output();
+        window.workspace = self.output_of(&window).map_or(0, |o| o.workspace);
+        self.windows.push(window);
         self.stack.push(id);
         self.stack_dirty = true;
         self.set_focus(Some(id));
@@ -664,15 +756,8 @@ impl Wm {
             return;
         };
 
-        let seat = self.seats.remove(pos);
-
-        for b in seat.key_bindings {
-            b.destroy();
-        }
-
-        for b in seat.pointer_bindings {
-            b.destroy();
-        }
+        let mut seat = self.seats.remove(pos);
+        seat.destroy_bindings();
 
         if let Some(layer) = seat.layer {
             layer.destroy();
@@ -765,8 +850,7 @@ impl Wm {
 
         let old_work = self
             .window(id)
-            .and_then(|w| w.output)
-            .and_then(|o| self.output(o))
+            .and_then(|w| self.output_of(w))
             .map(|o| o.work_area());
 
         let border = self.cfg.appearance.border_width;
@@ -792,9 +876,13 @@ impl Wm {
 
     /// Give windows whose output vanished (or never existed) a new home.
     fn adopt_orphans(&mut self) {
-        let Some(fallback) = self.fallback_output() else {
+        let Some(fallback) = self.fallback_output().and_then(|o| self.output(o)) else {
             return;
         };
+
+        let (fallback, work, ws) = (fallback.id, fallback.work_area(), fallback.workspace);
+        let border = self.cfg.appearance.border_width;
+        let count = self.cfg.general.workspaces;
 
         let orphans: Vec<Id> = self
             .windows
@@ -804,13 +892,6 @@ impl Wm {
             .collect();
 
         for id in orphans {
-            let (work, ws) = {
-                let o = self.output(fallback).unwrap();
-                (o.work_area(), o.workspace)
-            };
-
-            let border = self.cfg.appearance.border_width;
-            let count = self.cfg.general.workspaces;
             let work = work.shrink_top(self.titlebar_of(id));
 
             if let Some(w) = self.window_mut(id) {
@@ -895,178 +976,198 @@ impl Wm {
 
         match action {
             Action::None => {}
-            Action::Snap(zone) => {
-                if let Some(id) = target {
-                    self.set_mode(id, Mode::Snapped(zone));
-                    self.raise(id);
-                }
-            }
-            Action::Maximize => {
-                if let Some(id) = target {
-                    let maximized = self.window(id).is_some_and(|w| w.mode == Mode::Maximized);
-
-                    self.set_mode(
-                        id,
-                        if maximized {
-                            Mode::Floating
-                        } else {
-                            Mode::Maximized
-                        },
-                    );
-
-                    self.raise(id);
-                }
-            }
-            Action::Fullscreen => {
-                if let Some(id) = target {
-                    if let Some(w) = self.window_mut(id) {
-                        w.fullscreen = !w.fullscreen;
-                    }
-
-                    self.focus_and_raise(id);
-                }
-            }
-            Action::Minimize => {
-                if let Some(id) = target {
-                    self.minimize(id);
-                }
-            }
-            Action::Close => {
-                if let Some(id) = target {
-                    if !self.pending_close.contains(&id) {
-                        self.pending_close.push(id);
-                    }
-                }
-            }
-            Action::ToggleAbove => {
-                if let Some(w) = target.and_then(|id| self.window_mut(id)) {
-                    w.above = !w.above;
-                    self.stack_dirty = true;
-                }
-            }
-            Action::ToggleSticky => {
-                if let Some(id) = target {
-                    let ws = self
-                        .window(id)
-                        .and_then(|w| w.output)
-                        .and_then(|o| self.output(o))
-                        .map_or(0, |o| o.workspace);
-
-                    if let Some(w) = self.window_mut(id) {
-                        w.sticky = !w.sticky;
-
-                        // A window that stops being sticky stays where it is seen.
-                        w.workspace = ws;
-                    }
-                }
-            }
-            Action::Center => {
-                if let Some(id) = target {
-                    self.set_mode(id, Mode::Floating);
-
-                    let work = self
-                        .window(id)
-                        .and_then(|w| w.output)
-                        .and_then(|o| self.output(o))
-                        .map(|o| o.work_area());
-
-                    let bar = self.titlebar_of(id);
-
-                    if let (Some(work), Some(w)) = (work, self.window_mut(id)) {
-                        let work = work.shrink_top(bar);
-                        w.float.x = work.x + (work.w - w.float.w) / 2;
-                        w.float.y = work.y + (work.h - w.float.h) / 2;
-                    }
-
-                    self.raise(id);
-                }
-            }
-            Action::Workspace(dir) => {
-                if let Some(out) = self.fallback_output() {
-                    let current = self.output(out).map_or(0, |o| o.workspace);
-                    let next = self.resolve_workspace(current, dir);
-
-                    if next != current {
-                        if let Some(o) = self.output_mut(out) {
-                            o.workspace = next;
-                        }
-
-                        let top = self.top_visible_on(out);
-                        self.set_focus(top);
-                        self.active_output = Some(out);
-                    }
-                }
-            }
-            Action::MoveToWorkspace(dir) => {
-                if let Some(id) = target {
-                    let Some(w) = self.window(id) else { return };
-                    let (ws, sticky) = (w.workspace, w.sticky);
-                    let Some(out) = w.output else { return };
-                    let shown = self.output(out).map_or(0, |o| o.workspace);
-
-                    // Counted from where the window is, which is not the
-                    // workspace on screen when the request names a window
-                    // (panel, gluectl -w). A sticky one is on all of them.
-                    let current = if sticky { shown } else { ws };
-
-                    let next = self.resolve_workspace(current, dir);
-
-                    if next != current {
-                        if let Some(w) = self.window_mut(id) {
-                            w.workspace = next;
-                        }
-
-                        // Follow the window, as a taskbar-less move would
-                        // otherwise make it vanish from view.
-                        if let Some(o) = self.output_mut(out) {
-                            o.workspace = next;
-                        }
-
-                        self.focus_and_raise(id);
-                    }
-                }
-            }
-            Action::MoveToOutput(dir) => {
-                if let Some(id) = target {
-                    let Some(from) = self.window(id).and_then(|w| w.output) else {
-                        return;
-                    };
-
-                    if let Some(to) = self.neighbour_output(from, dir) {
-                        self.move_window_to_output(id, to);
-                        self.focus_and_raise(id);
-                    }
-                }
-            }
+            Action::Workspace(dir) => self.switch_workspace(dir),
             Action::FocusNext => self.cycle_focus(1),
             Action::FocusPrev => self.cycle_focus(-1),
-            Action::Activate => {
-                if let Some(id) = target {
-                    self.activate(id);
-                }
-            }
-            Action::ActivateOrMinimize => {
-                if let Some(id) = target {
-                    if self.focus == Some(id) && self.visible_id(id) {
-                        self.minimize(id);
-                    } else {
-                        self.activate(id);
-                    }
-                }
-            }
             Action::NextLayout => {
                 let n = self.cfg.keyboard.layouts.len() as u32;
                 self.set_layout((self.layout + 1) % n.max(1));
             }
             Action::Layout(i) => self.set_layout(i),
-            Action::Spawn(cmd) => spawn(&cmd),
+            Action::Spawn(cmd) => process::spawn_shell(&cmd),
             Action::Reload => self.reload_config(),
             Action::Exit => {
                 if let Some(wm) = &self.wm {
                     wm.exit_session();
                 }
             }
+            // The rest act on a window and do nothing without one.
+            Action::Snap(_)
+            | Action::Maximize
+            | Action::Fullscreen
+            | Action::Minimize
+            | Action::Close
+            | Action::ToggleAbove
+            | Action::ToggleSticky
+            | Action::Center
+            | Action::MoveToWorkspace(_)
+            | Action::MoveToOutput(_)
+            | Action::Activate
+            | Action::ActivateOrMinimize => {
+                if let Some(id) = target {
+                    self.run_window_action(action, id);
+                }
+            }
         }
+    }
+
+    /// Run one of the actions that act on a window.
+    fn run_window_action(&mut self, action: Action, id: Id) {
+        match action {
+            Action::Snap(zone) => {
+                self.set_mode(id, Mode::Snapped(zone));
+                self.raise(id);
+            }
+            Action::Maximize => {
+                let maximized = self.window(id).is_some_and(|w| w.mode == Mode::Maximized);
+
+                self.set_mode(
+                    id,
+                    if maximized {
+                        Mode::Floating
+                    } else {
+                        Mode::Maximized
+                    },
+                );
+
+                self.raise(id);
+            }
+            Action::Fullscreen => {
+                if let Some(w) = self.window_mut(id) {
+                    w.fullscreen = !w.fullscreen;
+                }
+
+                self.focus_and_raise(id);
+            }
+            Action::Minimize => self.minimize(id),
+            Action::Close => {
+                if !self.pending_close.contains(&id) {
+                    self.pending_close.push(id);
+                }
+            }
+            Action::ToggleAbove => {
+                if let Some(w) = self.window_mut(id) {
+                    w.above = !w.above;
+                    self.stack_dirty = true;
+                }
+            }
+            Action::ToggleSticky => self.toggle_sticky(id),
+            Action::Center => self.center(id),
+            Action::MoveToWorkspace(dir) => self.move_to_workspace(id, dir),
+            Action::MoveToOutput(dir) => {
+                let from = self.window(id).and_then(|w| w.output);
+
+                if let Some(to) = from.and_then(|from| self.neighbour_output(from, dir)) {
+                    self.move_window_to_output(id, to);
+                    self.focus_and_raise(id);
+                }
+            }
+            Action::Activate => self.activate(id),
+            Action::ActivateOrMinimize => {
+                if self.focus == Some(id) && self.visible_id(id) {
+                    self.minimize(id);
+                } else {
+                    self.activate(id);
+                }
+            }
+            // Not window actions; `run_action` handles them itself.
+            Action::None
+            | Action::Workspace(_)
+            | Action::FocusNext
+            | Action::FocusPrev
+            | Action::NextLayout
+            | Action::Layout(_)
+            | Action::Spawn(_)
+            | Action::Reload
+            | Action::Exit => {}
+        }
+    }
+
+    /// Show another workspace on the active output.
+    fn switch_workspace(&mut self, dir: Direction) {
+        let Some(out) = self.fallback_output() else {
+            return;
+        };
+
+        let current = self.output(out).map_or(0, |o| o.workspace);
+        let next = self.resolve_workspace(current, dir);
+
+        if next == current {
+            return;
+        }
+
+        if let Some(o) = self.output_mut(out) {
+            o.workspace = next;
+        }
+
+        let top = self.top_visible_on(out);
+        self.set_focus(top);
+        self.active_output = Some(out);
+    }
+
+    /// Send a window to another workspace of its output, and follow it there.
+    fn move_to_workspace(&mut self, id: Id, dir: Direction) {
+        let Some(w) = self.window(id) else { return };
+        let (ws, sticky) = (w.workspace, w.sticky);
+        let Some(out) = w.output else { return };
+        let shown = self.output(out).map_or(0, |o| o.workspace);
+
+        // Counted from where the window is, which is not the workspace on
+        // screen when the request names a window (panel, gluectl -w). A
+        // sticky one is on all of them.
+        let current = if sticky { shown } else { ws };
+
+        let next = self.resolve_workspace(current, dir);
+
+        if next == current {
+            return;
+        }
+
+        if let Some(w) = self.window_mut(id) {
+            w.workspace = next;
+        }
+
+        // Follow the window, as a taskbar-less move would otherwise make it
+        // vanish from view.
+        if let Some(o) = self.output_mut(out) {
+            o.workspace = next;
+        }
+
+        self.focus_and_raise(id);
+    }
+
+    fn toggle_sticky(&mut self, id: Id) {
+        let shown = self
+            .window(id)
+            .and_then(|w| self.output_of(w))
+            .map_or(0, |o| o.workspace);
+
+        if let Some(w) = self.window_mut(id) {
+            w.sticky = !w.sticky;
+
+            // A window that stops being sticky stays where it is seen.
+            w.workspace = shown;
+        }
+    }
+
+    /// Float a window in the middle of its output's work area.
+    fn center(&mut self, id: Id) {
+        self.set_mode(id, Mode::Floating);
+
+        let work = self
+            .window(id)
+            .and_then(|w| self.output_of(w))
+            .map(|o| o.work_area());
+
+        let bar = self.titlebar_of(id);
+
+        if let (Some(work), Some(w)) = (work, self.window_mut(id)) {
+            let work = work.shrink_top(bar);
+            w.float.x = work.x + (work.w - w.float.w) / 2;
+            w.float.y = work.y + (work.h - w.float.h) / 2;
+        }
+
+        self.raise(id);
     }
 
     fn minimize(&mut self, id: Id) {
@@ -1138,14 +1239,7 @@ impl Wm {
         self.clamp_workspaces();
 
         for seat in &mut self.seats {
-            for b in seat.key_bindings.drain(..) {
-                b.destroy();
-            }
-
-            for b in seat.pointer_bindings.drain(..) {
-                b.destroy();
-            }
-
+            seat.destroy_bindings();
             seat.bindings_built = false;
             seat.bindings_enabled = false;
             seat.theme_sent = false;
@@ -1169,12 +1263,7 @@ impl Wm {
             return;
         }
 
-        let start_rect = Rect {
-            x: w.sent.pos.map_or(w.float.x, |p| p.0),
-            y: w.sent.pos.map_or(w.float.y, |p| p.1),
-            w: w.actual.map_or(w.float.w, |a| a.0),
-            h: w.actual.map_or(w.float.h, |a| a.1),
-        };
+        let start_rect = w.shown_or_float_rect();
 
         let Some(seat) = self.seat_mut(seat_id) else {
             return;
@@ -1204,13 +1293,9 @@ impl Wm {
             return;
         }
 
-        let (Some(pos), Some(size)) = (w.sent.pos, w.actual) else {
-            return;
-        };
+        let Some(start) = w.shown_rect() else { return };
 
-        let start = Rect::new(pos.0, pos.1, size.0, size.1);
-
-        let Some(seat) = self.seats.iter().find(|s| s.id == seat_id) else {
+        let Some(seat) = self.seat(seat_id) else {
             return;
         };
 
@@ -1247,188 +1332,180 @@ impl Wm {
         self.set_cursor(seat_id, Some(resize_cursor(edges)));
     }
 
+    /// The pointer moved by (`dx`, `dy`) since the running move or resize
+    /// of a seat started.
     pub fn op_delta(&mut self, seat_id: Id, dx: i32, dy: i32) {
-        let Some(seat) = self.seats.iter().find(|s| s.id == seat_id) else {
-            return;
-        };
-
-        match seat.op {
-            Some(Op::Resize {
+        match self.seat(seat_id).and_then(|s| s.op.as_ref()) {
+            Some(&Op::Resize {
                 window,
                 edges,
                 start,
-            }) => {
-                // Where the dragged edges would land without magnetism; an
-                // axis that is not being resized keeps its start edges.
-                let mut left = start.x;
-                let mut right = start.right();
-                let mut top = start.y;
-                let mut bottom = start.bottom();
-
-                if edges & EDGE_RIGHT != 0 {
-                    right += dx;
-                } else if edges & EDGE_LEFT != 0 {
-                    left += dx;
-                }
-
-                if edges & EDGE_BOTTOM != 0 {
-                    bottom += dy;
-                } else if edges & EDGE_TOP != 0 {
-                    top += dy;
-                }
-
-                // The dragged edges stick to the screen edges and the panel
-                // of the monitor the dragged edge or corner is on, falling
-                // back to the window's monitor when it is off every screen.
-                let (cx, cy) = start.center();
-                let (mut probe_x, mut probe_y) = (cx, cy);
-
-                if edges & EDGE_RIGHT != 0 {
-                    probe_x = right;
-                } else if edges & EDGE_LEFT != 0 {
-                    probe_x = left;
-                }
-
-                if edges & EDGE_BOTTOM != 0 {
-                    probe_y = bottom;
-                } else if edges & EDGE_TOP != 0 {
-                    probe_y = top;
-                }
-
-                let bar = self.titlebar_of(window);
-
-                let area = self
-                    .output_at(probe_x, probe_y)
-                    .or_else(|| self.output_at(cx, cy))
-                    .and_then(|o| self.output(o))
-                    .map(|o| {
-                        o.work_area()
-                            .inset(self.cfg.appearance.border_width)
-                            .shrink_top(bar)
-                    });
-
-                if let Some(area) = area {
-                    let strength = self.cfg.snap.magnet;
-
-                    if edges & EDGE_RIGHT != 0 {
-                        right = geom::magnet_edge(right, area.x, area.right(), strength);
-                    } else if edges & EDGE_LEFT != 0 {
-                        left = geom::magnet_edge(left, area.x, area.right(), strength);
-                    }
-
-                    if edges & EDGE_BOTTOM != 0 {
-                        bottom = geom::magnet_edge(bottom, area.y, area.bottom(), strength);
-                    } else if edges & EDGE_TOP != 0 {
-                        top = geom::magnet_edge(top, area.y, area.bottom(), strength);
-                    }
-                }
-
-                let Some(w) = self.window_mut(window) else {
-                    return;
-                };
-
-                let mut r = start;
-                (r.w, r.h) = geom::clamp_size(right - left, bottom - top, w.hints);
-
-                if edges & EDGE_LEFT != 0 {
-                    r.x = start.right() - r.w;
-                }
-
-                if edges & EDGE_TOP != 0 {
-                    r.y = start.bottom() - r.h;
-                }
-
-                w.float = r;
-            }
-            Some(Op::Move {
+            }) => self.resize_delta(window, edges, start, dx, dy),
+            Some(&Op::Move {
                 window,
                 origin,
                 start_ptr,
                 start_rect,
                 ..
-            }) => {
-                let ptr = (start_ptr.0 + dx, start_ptr.1 + dy);
-                let Some(w) = self.window(window) else { return };
-                let bar = self.titlebar(w);
-                let mut origin = origin;
-                let mut pulled_loose = false;
-
-                if w.mode != Mode::Floating {
-                    if dx.abs().max(dy.abs()) < UNSNAP_DISTANCE {
-                        return;
-                    }
-
-                    // Pull the window loose at its floating size, keeping the
-                    // pointer at the same relative horizontal spot.
-                    let fw = w.float.w.max(1);
-                    let fh = w.float.h.max(1);
-                    let frac = (start_ptr.0 - start_rect.x) as f64 / start_rect.w.max(1) as f64;
-                    let ox = start_ptr.0 - (frac.clamp(0.0, 1.0) * fw as f64) as i32;
-                    let mut oy = start_rect.y;
-
-                    if start_ptr.1 >= oy + fh {
-                        oy = start_ptr.1 - fh / 2;
-                    }
-
-                    origin = (ox, oy);
-                    pulled_loose = true;
-                }
-
-                // Size used for magnetism: after pulling loose the window is
-                // about to return to its floating size.
-                let size = if pulled_loose {
-                    (w.float.w, w.float.h)
-                } else {
-                    w.actual.unwrap_or((w.float.w, w.float.h))
-                };
-
-                let target = self.drag_target_at(ptr);
-
-                let preview = target.and_then(|t| {
-                    let out = self.output(self.output_at(ptr.0, ptr.1)?)?;
-
-                    Some(match t {
-                        DragTarget::Maximize => out.work_area(),
-                        DragTarget::Zone(z) => self.snapped_rect(out.work_area(), z),
-                    })
-                });
-
-                self.preview.want = preview.map(|r| (r, window));
-                let mut pos = (origin.0 + dx, origin.1 + dy);
-
-                if target.is_none() {
-                    if let Some(out) = self.output_at(ptr.0, ptr.1).and_then(|o| self.output(o)) {
-                        let inner = out
-                            .work_area()
-                            .inset(self.cfg.appearance.border_width)
-                            .shrink_top(bar);
-
-                        pos = geom::magnet(pos, size, inner, self.cfg.snap.magnet);
-                    }
-                }
-
-                if let Some(w) = self.window_mut(window) {
-                    if pulled_loose {
-                        w.mode = Mode::Floating;
-                    }
-
-                    w.float.x = pos.0;
-                    w.float.y = pos.1;
-                }
-
-                if let Some(seat) = self.seat_mut(seat_id) {
-                    if let Some(Op::Move {
-                        origin: o,
-                        target: t,
-                        ..
-                    }) = &mut seat.op
-                    {
-                        *o = origin;
-                        *t = target;
-                    }
-                }
-            }
+            }) => self.move_delta(seat_id, window, origin, start_ptr, start_rect, (dx, dy)),
             None => {}
+        }
+    }
+
+    /// Resize `window` from its geometry at the start of the drag.
+    fn resize_delta(&mut self, window: Id, edges: u32, start: Rect, dx: i32, dy: i32) {
+        // Which edge of each axis is being dragged, if any.
+        let drag_right = edges & EDGE_RIGHT != 0;
+        let drag_left = !drag_right && edges & EDGE_LEFT != 0;
+        let drag_bottom = edges & EDGE_BOTTOM != 0;
+        let drag_top = !drag_bottom && edges & EDGE_TOP != 0;
+
+        // Where the dragged edges would land without magnetism; an axis
+        // that is not being resized keeps its start edges.
+        let mut left = start.x + if drag_left { dx } else { 0 };
+        let mut right = start.right() + if drag_right { dx } else { 0 };
+        let mut top = start.y + if drag_top { dy } else { 0 };
+        let mut bottom = start.bottom() + if drag_bottom { dy } else { 0 };
+
+        // The dragged edges stick to the screen edges and the panel of the
+        // monitor the dragged edge or corner is on, falling back to the
+        // window's monitor when it is off every screen.
+        let (cx, cy) = start.center();
+
+        let probe_x = match (drag_right, drag_left) {
+            (true, _) => right,
+            (_, true) => left,
+            _ => cx,
+        };
+
+        let probe_y = match (drag_bottom, drag_top) {
+            (true, _) => bottom,
+            (_, true) => top,
+            _ => cy,
+        };
+
+        let bar = self.titlebar_of(window);
+
+        let area = self
+            .output_at(probe_x, probe_y)
+            .or_else(|| self.output_at(cx, cy))
+            .and_then(|o| self.output(o))
+            .map(|o| self.float_area(o, bar));
+
+        if let Some(area) = area {
+            let strength = self.cfg.snap.magnet;
+
+            if drag_right {
+                right = geom::magnet_edge(right, area.x, area.right(), strength);
+            } else if drag_left {
+                left = geom::magnet_edge(left, area.x, area.right(), strength);
+            }
+
+            if drag_bottom {
+                bottom = geom::magnet_edge(bottom, area.y, area.bottom(), strength);
+            } else if drag_top {
+                top = geom::magnet_edge(top, area.y, area.bottom(), strength);
+            }
+        }
+
+        let Some(w) = self.window_mut(window) else {
+            return;
+        };
+
+        let mut r = start;
+        (r.w, r.h) = geom::clamp_size(right - left, bottom - top, w.hints);
+
+        // The edge opposite to the dragged one stays where it was.
+        if edges & EDGE_LEFT != 0 {
+            r.x = start.right() - r.w;
+        }
+
+        if edges & EDGE_TOP != 0 {
+            r.y = start.bottom() - r.h;
+        }
+
+        w.float = r;
+    }
+
+    /// Move `window` along with the pointer, pulling it loose when it was
+    /// snapped or maximized, and work out where dropping it now would snap it.
+    fn move_delta(
+        &mut self,
+        seat_id: Id,
+        window: Id,
+        mut origin: (i32, i32),
+        start_ptr: (i32, i32),
+        start_rect: Rect,
+        (dx, dy): (i32, i32),
+    ) {
+        let ptr = (start_ptr.0 + dx, start_ptr.1 + dy);
+        let Some(w) = self.window(window) else { return };
+        let bar = self.titlebar(w);
+        let pulled_loose = w.mode != Mode::Floating;
+
+        if pulled_loose {
+            if dx.abs().max(dy.abs()) < UNSNAP_DISTANCE {
+                return;
+            }
+
+            // Pull the window loose at its floating size, keeping the
+            // pointer at the same relative horizontal spot.
+            let fw = w.float.w.max(1);
+            let fh = w.float.h.max(1);
+            let frac = (start_ptr.0 - start_rect.x) as f64 / start_rect.w.max(1) as f64;
+            let ox = start_ptr.0 - (frac.clamp(0.0, 1.0) * fw as f64) as i32;
+            let mut oy = start_rect.y;
+
+            if start_ptr.1 >= oy + fh {
+                oy = start_ptr.1 - fh / 2;
+            }
+
+            origin = (ox, oy);
+        }
+
+        // Size used for magnetism: after pulling loose the window is about
+        // to return to its floating size.
+        let size = if pulled_loose {
+            (w.float.w, w.float.h)
+        } else {
+            w.actual.unwrap_or((w.float.w, w.float.h))
+        };
+
+        let target = self.drag_target_at(ptr);
+        let out = self.output_at(ptr.0, ptr.1).and_then(|o| self.output(o));
+        let mut pos = (origin.0 + dx, origin.1 + dy);
+
+        self.preview.want = match (target, out) {
+            (Some(DragTarget::Maximize), Some(out)) => Some((out.work_area(), window)),
+            (Some(DragTarget::Zone(z)), Some(out)) => {
+                Some((self.snapped_rect(out.work_area(), z), window))
+            }
+            // Away from the snapping edges the window sticks to the edges
+            // of the area it may fill instead.
+            (None, Some(out)) => {
+                pos = geom::magnet(pos, size, self.float_area(out, bar), self.cfg.snap.magnet);
+                None
+            }
+            (_, None) => None,
+        };
+
+        if let Some(w) = self.window_mut(window) {
+            if pulled_loose {
+                w.mode = Mode::Floating;
+            }
+
+            w.float.x = pos.0;
+            w.float.y = pos.1;
+        }
+
+        if let Some(Op::Move {
+            origin: o,
+            target: t,
+            ..
+        }) = self.seat_mut(seat_id).and_then(|s| s.op.as_mut())
+        {
+            *o = origin;
+            *t = target;
         }
     }
 
@@ -1472,18 +1549,11 @@ impl Wm {
         let ptr = seat.pointer_pos;
 
         match op {
-            Op::Move {
-                window,
-                target,
-                start_ptr,
-                ..
-            } => {
+            Op::Move { window, target, .. } => {
                 self.preview.want = None;
 
                 // The pointer position event may lag behind the last delta;
                 // the drop monitor is still the one under the pointer.
-                let _ = start_ptr;
-
                 if let Some(out) = self.output_at(ptr.0, ptr.1) {
                     self.move_window_to_output_keep_position(window, out);
                 }
@@ -1499,8 +1569,8 @@ impl Wm {
                     w.resize_edges = None;
 
                     // Settle on what the client actually ended up with.
-                    if let (Some(pos), Some(size)) = (w.sent.pos, w.actual) {
-                        w.float = Rect::new(pos.0, pos.1, size.0, size.1);
+                    if let Some(rect) = w.shown_rect() {
+                        w.float = rect;
                     }
                 }
             }
@@ -1528,7 +1598,7 @@ impl Wm {
     }
 
     pub fn set_cursor(&mut self, seat_id: Id, shape: Option<Shape>) {
-        let Some(seat) = self.seats.iter_mut().find(|s| s.id == seat_id) else {
+        let Some(seat) = self.seat_mut(seat_id) else {
             return;
         };
 
@@ -1646,81 +1716,71 @@ impl Wm {
         }
     }
 
-    fn manage_seats(&mut self) {
+    /// Create the pointer and key bindings of the seat at `index` from the
+    /// configuration.
+    fn build_bindings(&mut self, index: usize) {
+        let seat = &self.seats[index];
         let modifier = keys::parse_modifier(&self.cfg.mouse.modifier).unwrap_or(keys::MOD_SUPER);
+        let mods = Modifiers::from_bits_truncate(modifier);
 
+        let pointer = [
+            (BTN_LEFT, PointerAction::Move),
+            (BTN_RIGHT, PointerAction::Resize),
+        ]
+        .map(|(button, action)| {
+            seat.proxy
+                .get_pointer_binding(button, mods, &self.qh, (seat.id, action))
+        });
+
+        let mut keys_made = Vec::new();
+
+        // `none` takes a default binding away, whatever its key is.
+        let parse = |spec: &str, action: &str| -> Result<_, String> {
+            Ok(match Action::parse(action)? {
+                Action::None => None,
+                action => Some((keys::parse(spec)?, action)),
+            })
+        };
+
+        if let Some(xkb) = &self.xkb_bindings {
+            for (spec, action) in &self.cfg.bindings {
+                let (parsed, action) = match parse(spec, action) {
+                    Ok(Some(binding)) => binding,
+                    Ok(None) => continue,
+                    Err(e) => {
+                        log::warn!("binding {spec:?}: {e}");
+                        continue;
+                    }
+                };
+
+                for sym in parsed.keysyms {
+                    keys_made.push(xkb.get_xkb_binding(
+                        &seat.proxy,
+                        sym,
+                        Modifiers::from_bits_truncate(parsed.modifiers),
+                        &self.qh,
+                        action.clone(),
+                    ));
+                }
+            }
+        }
+
+        let seat = &mut self.seats[index];
+
+        // Without the xkb global this runs again next sequence; the bindings
+        // of the previous attempt must not pile up in river.
+        seat.destroy_bindings();
+
+        seat.pointer_bindings = pointer.into();
+        seat.key_bindings = keys_made;
+        seat.bindings_built = self.xkb_bindings.is_some();
+        seat.bindings_enabled = false;
+    }
+
+    fn manage_seats(&mut self) {
         for i in 0..self.seats.len() {
             if !self.seats[i].bindings_built {
-                let seat_id = self.seats[i].id;
-                let seat_proxy = self.seats[i].proxy.clone();
-                let mods = Modifiers::from_bits_truncate(modifier);
-
-                let pointer = vec![
-                    seat_proxy.get_pointer_binding(
-                        BTN_LEFT,
-                        mods,
-                        &self.qh,
-                        (seat_id, PointerAction::Move),
-                    ),
-                    seat_proxy.get_pointer_binding(
-                        BTN_RIGHT,
-                        mods,
-                        &self.qh,
-                        (seat_id, PointerAction::Resize),
-                    ),
-                ];
-
-                let mut keys_made = Vec::new();
-
-                if let Some(xkb) = &self.xkb_bindings {
-                    for (spec, action) in &self.cfg.bindings {
-                        let action = match Action::parse(action) {
-                            Ok(Action::None) => continue,
-                            Ok(a) => a,
-                            Err(e) => {
-                                log::warn!("binding {spec:?}: {e}");
-                                continue;
-                            }
-                        };
-
-                        let parsed = match keys::parse(spec) {
-                            Ok(p) => p,
-                            Err(e) => {
-                                log::warn!("binding {spec:?}: {e}");
-                                continue;
-                            }
-                        };
-
-                        for sym in parsed.keysyms {
-                            keys_made.push(xkb.get_xkb_binding(
-                                &seat_proxy,
-                                sym,
-                                Modifiers::from_bits_truncate(parsed.modifiers),
-                                &self.qh,
-                                action.clone(),
-                            ));
-                        }
-                    }
-                }
-
-                let seat = &mut self.seats[i];
-
-                // Without the xkb global this runs again next sequence; the
-                // bindings of the previous attempt must not pile up in river.
-                for b in seat.pointer_bindings.drain(..) {
-                    b.destroy();
-                }
-
-                for b in seat.key_bindings.drain(..) {
-                    b.destroy();
-                }
-
-                seat.pointer_bindings = pointer;
-                seat.key_bindings = keys_made;
-
-                // Without the xkb global yet, try again next sequence.
-                seat.bindings_built = self.xkb_bindings.is_some();
-                seat.bindings_enabled = false;
+                self.build_bindings(i);
             }
 
             let focus = self.focus;
@@ -1792,18 +1852,15 @@ impl Wm {
     }
 
     fn manage_windows(&mut self) {
-        let border = self.cfg.appearance.border_width;
-
         for i in 0..self.windows.len() {
             let target = self.target_rect(&self.windows[i]);
-            let out = self.windows[i].output.and_then(|o| self.output(o));
+            let out = self.output_of(&self.windows[i]);
             let out_proxy = out.map(|o| (o.id, o.proxy.clone()));
-
             let bar = self.titlebar(&self.windows[i]);
 
             let bounds = out.map(|o| {
-                let work = o.work_area().inset(border).shrink_top(bar);
-                (work.w, work.h)
+                let area = self.float_area(o, bar);
+                (area.w, area.h)
             });
 
             let w = &mut self.windows[i];
@@ -1871,10 +1928,14 @@ impl Wm {
 
             // Snapped windows are told they are tiled so client-drawn
             // shadows and rounded corners go away.
-            let tiled = if w.mode == Mode::Floating { 0 } else { 15 };
+            let tiled = if w.mode == Mode::Floating {
+                0
+            } else {
+                EDGE_ALL
+            };
 
             if tiled != w.sent.tiled {
-                w.proxy.set_tiled(edges_from_bits(tiled));
+                w.proxy.set_tiled(Edges::from_bits_truncate(tiled));
                 w.sent.tiled = tiled;
             }
 
@@ -1910,7 +1971,7 @@ impl Wm {
 
     pub fn render(&mut self) {
         let Some(wm) = self.wm.clone() else { return };
-        let mut need_manage = self.place_new_windows();
+        let need_manage = self.place_new_windows();
         let border = self.cfg.appearance.border_width;
         let focused_color = self.cfg.appearance.border_focused;
         let unfocused_color = self.cfg.appearance.border_unfocused;
@@ -1960,8 +2021,9 @@ impl Wm {
                 continue;
             }
 
+            let (aw, ah) = w.actual.unwrap_or((target.w, target.h));
+
             if !w.fullscreen {
-                let (aw, ah) = w.actual.unwrap_or((target.w, target.h));
                 let mut pos = (target.x, target.y);
 
                 // While resizing from the left or top, the opposite edge is
@@ -1996,16 +2058,16 @@ impl Wm {
 
             // The title bar draws the top border itself, around its own top.
             let edges = if bar > 0 {
-                EDGE_BOTTOM | EDGE_LEFT | EDGE_RIGHT
+                EDGE_ALL & !EDGE_TOP
             } else {
-                15
+                EDGE_ALL
             };
 
             if w.sent.border != Some((edges, width, color)) {
                 if width > 0 {
                     let (r, g, b, a) = color.premultiplied_u32();
                     w.proxy
-                        .set_borders(edges_from_bits(edges), width, r, g, b, a);
+                        .set_borders(Edges::from_bits_truncate(edges), width, r, g, b, a);
                 } else {
                     w.proxy.set_borders(Edges::empty(), 0, 0, 0, 0, 0);
                 }
@@ -2016,7 +2078,7 @@ impl Wm {
             if let (true, Some(globals)) = (bar > 0, &globals) {
                 let look = Look::new(
                     &self.cfg.appearance,
-                    w.actual.map_or(target.w, |a| a.0),
+                    aw,
                     width,
                     color,
                     scale,
@@ -2027,7 +2089,7 @@ impl Wm {
 
                 w.deco
                     .get_or_insert_with(|| Deco::new(&w.proxy, globals))
-                    .update(look, w.actual.map_or(target.h, |a| a.1), globals);
+                    .update(look, ah, globals);
             }
         }
 
@@ -2047,7 +2109,7 @@ impl Wm {
         self.render_preview();
         wm.render_finish();
 
-        if std::mem::take(&mut need_manage) {
+        if need_manage {
             wm.manage_dirty();
         }
 
@@ -2069,7 +2131,7 @@ impl Wm {
 
             let Some((aw, ah)) = w.actual else { continue };
 
-            let Some(out) = w.output.and_then(|o| self.output(o)) else {
+            let Some(out) = self.output_of(w) else {
                 continue;
             };
 
@@ -2089,11 +2151,7 @@ impl Wm {
                 .parent
                 .and_then(|p| self.window(p))
                 .filter(|p| p.placed && self.is_visible(p))
-                .map(|p| {
-                    let (pw, ph) = p.actual.unwrap_or((p.float.w, p.float.h));
-                    let pos = p.sent.pos.unwrap_or((p.float.x, p.float.y));
-                    Rect::new(pos.0, pos.1, pw, ph)
-                });
+                .map(Window::shown_or_float_rect);
 
             let has_parent = anchor.is_some();
             let anchor = anchor.unwrap_or(work);
@@ -2126,12 +2184,8 @@ impl Wm {
                 }
             }
 
-            // Fully inside the work area, top-left corner winning.
-            rect.x = rect.x.min(inner.right() - rect.w).max(inner.x);
-            rect.y = rect.y.min(inner.bottom() - rect.h).max(inner.y);
-
             let w = &mut self.windows[i];
-            w.float = rect;
+            w.float = keep_reachable(rect, work, border);
             w.placed = true;
 
             if w.mode == Mode::Floating && (fw, fh) != (aw, ah) {
@@ -2227,8 +2281,7 @@ impl Wm {
     fn output_scale(&self, output: Option<Id>) -> i32 {
         output
             .and_then(|o| self.output(o))
-            .and_then(|o| o.wl_name)
-            .and_then(|n| self.wl_outputs.iter().find(|e| e.name == n))
+            .and_then(|o| self.wl_output_of(o))
             .map_or(1, |e| e.scale)
     }
 
@@ -2243,10 +2296,7 @@ impl Wm {
                 .iter()
                 .map(|o| ipc::OutputState {
                     id: o.id,
-                    name: o
-                        .wl_name
-                        .and_then(|n| self.wl_outputs.iter().find(|e| e.name == n))
-                        .and_then(|e| e.connector.clone()),
+                    name: self.wl_output_of(o).and_then(|e| e.connector.clone()),
                     x: o.rect.x,
                     y: o.rect.y,
                     width: o.rect.w,
@@ -2295,8 +2345,9 @@ impl Wm {
     }
 }
 
-/// Keep a floating window fully inside `work` when it fits, and at least its
-/// top-left corner inside when it does not.
+/// Keep a floating window fully inside `work` (less the room for its
+/// border) when it fits, and at least its top-left corner inside when it
+/// does not.
 fn keep_reachable(mut r: Rect, work: Rect, border: i32) -> Rect {
     let inner = work.inset(border);
     r.x = r.x.min(inner.right() - r.w).max(inner.x);
@@ -2304,6 +2355,7 @@ fn keep_reachable(mut r: Rect, work: Rect, border: i32) -> Rect {
     r
 }
 
+/// The cursor that shows which edges a resize drags.
 pub fn resize_cursor(edges: u32) -> Shape {
     let top = edges & EDGE_TOP != 0;
     let bottom = edges & EDGE_BOTTOM != 0;
@@ -2319,35 +2371,5 @@ pub fn resize_cursor(edges: u32) -> Shape {
         (_, true, ..) => Shape::SResize,
         (_, _, true, _) => Shape::WResize,
         _ => Shape::EResize,
-    }
-}
-
-/// Run a shell command detached from the window manager.
-pub fn spawn(cmd: &str) {
-    use std::os::unix::process::CommandExt;
-    use std::process::{Command, Stdio};
-    let mut command = Command::new("/bin/sh");
-    command.arg("-c").arg(cmd).stdin(Stdio::null());
-
-    // Own session: the child must survive a window manager restart and must
-    // not receive signals aimed at it.
-    unsafe {
-        command.pre_exec(|| {
-            libc::setsid();
-            Ok(())
-        });
-    }
-
-    match command.spawn() {
-        Ok(mut child) => {
-            // Reap it whenever it exits so no zombie is left behind.
-            let _ = std::thread::Builder::new()
-                .name("reaper".into())
-                .stack_size(64 * 1024)
-                .spawn(move || {
-                    let _ = child.wait();
-                });
-        }
-        Err(e) => log::error!("spawn {cmd:?}: {e}"),
     }
 }

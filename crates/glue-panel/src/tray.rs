@@ -12,14 +12,13 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use zbus::object_server::SignalEmitter;
-use zbus::zvariant::{OwnedValue, Value};
+use zbus::zvariant::{DynamicType, OwnedValue, Value};
 use zbus::Connection;
 
 const WATCHER: &str = "org.kde.StatusNotifierWatcher";
 const WATCHER_PATH: &str = "/StatusNotifierWatcher";
 const ITEM: &str = "org.kde.StatusNotifierItem";
 const MENU: &str = "com.canonical.dbusmenu";
-const DBUS: &str = "org.freedesktop.DBus";
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct TrayItem {
@@ -324,14 +323,11 @@ impl Tray {
         }
 
         // Items disappear when their bus connection does.
-        if let Ok(stream) =
-            dbus::signals(&conn, Some(DBUS), DBUS, Some("NameOwnerChanged"), None).await
-        {
+        if let Ok(stream) = dbus::owner_changes(&conn).await {
             let weak = Rc::downgrade(&self);
 
             crate::util::spawn(dbus::for_each(stream, move |msg| {
-                let Ok((name, _, new)) = msg.body().deserialize::<(String, String, String)>()
-                else {
+                let Some((name, _, new)) = dbus::owner_change(&msg) else {
                     return;
                 };
 
@@ -470,7 +466,12 @@ impl Tray {
         self.items.borrow().clone()
     }
 
-    fn call_item(&self, item: &TrayItem, method: &'static str, x: i32, y: i32) {
+    /// Call a method of an item, not waiting for it and ignoring failures:
+    /// items are free to leave out what they do not support.
+    fn call_item<B>(&self, item: &TrayItem, method: &'static str, body: B)
+    where
+        B: serde::Serialize + DynamicType + 'static,
+    {
         let Some(conn) = self.conn.borrow().clone() else {
             return;
         };
@@ -478,21 +479,19 @@ impl Tray {
         let (bus, path) = (item.bus.clone(), item.path.clone());
 
         crate::util::spawn(async move {
-            let _ = dbus::call::<_, ()>(&conn, &bus, &path, ITEM, method, &(x, y)).await;
+            let _ = dbus::call::<_, ()>(&conn, &bus, &path, ITEM, method, &body).await;
         });
     }
 
+    /// Activate an item in one of the ways the protocol knows. The position
+    /// passed along is a hint for where to open a window: the middle of the
+    /// button on screen is not knowable under Wayland, so (0, 0) it is.
+    fn activate(&self, item: &TrayItem, method: &'static str) {
+        self.call_item(item, method, (0, 0));
+    }
+
     fn scroll(&self, item: &TrayItem, delta: i32) {
-        let Some(conn) = self.conn.borrow().clone() else {
-            return;
-        };
-
-        let (bus, path) = (item.bus.clone(), item.path.clone());
-
-        crate::util::spawn(async move {
-            let _ =
-                dbus::call::<_, ()>(&conn, &bus, &path, ITEM, "Scroll", &(delta, "vertical")).await;
-        });
+        self.call_item(item, "Scroll", (delta, "vertical"));
     }
 }
 
@@ -611,6 +610,13 @@ async fn fetch_menu(conn: &Connection, bus: &str, path: &str) -> Option<MenuNode
     Some(parse_node(id, &props, &children))
 }
 
+/// Name of the stack page showing the children of a menu node.
+fn page_name(id: i32) -> String {
+    format!("menu-{id}")
+}
+
+/// Add a page for `node`'s children to `stack`, and pages for their sub
+/// menus; entries with a sub menu switch to its page.
 fn build_menu_page(
     stack: &gtk::Stack,
     popover: &gtk::Popover,
@@ -619,7 +625,7 @@ fn build_menu_page(
     send: &Rc<dyn Fn(i32)>,
 ) {
     let page = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    let page_name = format!("menu-{}", node.id);
+    let name = page_name(node.id);
 
     if let Some(parent) = parent_page {
         let back = crate::ui::menu_button(&node.label, Some("go-previous-symbolic"), None);
@@ -656,9 +662,9 @@ fn build_menu_page(
         button.set_sensitive(child.enabled);
 
         if has_submenu {
-            build_menu_page(stack, popover, child, Some(page_name.clone()), send);
+            build_menu_page(stack, popover, child, Some(name.clone()), send);
             let stack = stack.clone();
-            let target = format!("menu-{}", child.id);
+            let target = page_name(child.id);
             button.connect_clicked(move |_| stack.set_visible_child_name(&target));
         } else {
             let (send, id, popover) = (send.clone(), child.id, popover.clone());
@@ -679,7 +685,7 @@ fn build_menu_page(
         }
     }
 
-    stack.add_named(&page, Some(&page_name));
+    stack.add_named(&page, Some(&name));
 }
 
 fn show_menu(tray: &Rc<Tray>, item: &TrayItem, parent: &gtk::Widget) {
@@ -714,7 +720,7 @@ fn show_menu(tray: &Rc<Tray>, item: &TrayItem, parent: &gtk::Widget) {
         });
 
         build_menu_page(&stack, &menu.popover, &root, None, &send);
-        stack.set_visible_child_name(&format!("menu-{}", root.id));
+        stack.set_visible_child_name(&page_name(root.id));
         menu.list.append(&stack);
         menu.popup();
     });
@@ -746,14 +752,7 @@ impl TrayView {
             entries: RefCell::new(Vec::new()),
         });
 
-        let weak = Rc::downgrade(&view);
-
-        hub.tray.changed.connect(move || {
-            if let Some(view) = weak.upgrade() {
-                view.refresh();
-            }
-        });
-
+        hub.tray.changed.connect_weak(&view, |view| view.refresh());
         view.refresh();
         view
     }
@@ -852,8 +851,6 @@ impl TrayView {
         button.add_css_class("tray-item");
         let current = Rc::new(RefCell::new(item.clone()));
 
-        // Position hint passed to the application: the middle of the button
-        // on screen is not knowable under Wayland, so (0, 0) it is.
         let tray = self.hub.tray.clone();
         let cur = current.clone();
 
@@ -863,7 +860,7 @@ impl TrayView {
             if item.item_is_menu && item.menu.is_some() {
                 show_menu(&tray, &item, b.upcast_ref());
             } else {
-                tray.call_item(&item, "Activate", 0, 0);
+                tray.activate(&item, "Activate");
             }
         });
 
@@ -878,7 +875,7 @@ impl TrayView {
             match gesture.current_button() {
                 2 => {
                     gesture.set_state(gtk::EventSequenceState::Claimed);
-                    tray.call_item(&item, "SecondaryActivate", 0, 0);
+                    tray.activate(&item, "SecondaryActivate");
                 }
                 3 => {
                     gesture.set_state(gtk::EventSequenceState::Claimed);
@@ -888,7 +885,7 @@ impl TrayView {
                             show_menu(&tray, &item, &widget);
                         }
                     } else {
-                        tray.call_item(&item, "ContextMenu", 0, 0);
+                        tray.activate(&item, "ContextMenu");
                     }
                 }
                 _ => {}

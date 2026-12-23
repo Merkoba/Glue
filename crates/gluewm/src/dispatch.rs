@@ -27,8 +27,8 @@ use crate::protocol::xkb_config::river_xkb_config_v1::{self, RiverXkbConfigV1};
 use crate::protocol::xkb_config::river_xkb_keyboard_v1::{self, RiverXkbKeyboardV1};
 use crate::protocol::xkb_config::river_xkb_keymap_v1::{self, RiverXkbKeymapV1};
 use crate::wm::{
-    Id, LayerFocus, LibinputCaps, LibinputDevice, Mode, Output, PointerAction, Seat, WlOutputEntry,
-    WlSeatEntry, Wm, XkbKeyboard,
+    Id, LayerFocus, LibinputCaps, LibinputDevice, Mode, PointerAction, WlOutputEntry, WlSeatEntry,
+    Wm, XkbKeyboard, EDGE_ALL,
 };
 use glue_common::Action;
 use wayland_client::protocol::wl_buffer::{self, WlBuffer};
@@ -168,47 +168,8 @@ impl Dispatch<RiverWindowManagerV1, ()> for Wm {
             Event::ManageStart => state.manage(),
             Event::RenderStart => state.render(),
             Event::Window { id } => state.add_window(id),
-            Event::Output { id } => {
-                let oid = state.alloc_id();
-
-                state.outputs.push(Output {
-                    id: oid,
-                    proxy: id,
-                    layer: None,
-                    wl_name: None,
-                    rect: Rect::default(),
-                    work: None,
-                    workspace: 0,
-                });
-
-                if state.active_output.is_none() {
-                    state.active_output = Some(oid);
-                }
-            }
-            Event::Seat { id } => {
-                let sid = state.alloc_id();
-
-                state.seats.push(Seat {
-                    id: sid,
-                    proxy: id,
-                    layer: None,
-                    wl_name: None,
-                    pointer_pos: (0, 0),
-                    pointer_output: None,
-                    hovered: None,
-                    op: None,
-                    op_start_pending: false,
-                    op_end_pending: false,
-                    layer_focus: LayerFocus::None,
-                    sent_focus: None,
-                    key_bindings: Vec::new(),
-                    pointer_bindings: Vec::new(),
-                    bindings_built: false,
-                    bindings_enabled: false,
-                    cursor: None,
-                    theme_sent: false,
-                });
-            }
+            Event::Output { id } => state.add_output(id),
+            Event::Seat { id } => state.add_seat(id),
             _ => {}
         }
     }
@@ -220,6 +181,7 @@ impl Dispatch<RiverWindowManagerV1, ()> for Wm {
     ]);
 }
 
+/// Finding the model's ids for the proxies events arrive with.
 impl Wm {
     fn window_id(&self, proxy: &RiverWindowV1) -> Option<Id> {
         self.windows
@@ -323,7 +285,7 @@ impl Dispatch<RiverWindowV1, ()> for Wm {
                         WEnum::Unknown(b) => b,
                     };
 
-                    state.start_resize(seat, id, Some(bits & 15));
+                    state.start_resize(seat, id, Some(bits & EDGE_ALL));
                 }
             }
             Event::DecorationHint { hint } => {
@@ -472,12 +434,7 @@ impl Dispatch<RiverPointerBindingV1, (Id, PointerAction)> for Wm {
         if let river_pointer_binding_v1::Event::Pressed = event {
             let (seat, action) = *data;
 
-            let Some(window) = state
-                .seats
-                .iter()
-                .find(|s| s.id == seat)
-                .and_then(|s| s.hovered)
-            else {
+            let Some(window) = state.seat(seat).and_then(|s| s.hovered) else {
                 return;
             };
 

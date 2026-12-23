@@ -1,7 +1,35 @@
 //! Building blocks for the panel's popups: menus with big, easy targets.
 
+use gtk::gdk;
 use gtk::prelude::*;
+use gtk4_layer_shell::{Layer, LayerShell};
 use std::rc::Rc;
+
+/// A popup that opens upwards from a panel widget.
+pub fn popover(parent: &impl IsA<gtk::Widget>, class: &str) -> gtk::Popover {
+    let popover = gtk::Popover::new();
+    popover.set_parent(parent);
+    popover.set_has_arrow(false);
+    popover.set_position(gtk::PositionType::Top);
+    popover.add_css_class(class);
+    popover
+}
+
+/// Turn a window into an undecorated layer surface. `name` is both its CSS
+/// class and its layer shell namespace.
+pub fn init_layer(
+    window: &(impl IsA<gtk::Window> + IsA<gtk::Widget>),
+    name: &str,
+    layer: Layer,
+    monitor: Option<&gdk::Monitor>,
+) {
+    window.add_css_class(name);
+    window.set_decorated(false);
+    window.init_layer_shell();
+    window.set_namespace(Some(name));
+    window.set_layer(layer);
+    window.set_monitor(monitor);
+}
 
 /// A popup menu attached to a panel widget. It destroys itself on close.
 pub struct Menu {
@@ -11,11 +39,7 @@ pub struct Menu {
 
 impl Menu {
     pub fn new(parent: &impl IsA<gtk::Widget>) -> Rc<Menu> {
-        let popover = gtk::Popover::new();
-        popover.set_parent(parent);
-        popover.set_has_arrow(false);
-        popover.set_position(gtk::PositionType::Top);
-        popover.add_css_class("glue-menu");
+        let popover = popover(parent, "glue-menu");
         let list = gtk::Box::new(gtk::Orientation::Vertical, 0);
         popover.set_child(Some(&list));
 
@@ -56,21 +80,16 @@ impl Menu {
 
     /// A plain entry. The menu closes when it is chosen.
     pub fn item(&self, label: &str, icon: Option<&str>, f: impl Fn() + 'static) -> gtk::Button {
-        let button = menu_button(label, icon, None);
-        let popover = self.popover.clone();
-
-        button.connect_clicked(move |_| {
-            popover.popdown();
-            f();
-        });
-
-        self.list.append(&button);
-        button
+        self.add(menu_button(label, icon, None), f)
     }
 
     /// An entry with a check mark showing whether it is on.
     pub fn check(&self, label: &str, active: bool, f: impl Fn() + 'static) -> gtk::Button {
-        let button = menu_button(label, None, Some(active));
+        self.add(menu_button(label, None, Some(active)), f)
+    }
+
+    /// Append an entry that closes the menu and runs `f` when chosen.
+    fn add(&self, button: gtk::Button, f: impl Fn() + 'static) -> gtk::Button {
         let popover = self.popover.clone();
 
         button.connect_clicked(move |_| {
@@ -150,11 +169,7 @@ pub fn applet_popover(
     parent: &impl IsA<gtk::Widget>,
     title: &str,
 ) -> (gtk::Popover, gtk::Box, gtk::Box) {
-    let popover = gtk::Popover::new();
-    popover.set_parent(parent);
-    popover.set_has_arrow(false);
-    popover.set_position(gtk::PositionType::Top);
-    popover.add_css_class("glue-applet");
+    let popover = popover(parent, "glue-applet");
     let outer = gtk::Box::new(gtk::Orientation::Vertical, 10);
     let head = gtk::Box::new(gtk::Orientation::Horizontal, 12);
     let label = gtk::Label::new(Some(title));
@@ -175,7 +190,7 @@ pub fn applet_popover(
 /// The first of `candidates` that the icon theme has. Icon themes disagree
 /// on names (Adwaita, Breeze, Papirus...), so callers list alternatives.
 pub fn pick_icon(candidates: &[&'static str]) -> &'static str {
-    let Some(display) = gtk::gdk::Display::default() else {
+    let Some(display) = gdk::Display::default() else {
         return candidates[0];
     };
 
@@ -186,6 +201,15 @@ pub fn pick_icon(candidates: &[&'static str]) -> &'static str {
         .copied()
         .find(|c| theme.has_icon(c))
         .unwrap_or(candidates[0])
+}
+
+/// Add or remove a CSS class.
+pub fn set_class(widget: &impl IsA<gtk::Widget>, class: &str, on: bool) {
+    if on {
+        widget.add_css_class(class);
+    } else {
+        widget.remove_css_class(class);
+    }
 }
 
 /// Remove every child of a box.

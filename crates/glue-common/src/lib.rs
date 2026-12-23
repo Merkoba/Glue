@@ -1,9 +1,12 @@
-//! Shared pieces of glue: configuration, the action grammar and the IPC
-//! messages exchanged between gluewm, glue-panel and gluectl.
+//! Shared pieces of glue: configuration, the action grammar, the IPC
+//! messages exchanged between gluewm, glue-panel and gluectl, and the small
+//! process and logging helpers every binary needs.
 
 pub mod action;
 pub mod config;
 pub mod ipc;
+pub mod logging;
+pub mod process;
 
 pub use action::{Action, Direction, SnapZone};
 pub use config::Config;

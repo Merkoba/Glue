@@ -4,8 +4,9 @@
 //! The surface belongs to the panel on purpose: a click on the empty
 //! desktop is then a click outside an open panel menu, which closes it.
 
+use crate::ui;
 use crate::util::Signal;
-use crate::wmclient::{output_of, WmClient};
+use crate::wmclient::{connector_of, output_of, WmClient};
 use glue_common::config::{Desktop, WallpaperMode};
 use gtk::gdk;
 use gtk::prelude::*;
@@ -42,7 +43,7 @@ fn load_texture(file: &str) -> Option<gdk::Texture> {
     }
 
     let path = match file.strip_prefix("~/") {
-        Some(rest) => PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(rest),
+        Some(rest) => glue_common::config::home_dir().join(rest),
         None => PathBuf::from(file),
     };
 
@@ -152,12 +153,7 @@ impl DesktopView {
         monitor: &gdk::Monitor,
     ) -> Rc<DesktopView> {
         let window = gtk::ApplicationWindow::new(app);
-        window.add_css_class("glue-desktop");
-        window.set_decorated(false);
-        window.init_layer_shell();
-        window.set_namespace(Some("glue-desktop"));
-        window.set_layer(Layer::Background);
-        window.set_monitor(Some(monitor));
+        ui::init_layer(&window, "glue-desktop", Layer::Background, Some(monitor));
 
         for edge in [Edge::Left, Edge::Right, Edge::Top, Edge::Bottom] {
             window.set_anchor(edge, true);
@@ -177,19 +173,13 @@ impl DesktopView {
         let view = Rc::new(DesktopView {
             window,
             picture,
-            output: monitor.connector().map(|c| c.to_string()),
+            output: connector_of(monitor),
             backdrop: backdrop.clone(),
             wm: wm.clone(),
         });
 
         for signal in [&wm.changed, &backdrop.changed] {
-            let weak = Rc::downgrade(&view);
-
-            signal.connect(move || {
-                if let Some(view) = weak.upgrade() {
-                    view.update();
-                }
-            });
+            signal.connect_weak(&view, |view| view.update());
         }
 
         view.update();

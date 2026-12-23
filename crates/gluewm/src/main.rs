@@ -10,48 +10,13 @@ mod protocol;
 mod wm;
 
 use glue_common::ipc::Reply;
-use glue_common::{Action, Config};
+use glue_common::{logging, process, Action, Config};
 use ipc_server::{Incoming, IpcServer};
-use std::os::fd::AsRawFd;
+use std::os::fd::{AsRawFd, RawFd};
 use std::process::ExitCode;
 use wayland_client::backend::WaylandError;
 use wayland_client::{Connection, Proxy};
 use wm::Wm;
-
-struct Logger {
-    level: log::LevelFilter,
-}
-
-impl log::Log for Logger {
-    fn enabled(&self, metadata: &log::Metadata) -> bool {
-        metadata.level() <= self.level
-    }
-
-    fn log(&self, record: &log::Record) {
-        if self.enabled(record.metadata()) {
-            eprintln!(
-                "gluewm: {}: {}",
-                record.level().as_str().to_lowercase(),
-                record.args()
-            );
-        }
-    }
-
-    fn flush(&self) {}
-}
-
-fn init_logging() {
-    let level = match std::env::var("GLUE_LOG").as_deref() {
-        Ok("debug") => log::LevelFilter::Debug,
-        Ok("error") => log::LevelFilter::Error,
-        Ok("warn") => log::LevelFilter::Warn,
-        _ => log::LevelFilter::Info,
-    };
-
-    let logger: &'static Logger = Box::leak(Box::new(Logger { level }));
-    let _ = log::set_logger(logger);
-    log::set_max_level(level);
-}
 
 /// Run the configured autostart commands once per session, even if gluewm
 /// itself is restarted.
@@ -66,41 +31,46 @@ fn autostart(cfg: &Config) {
     let _ = std::fs::write(&marker, b"");
 
     for cmd in &cfg.general.autostart {
-        wm::spawn(cmd);
+        process::spawn_shell(cmd);
     }
 }
 
+/// Answer one IPC request.
 fn handle_incoming(wm: &mut Wm, incoming: Incoming) {
-    match incoming {
-        Incoming::Get { client } => {
-            let state = wm.ipc_state();
-            wm.ipc.reply(client, &Reply::State(state));
-        }
+    let (client, reply) = match incoming {
+        Incoming::Get { client } => (client, Reply::State(wm.ipc_state())),
         Incoming::Action {
             client,
             action,
             window,
-        } => match Action::parse(&action) {
-            Ok(action) => {
-                if let Some(id) = window {
-                    if wm.window(id).is_none() {
-                        wm.ipc.reply(
-                            client,
-                            &Reply::Error {
-                                message: format!("no window {id}"),
-                            },
-                        );
+        } => (client, queue_ipc_action(wm, &action, window)),
+    };
 
-                        return;
-                    }
-                }
+    wm.ipc.reply(client, &reply);
+}
 
-                wm.queue_action(action, window);
-                wm.dirty();
-                wm.ipc.reply(client, &Reply::Ok);
-            }
-            Err(message) => wm.ipc.reply(client, &Reply::Error { message }),
-        },
+/// Queue an action requested over IPC for the next manage sequence.
+fn queue_ipc_action(wm: &mut Wm, action: &str, window: Option<wm::Id>) -> Reply {
+    let action = match Action::parse(action) {
+        Ok(action) => action,
+        Err(message) => return Reply::error(message),
+    };
+
+    if let Some(id) = window.filter(|id| wm.window(*id).is_none()) {
+        return Reply::error(format!("no window {id}"));
+    }
+
+    wm.queue_action(action, window);
+    wm.dirty();
+    Reply::Ok
+}
+
+/// A `pollfd` waiting for input, and for room to write when `wants_write`.
+fn pollfd(fd: RawFd, wants_write: bool) -> libc::pollfd {
+    libc::pollfd {
+        fd,
+        events: libc::POLLIN | if wants_write { libc::POLLOUT } else { 0 },
+        revents: 0,
     }
 }
 
@@ -162,28 +132,20 @@ fn run() -> Result<(), String> {
         };
 
         let clients = wm.ipc.client_fds();
-        let mut fds = Vec::with_capacity(2 + clients.len());
 
-        fds.push(libc::pollfd {
-            fd: guard.connection_fd().as_raw_fd(),
-            events: libc::POLLIN | if flush_blocked { libc::POLLOUT } else { 0 },
-            revents: 0,
-        });
+        // The compositor, the IPC listener, then one entry per IPC client.
+        let mut fds = vec![
+            pollfd(guard.connection_fd().as_raw_fd(), flush_blocked),
+            pollfd(wm.ipc.listener_fd(), false),
+        ];
 
-        fds.push(libc::pollfd {
-            fd: wm.ipc.listener_fd(),
-            events: libc::POLLIN,
-            revents: 0,
-        });
+        fds.extend(
+            clients
+                .iter()
+                .map(|(_, fd, wants_write)| pollfd(*fd, *wants_write)),
+        );
 
-        for (_, fd, wants_write) in &clients {
-            fds.push(libc::pollfd {
-                fd: *fd,
-                events: libc::POLLIN | if *wants_write { libc::POLLOUT } else { 0 },
-                revents: 0,
-            });
-        }
-
+        // SAFETY: the pointer and length describe `fds`, which outlives the call.
         let n = unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, -1) };
 
         if n < 0 {
@@ -234,19 +196,9 @@ fn run() -> Result<(), String> {
     Ok(())
 }
 
-/// Name the process after the program. A packaged binary can be installed
-/// under another file name behind a wrapper (Nix: `.gluewm-wrapped`), and
-/// `pkill -x gluewm` goes by this name.
-fn set_process_name() {
-    // SAFETY: PR_SET_NAME reads a NUL-terminated string, which this is.
-    unsafe {
-        libc::prctl(libc::PR_SET_NAME, c"gluewm".as_ptr());
-    }
-}
-
 fn main() -> ExitCode {
-    set_process_name();
-    init_logging();
+    process::set_name(c"gluewm");
+    logging::init("gluewm", false);
 
     match run() {
         Ok(()) => ExitCode::SUCCESS,

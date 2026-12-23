@@ -20,12 +20,6 @@ Actions are the same as in config.toml key bindings, for example:
   gluectl reload
 ";
 
-fn send(stream: &mut UnixStream, request: &Request) -> std::io::Result<()> {
-    let mut line = serde_json::to_vec(request).expect("request serializes");
-    line.push(b'\n');
-    stream.write_all(&line)
-}
-
 fn run() -> Result<(), String> {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
 
@@ -74,7 +68,8 @@ fn run() -> Result<(), String> {
         }
     };
 
-    send(&mut stream, &request).map_err(io)?;
+    let line = ipc::to_line(&request).map_err(|e| format!("cannot encode the request: {e}"))?;
+    stream.write_all(&line).map_err(io)?;
     let reader = BufReader::new(stream);
 
     for line in reader.lines() {
@@ -88,7 +83,8 @@ fn run() -> Result<(), String> {
                     serde_json::to_string_pretty(&state)
                 };
 
-                println!("{}", text.expect("state serializes"));
+                let text = text.map_err(|e| format!("cannot print the state: {e}"))?;
+                println!("{text}");
             }
             Ok(Reply::Ok) => {}
             Ok(Reply::Error { message }) => return Err(message),

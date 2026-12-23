@@ -4,10 +4,10 @@
 //! to scan while an applet popup is open (`begin_scan` .. `end_scan`). With
 //! every popup closed there are no signal subscriptions, timers or refreshes.
 
-use crate::dbus::{self, Props};
+use crate::dbus::{self, Demand, Props};
 use crate::util::{Debounce, Signal};
 use gtk::glib;
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value};
@@ -77,15 +77,9 @@ pub struct Network {
     conn: RefCell<Option<Connection>>,
     device: RefCell<Option<String>>,
     state: RefCell<NetState>,
-    /// Number of open applets. Nothing runs while this is zero.
-    scanning: Cell<u32>,
-    /// Bumped every time the first applet opens, so work started for an
-    /// earlier opening can tell that it is stale.
-    session: Cell<u64>,
-    /// `state` has been read from NetworkManager since the applet opened.
-    loaded: Cell<bool>,
-    /// Signal listeners and the rescan timer; they only live while open.
-    watchers: RefCell<Vec<glib::JoinHandle<()>>>,
+    /// Which applets are open, and the listeners and rescan timer that only
+    /// live while one is.
+    demand: Demand,
     pub message: RefCell<Option<String>>,
     pub changed: Signal,
     debounce: RefCell<Option<Rc<Debounce>>>,
@@ -119,6 +113,11 @@ fn security_of(props: &Props) -> Security {
     }
 }
 
+/// A network name, which NetworkManager hands out as raw bytes.
+fn ssid_of(props: &Props, key: &str) -> Option<String> {
+    dbus::p_bytes(props, key).map(|b| String::from_utf8_lossy(&b).into_owned())
+}
+
 impl Network {
     /// Create the service. It stays idle (no bus connection, no listeners)
     /// until an applet opens.
@@ -127,10 +126,7 @@ impl Network {
             conn: RefCell::new(None),
             device: RefCell::new(None),
             state: RefCell::new(NetState::default()),
-            scanning: Cell::new(0),
-            session: Cell::new(0),
-            loaded: Cell::new(false),
-            watchers: RefCell::new(Vec::new()),
+            demand: Demand::default(),
             message: RefCell::new(None),
             changed: Signal::default(),
             debounce: RefCell::new(None),
@@ -161,47 +157,30 @@ impl Network {
     /// Whether `state` is current. False from the moment an applet opens
     /// until NetworkManager has answered, and always while none is open.
     pub fn loaded(&self) -> bool {
-        self.loaded.get()
-    }
-
-    /// True while the applet opening numbered `session` is still open.
-    fn in_session(&self, session: u64) -> bool {
-        self.scanning.get() > 0 && self.session.get() == session
+        self.demand.loaded()
     }
 
     /// An applet opened: list access points and keep the list fresh.
     pub fn begin_scan(self: &Rc<Self>) {
-        self.scanning.set(self.scanning.get() + 1);
         *self.message.borrow_mut() = None;
 
         // Another applet is already open and everything is running.
-        if self.scanning.get() > 1 {
+        if !self.demand.open() {
             self.request_scan();
             return;
         }
 
-        self.session.set(self.session.get() + 1);
         let this = self.clone();
         crate::util::spawn(async move { this.watch().await });
     }
 
     /// An applet closed. When it was the last one, stop everything.
     pub fn end_scan(&self) {
-        let open = self.scanning.get().saturating_sub(1);
-        self.scanning.set(open);
-
-        if open > 0 {
+        if !self.demand.close() {
             return;
         }
 
-        // Aborting a listener drops its stream, which also removes the
-        // match rule from the bus, so no more signals are delivered.
-        for watcher in self.watchers.borrow_mut().drain(..) {
-            watcher.abort();
-        }
-
         // Nobody keeps this current from here on, so do not keep it around.
-        self.loaded.set(false);
         *self.state.borrow_mut() = NetState::default();
     }
 
@@ -228,12 +207,12 @@ impl Network {
     /// Runs when the first applet opens: listen for changes, load the state
     /// and scan, until `end_scan` tears the listeners down again.
     async fn watch(self: Rc<Self>) {
-        let session = self.session.get();
+        let session = self.demand.session();
 
         let Some(conn) = self.connection().await else {
             // Show the applet as "not available" instead of loading forever.
-            if self.in_session(session) {
-                self.loaded.set(true);
+            if self.demand.in_session(session) {
+                self.demand.set_loaded();
                 self.changed.emit();
             }
 
@@ -249,7 +228,7 @@ impl Network {
         // Anything NetworkManager reports as changed triggers a refresh;
         // bursts are collapsed by the debounce.
         for (iface, member) in [
-            ("org.freedesktop.DBus.Properties", Some("PropertiesChanged")),
+            (dbus::PROPERTIES, Some("PropertiesChanged")),
             (NM, None),
             (WIRELESS, None),
             (SETTINGS, None),
@@ -264,30 +243,7 @@ impl Network {
         }
 
         // NetworkManager starting or stopping.
-        if let Ok(stream) = dbus::signals(
-            &conn,
-            Some("org.freedesktop.DBus"),
-            "org.freedesktop.DBus",
-            Some("NameOwnerChanged"),
-            None,
-        )
-        .await
-        {
-            let d = debounce.clone();
-
-            watchers.push(glib::spawn_future_local(dbus::for_each(
-                stream,
-                move |msg| {
-                    if msg
-                        .body()
-                        .deserialize::<(String, String, String)>()
-                        .is_ok_and(|(n, _, _)| n == NM)
-                    {
-                        d.trigger();
-                    }
-                },
-            )));
-        }
+        watchers.extend(dbus::on_owner_change(&conn, NM, move || debounce.trigger()).await);
 
         let weak = Rc::downgrade(&self);
 
@@ -304,19 +260,14 @@ impl Network {
         }));
 
         // The applet closed (and maybe reopened) while subscribing.
-        if !self.in_session(session) {
-            for watcher in watchers {
-                watcher.abort();
-            }
-
+        if !self.demand.keep(session, watchers) {
             return;
         }
 
-        self.watchers.borrow_mut().extend(watchers);
         self.clone().refresh().await;
 
         // The scan needs the Wi-Fi device, which the refresh just found.
-        if self.in_session(session) {
+        if self.demand.in_session(session) {
             self.request_scan();
         }
     }
@@ -337,11 +288,11 @@ impl Network {
     }
 
     async fn refresh(self: Rc<Self>) {
-        let session = self.session.get();
+        let session = self.demand.session();
 
         // Late triggers (a debounce still pending, an action finishing)
         // must not wake anything up once the applets are closed.
-        if !self.in_session(session) {
+        if !self.demand.in_session(session) {
             return;
         }
 
@@ -379,8 +330,7 @@ impl Network {
 
                 if let Some(active) = &active {
                     if let Ok(ap) = dbus::get_all(&conn, NM, active, AP).await {
-                        new.ssid = dbus::p_bytes(&ap, "Ssid")
-                            .map(|b| String::from_utf8_lossy(&b).into_owned());
+                        new.ssid = ssid_of(&ap, "Ssid");
 
                         new.strength = dbus::p_u32(&ap, "Strength").unwrap_or(0);
                     }
@@ -394,15 +344,9 @@ impl Network {
                         continue;
                     };
 
-                    let Some(ssid) = dbus::p_bytes(&ap, "Ssid")
-                        .map(|b| String::from_utf8_lossy(&b).into_owned())
-                    else {
+                    let Some(ssid) = ssid_of(&ap, "Ssid").filter(|s| !s.is_empty()) else {
                         continue;
                     };
-
-                    if ssid.is_empty() {
-                        continue;
-                    }
 
                     let entry = AccessPoint {
                         known: known.get(&ssid).cloned(),
@@ -440,7 +384,7 @@ impl Network {
         }
 
         // Closed while the queries above were in flight: drop the result.
-        if !self.in_session(session) {
+        if !self.demand.in_session(session) {
             return;
         }
 
@@ -448,7 +392,7 @@ impl Network {
 
         // The first answer after opening is always announced, even when it
         // matches the empty state, so the applet can stop showing "loading".
-        let first = !self.loaded.replace(true);
+        let first = self.demand.set_loaded();
 
         if first || *self.state.borrow() != new {
             *self.state.borrow_mut() = new;
@@ -490,8 +434,8 @@ impl Network {
                 continue;
             };
 
-            if let Some(ssid) = dbus::p_bytes(wifi, "ssid") {
-                known.insert(String::from_utf8_lossy(&ssid).into_owned(), path);
+            if let Some(ssid) = ssid_of(wifi, "ssid") {
+                known.insert(ssid, path);
             }
         }
 
@@ -500,11 +444,7 @@ impl Network {
 
     fn report(self: &Rc<Self>, what: &str, result: zbus::Result<()>) {
         if let Err(e) = result {
-            let text = match &e {
-                zbus::Error::MethodError(_, Some(detail), _) => detail.clone(),
-                other => other.to_string(),
-            };
-
+            let text = dbus::error_text(&e);
             log::warn!("network: {what}: {text}");
             *self.message.borrow_mut() = Some(format!("{what}: {text}"));
             self.changed.emit();

@@ -272,13 +272,21 @@ pub fn state_dir() -> PathBuf {
     xdg_dir("XDG_STATE_HOME", ".local/state").join("glue")
 }
 
-fn xdg_dir(var: &str, fallback: &str) -> PathBuf {
+/// The user's home directory; `/` when `$HOME` is not set.
+pub fn home_dir() -> PathBuf {
+    PathBuf::from(std::env::var_os("HOME").unwrap_or_else(|| "/".into()))
+}
+
+/// An XDG base directory: `$var`, or `fallback` under the home directory
+/// when it is unset or empty.
+pub fn xdg_dir(var: &str, fallback: &str) -> PathBuf {
     match std::env::var_os(var) {
         Some(v) if !v.is_empty() => PathBuf::from(v),
-        _ => PathBuf::from(std::env::var_os("HOME").unwrap_or_else(|| "/".into())).join(fallback),
+        _ => home_dir().join(fallback),
     }
 }
 
+/// Put `over` on top of `base`, table by table.
 fn merge(base: &mut toml::Table, over: toml::Table) {
     for (key, value) in over {
         match (base.get_mut(&key), value) {
@@ -290,17 +298,22 @@ fn merge(base: &mut toml::Table, over: toml::Table) {
     }
 }
 
+/// The embedded defaults as a TOML table.
+fn default_table() -> toml::Table {
+    toml::from_str(DEFAULT_CONFIG).expect("built-in default config is valid TOML")
+}
+
 impl Config {
     /// The built-in defaults.
     pub fn defaults() -> Config {
-        toml::from_str(DEFAULT_CONFIG).expect("built-in default config is valid")
+        default_table()
+            .try_into()
+            .expect("built-in default config has every field")
     }
 
     /// Defaults with `user_toml` merged on top.
     pub fn from_user_str(user_toml: &str) -> Result<Config, String> {
-        let mut base: toml::Table =
-            toml::from_str(DEFAULT_CONFIG).expect("built-in default config is valid");
-
+        let mut base = default_table();
         let user: toml::Table = toml::from_str(user_toml).map_err(|e| e.to_string())?;
         merge(&mut base, user);
 
@@ -318,15 +331,14 @@ impl Config {
     pub fn load() -> (Config, Option<String>) {
         let path = config_path();
 
-        match std::fs::read_to_string(&path) {
-            Ok(text) => match Config::from_user_str(&text) {
-                Ok(cfg) => (cfg, None),
-                Err(e) => (
-                    Config::defaults(),
-                    Some(format!("{}: {}", path.display(), e)),
-                ),
-            },
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (Config::defaults(), None),
+        let loaded = match std::fs::read_to_string(&path) {
+            Ok(text) => Config::from_user_str(&text),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Config::defaults()),
+            Err(e) => Err(e.to_string()),
+        };
+
+        match loaded {
+            Ok(cfg) => (cfg, None),
             Err(e) => (
                 Config::defaults(),
                 Some(format!("{}: {}", path.display(), e)),
@@ -334,6 +346,7 @@ impl Config {
         }
     }
 
+    /// Bring every number into the range the programs can work with.
     fn sanitize(&mut self) {
         self.general.workspaces = self.general.workspaces.clamp(1, 32);
         self.appearance.border_width = self.appearance.border_width.clamp(0, 64);

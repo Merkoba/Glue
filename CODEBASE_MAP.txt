@@ -22,14 +22,16 @@ crates/glue-common  (shared by all binaries)
   src/config.rs              Config types, load + merge of user config over embedded defaults
   default-config.toml        embedded defaults: general, appearance, snap, mouse, keyboard, input, bindings, panel,
                              desktop
-  src/ipc.rs                 Request / Reply / State wire types, socket path
+  src/ipc.rs                 Request / Reply / State wire types, line encoding, socket path
+  src/process.rs             detached shell commands (spawn action, autostart, panel launches), process name
+  src/logging.rs             stderr logger, level from GLUE_LOG
 
 crates/gluewm
-  src/main.rs                startup, logging, autostart, poll loop (Wayland + IPC fds), IPC request handling
+  src/main.rs                startup, autostart, poll loop (Wayland + IPC fds), IPC request handling
   src/protocol.rs            wayland-scanner bindings for protocols/*.xml
   src/dispatch.rs            Wayland event handlers; only mutate the model in wm.rs
   src/wm.rs                  model + policy: windows, outputs, workspaces, focus, actions (run_action),
-                             pointer move/resize/drag-to-snap, config reload, manage/render sequences, spawn
+                             pointer move/resize/drag-to-snap, config reload, manage/render sequences
   src/deco.rs                title bars and resize grips: decoration surfaces, drawing (cairo/pango), buttons,
                              pointer input on them
   src/geom.rs                Rect and snapping/edge math (pure)
@@ -56,9 +58,9 @@ crates/glue-panel
   src/network.rs             NetworkManager Wi-Fi (D-Bus)
   src/bluetooth.rs           BlueZ (D-Bus)
   src/audio.rs               PulseAudio/PipeWire default sink volume
-  src/dbus.rs                zbus helpers
-  src/ui.rs                  popup menu building blocks
-  src/util.rs                Signal, Debounce, launch, small helpers
+  src/dbus.rs                zbus helpers, bookkeeping for services that only run while an applet is open
+  src/ui.rs                  popup, menu and layer surface building blocks
+  src/util.rs                Signal, Debounce, small helpers
 
 IPC  (JSON lines over $XDG_RUNTIME_DIR/glue-$WAYLAND_DISPLAY.sock or $GLUE_SOCKET)
   types           glue-common/src/ipc.rs

@@ -4,6 +4,7 @@
 use crate::util::Signal;
 use gtk::glib;
 use libpulse_binding::callbacks::ListResult;
+use libpulse_binding::context::introspect::Introspector;
 use libpulse_binding::context::subscribe::InterestMaskSet;
 use libpulse_binding::context::{Context, FlagSet, State};
 use libpulse_binding::volume::{ChannelVolumes, Volume};
@@ -126,8 +127,13 @@ impl Audio {
         }
     }
 
+    /// The interface for queries and changes, while there is a connection.
+    fn introspect(&self) -> Option<Introspector> {
+        self.context.borrow().as_ref().map(|c| c.introspect())
+    }
+
     fn query(self: &Rc<Self>) {
-        let Some(introspect) = self.context.borrow().as_ref().map(|c| c.introspect()) else {
+        let Some(introspect) = self.introspect() else {
             return;
         };
 
@@ -155,7 +161,7 @@ impl Audio {
     }
 
     pub fn set_volume(&self, percent: u32) {
-        let Some(mut introspect) = self.context.borrow().as_ref().map(|c| c.introspect()) else {
+        let Some(mut introspect) = self.introspect() else {
             return;
         };
 
@@ -194,7 +200,7 @@ impl Audio {
     }
 
     pub fn toggle_mute(&self) {
-        let Some(mut introspect) = self.context.borrow().as_ref().map(|c| c.introspect()) else {
+        let Some(mut introspect) = self.introspect() else {
             return;
         };
 

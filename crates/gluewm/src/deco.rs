@@ -9,7 +9,7 @@
 
 use crate::protocol::wm::river_decoration_v1::RiverDecorationV1;
 use crate::protocol::wm::river_window_v1::RiverWindowV1;
-use crate::wm::{resize_cursor, Id, Wm, EDGE_BOTTOM, EDGE_LEFT, EDGE_RIGHT, EDGE_TOP};
+use crate::wm::{resize_cursor, Id, Wm, BTN_LEFT, EDGE_BOTTOM, EDGE_LEFT, EDGE_RIGHT, EDGE_TOP};
 use glue_common::config::{Appearance, Color};
 use glue_common::Action;
 use std::io::Write;
@@ -24,8 +24,6 @@ use wayland_protocols::wp::cursor_shape::v1::client::wp_cursor_shape_device_v1::
 use wayland_protocols::wp::single_pixel_buffer::v1::client::wp_single_pixel_buffer_manager_v1::WpSinglePixelBufferManagerV1;
 use wayland_protocols::wp::viewporter::client::wp_viewport::WpViewport;
 use wayland_protocols::wp::viewporter::client::wp_viewporter::WpViewporter;
-
-const BTN_LEFT: u32 = 0x110;
 
 /// Two presses on the title this close together maximize the window.
 const DOUBLE_CLICK: Duration = Duration::from_millis(400);
@@ -300,6 +298,17 @@ pub struct Deco {
     hover: Option<Button>,
     pressed: Option<Button>,
     frame: Option<Frame>,
+}
+
+impl Button {
+    /// What a click on the button does to its window.
+    fn action(self) -> Action {
+        match self {
+            Button::Minimize => Action::Minimize,
+            Button::Maximize => Action::Maximize,
+            Button::Close => Action::Close,
+        }
+    }
 }
 
 impl Deco {
@@ -625,7 +634,7 @@ impl Wm {
             self.dirty();
         }
 
-        let seat = self.seats.iter().find(|s| s.wl_name == Some(wl_seat));
+        let seat = self.seat_by_wl_name(wl_seat).map(|s| s.id);
 
         // On our own surfaces the cursor is up to us.
         if let (Some(seat), Some(_)) = (seat, at) {
@@ -635,7 +644,7 @@ impl Wm {
                 Shape::Default
             };
 
-            self.set_cursor(seat.id, Some(shape));
+            self.set_cursor(seat, Some(shape));
         }
 
         (hover, edges)
@@ -672,7 +681,7 @@ impl Wm {
         }
 
         // Whatever cursor the previous surface had set is still showing.
-        if let Some(seat) = self.seats.iter_mut().find(|s| s.wl_name == Some(wl_seat)) {
+        if let Some(seat) = self.seat_by_wl_name(wl_seat) {
             seat.cursor = None;
         }
 
@@ -712,14 +721,8 @@ impl Wm {
         if !pressed {
             let armed = self.deco_mut(window).and_then(|d| d.pressed.take());
 
-            if let (Some(armed), true) = (armed, armed == hit) {
-                let action = match armed {
-                    Button::Minimize => Action::Minimize,
-                    Button::Maximize => Action::Maximize,
-                    Button::Close => Action::Close,
-                };
-
-                self.queue_action(action, Some(window));
+            if let Some(armed) = armed.filter(|_| armed == hit) {
+                self.queue_action(armed.action(), Some(window));
             }
 
             self.dirty();
@@ -728,10 +731,9 @@ impl Wm {
 
         self.focus_and_raise(window);
         let global = self.deco_to_global(window, part, x, y);
-        let seat = self.seats.iter_mut().find(|s| s.wl_name == Some(wl_seat));
 
         // Moves and resizes are measured from where the press happened.
-        let seat = seat.map(|seat| {
+        let seat = self.seat_by_wl_name(wl_seat).map(|seat| {
             seat.pointer_pos = global.unwrap_or(seat.pointer_pos);
             seat.id
         });

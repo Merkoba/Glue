@@ -17,7 +17,7 @@ mod ui;
 mod util;
 mod wmclient;
 
-use glue_common::Config;
+use glue_common::{logging, process, Config};
 use gtk::prelude::*;
 use gtk::{gdk, gio, glib};
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
@@ -36,27 +36,6 @@ pub struct Hub {
     pub audio: Option<Rc<audio::Audio>>,
     pub net: Rc<network::Network>,
     pub bt: Rc<bluetooth::Bluetooth>,
-}
-
-struct Logger;
-
-impl log::Log for Logger {
-    fn enabled(&self, metadata: &log::Metadata) -> bool {
-        metadata.level() <= log::max_level()
-    }
-
-    fn log(&self, record: &log::Record) {
-        // Only our own messages; the D-Bus library is chatty at debug level.
-        if self.enabled(record.metadata()) && record.target().starts_with("glue") {
-            eprintln!(
-                "glue-panel: {}: {}",
-                record.level().as_str().to_lowercase(),
-                record.args()
-            );
-        }
-    }
-
-    fn flush(&self) {}
 }
 
 /// Kept alive for as long as its monitor exists.
@@ -96,6 +75,8 @@ fn config_warning(hub: &Rc<Hub>, own_error: Option<String>) -> gtk::Widget {
     ind.button.upcast()
 }
 
+/// Build everything one monitor gets: the panel, the desktop behind the
+/// windows and the workspace indicator.
 fn build_panel(
     app: &gtk::Application,
     hub: &Rc<Hub>,
@@ -104,14 +85,9 @@ fn build_panel(
 ) -> Panel {
     let cfg = &hub.cfg.panel;
     let window = gtk::ApplicationWindow::new(app);
-    window.add_css_class("glue-panel");
-    window.set_decorated(false);
     window.set_default_size(-1, cfg.height);
     window.set_size_request(-1, cfg.height);
-    window.init_layer_shell();
-    window.set_namespace(Some("glue-panel"));
-    window.set_layer(Layer::Top);
-    window.set_monitor(Some(monitor));
+    ui::init_layer(&window, "glue-panel", Layer::Top, Some(monitor));
 
     for edge in [Edge::Left, Edge::Right, Edge::Bottom] {
         window.set_anchor(edge, true);
@@ -123,8 +99,7 @@ fn build_panel(
     // typing is open (see ui::grab_keyboard_while_open).
     window.set_keyboard_mode(KeyboardMode::None);
 
-    let connector = monitor.connector().map(|c| c.to_string());
-    let taskbar = taskbar::Taskbar::new(hub, connector);
+    let taskbar = taskbar::Taskbar::new(hub, wmclient::connector_of(monitor));
     let right = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     right.add_css_class("modules");
     right.append(&config_warning(hub, config_error.clone()));
@@ -181,6 +156,8 @@ fn build_panel(
     }
 }
 
+/// Install the stylesheet generated from the configuration, and the
+/// user's own on top of it.
 fn load_css(display: &gdk::Display, cfg: &Config) {
     let provider = gtk::CssProvider::new();
     provider.load_from_string(&style::css(cfg));
@@ -203,6 +180,69 @@ fn load_css(display: &gdk::Display, cfg: &Config) {
             &provider,
             gtk::STYLE_PROVIDER_PRIORITY_USER,
         );
+    }
+}
+
+/// The panel is always dark, whatever the desktop's color scheme says.
+fn prefer_dark() {
+    let Some(settings) = gtk::Settings::default() else {
+        return;
+    };
+
+    // Newer GTK has a dedicated setting for it.
+    match settings.find_property("gtk-interface-color-scheme") {
+        Some(pspec) => {
+            let dark = glib::EnumClass::with_type(pspec.value_type())
+                .and_then(|class| class.to_value_by_nick("dark"));
+
+            if let Some(dark) = dark {
+                settings.set_property_from_value("gtk-interface-color-scheme", &dark);
+            }
+        }
+        None => settings.set_gtk_application_prefer_dark_theme(true),
+    }
+}
+
+impl Panel {
+    /// Close everything the monitor had.
+    fn destroy(&self) {
+        self.window.destroy();
+        self.desktop.window.destroy();
+
+        if let Some(osd) = &self.osd {
+            osd.window.destroy();
+        }
+    }
+}
+
+/// Give every monitor its panel, and take those of monitors that are gone.
+fn sync_panels(
+    app: &gtk::Application,
+    hub: &Rc<Hub>,
+    monitors: &gio::ListModel,
+    panels: &RefCell<Vec<Panel>>,
+    config_error: &Option<String>,
+) {
+    let current: Vec<gdk::Monitor> = (0..monitors.n_items())
+        .filter_map(|i| monitors.item(i).and_downcast())
+        .collect();
+
+    let mut panels = panels.borrow_mut();
+
+    panels.retain(|p| {
+        let keep = current.contains(&p.monitor);
+
+        if !keep {
+            p.destroy();
+        }
+
+        keep
+    });
+
+    for monitor in &current {
+        if !panels.iter().any(|p| p.monitor == *monitor) {
+            panels.push(build_panel(app, hub, monitor, config_error));
+        }
     }
 }
 
@@ -244,27 +284,13 @@ fn desktop_reloader(hub: &Rc<Hub>) -> impl Fn() + 'static {
     }
 }
 
-/// Name the process after the program. A packaged binary can be installed
-/// under another file name behind a wrapper (Nix: `.glue-panel-wrapped`),
-/// and the default binding that restarts the panel (`pkill -x glue-panel`)
-/// goes by this name.
-fn set_process_name() {
-    // SAFETY: PR_SET_NAME reads a NUL-terminated string, which this is.
-    unsafe {
-        libc::prctl(libc::PR_SET_NAME, c"glue-panel".as_ptr());
-    }
-}
-
 fn main() -> glib::ExitCode {
-    set_process_name();
-    static LOGGER: Logger = Logger;
-    let _ = log::set_logger(&LOGGER);
+    // The default binding that restarts the panel (`pkill -x glue-panel`)
+    // goes by this name.
+    process::set_name(c"glue-panel");
 
-    log::set_max_level(if std::env::var("GLUE_LOG").as_deref() == Ok("debug") {
-        log::LevelFilter::Debug
-    } else {
-        log::LevelFilter::Info
-    });
+    // Only our own messages; the D-Bus library is chatty at debug level.
+    logging::init("glue-panel", true);
 
     let (cfg, config_error) = Config::load();
 
@@ -289,21 +315,7 @@ fn main() -> glib::ExitCode {
             return;
         }
 
-        if let Some(settings) = gtk::Settings::default() {
-            // Always dark. Newer GTK has a dedicated setting for it.
-            match settings.find_property("gtk-interface-color-scheme") {
-                Some(pspec) => {
-                    let dark = glib::EnumClass::with_type(pspec.value_type())
-                        .and_then(|class| class.to_value_by_nick("dark"));
-
-                    if let Some(dark) = dark {
-                        settings.set_property_from_value("gtk-interface-color-scheme", &dark);
-                    }
-                }
-                None => settings.set_gtk_application_prefer_dark_theme(true),
-            }
-        }
-
+        prefer_dark();
         load_css(&display, &cfg);
 
         let hub = Rc::new(Hub {
@@ -321,50 +333,19 @@ fn main() -> glib::ExitCode {
         hub.wm.changed.connect(desktop_reloader(&hub));
 
         // One panel per monitor, following monitors as they come and go.
-        let panels: Rc<RefCell<Vec<Panel>>> = Rc::new(RefCell::new(Vec::new()));
+        let panels: RefCell<Vec<Panel>> = RefCell::new(Vec::new());
         let monitors = display.monitors();
 
         let sync = {
-            let (app, hub, panels, monitors, config_error) = (
-                app.clone(),
-                hub.clone(),
-                panels.clone(),
-                monitors.clone(),
-                config_error.clone(),
-            );
+            let (app, config_error) = (app.clone(), config_error.clone());
 
-            move || {
-                let current: Vec<gdk::Monitor> = (0..monitors.n_items())
-                    .filter_map(|i| monitors.item(i).and_downcast())
-                    .collect();
-
-                let mut panels = panels.borrow_mut();
-
-                panels.retain(|p| {
-                    let keep = current.contains(&p.monitor);
-
-                    if !keep {
-                        p.window.destroy();
-                        p.desktop.window.destroy();
-
-                        if let Some(osd) = &p.osd {
-                            osd.window.destroy();
-                        }
-                    }
-
-                    keep
-                });
-
-                for monitor in &current {
-                    if !panels.iter().any(|p| p.monitor == *monitor) {
-                        panels.push(build_panel(&app, &hub, monitor, &config_error));
-                    }
-                }
+            move |monitors: &gio::ListModel| {
+                sync_panels(&app, &hub, monitors, &panels, &config_error)
             }
         };
 
-        sync();
-        monitors.connect_items_changed(move |_, _, _, _| sync());
+        sync(&monitors);
+        monitors.connect_items_changed(move |monitors, _, _, _| sync(monitors));
 
         // Stay alive even while no monitor is connected.
         std::mem::forget(app.hold());

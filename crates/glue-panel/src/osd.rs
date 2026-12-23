@@ -1,7 +1,8 @@
 //! Workspace switch indicator: the workspace numbers, shown for a moment in
 //! the middle of a monitor when its workspace changes.
 
-use crate::wmclient::{output_of, WmClient};
+use crate::ui;
+use crate::wmclient::{connector_of, output_of, WmClient};
 use gtk::prelude::*;
 use gtk::{cairo, gdk, glib};
 use gtk4_layer_shell::{KeyboardMode, Layer, LayerShell};
@@ -36,15 +37,10 @@ impl WorkspaceOsd {
         monitor: &gdk::Monitor,
     ) -> Rc<WorkspaceOsd> {
         let window = gtk::ApplicationWindow::new(app);
-        window.add_css_class("glue-osd");
-        window.set_decorated(false);
-        window.init_layer_shell();
-        window.set_namespace(Some("glue-osd"));
 
         // No anchors: the compositor centers it. Above fullscreen windows too.
-        window.set_layer(Layer::Overlay);
+        ui::init_layer(&window, "glue-osd", Layer::Overlay, Some(monitor));
 
-        window.set_monitor(Some(monitor));
         window.set_keyboard_mode(KeyboardMode::None);
 
         // Clicks go through to whatever is below.
@@ -61,20 +57,13 @@ impl WorkspaceOsd {
         let osd = Rc::new(WorkspaceOsd {
             window,
             row,
-            output: monitor.connector().map(|c| c.to_string()),
+            output: connector_of(monitor),
             wm: wm.clone(),
             last: Cell::new(None),
             shows: Cell::new(0),
         });
 
-        let weak = Rc::downgrade(&osd);
-
-        wm.changed.connect(move || {
-            if let Some(osd) = weak.upgrade() {
-                osd.update();
-            }
-        });
-
+        wm.changed.connect_weak(&osd, |osd| osd.update());
         osd.update();
         osd
     }
@@ -102,9 +91,7 @@ impl WorkspaceOsd {
     }
 
     fn show(self: &Rc<Self>, current: u32, count: u32) {
-        while let Some(child) = self.row.first_child() {
-            self.row.remove(&child);
-        }
+        ui::clear(&self.row);
 
         let cells = if count > MAX_CELLS {
             current..current + 1

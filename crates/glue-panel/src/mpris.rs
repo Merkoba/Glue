@@ -11,7 +11,6 @@ const PREFIX: &str = "org.mpris.MediaPlayer2.";
 const PATH: &str = "/org/mpris/MediaPlayer2";
 const ROOT_IFACE: &str = "org.mpris.MediaPlayer2";
 const PLAYER_IFACE: &str = "org.mpris.MediaPlayer2.Player";
-const DBUS: &str = "org.freedesktop.DBus";
 
 #[derive(Debug, Clone, Default)]
 pub struct Player {
@@ -51,6 +50,7 @@ pub struct Mpris {
     pub changed: Signal,
 }
 
+/// Update a player from (a changed subset of) its properties.
 fn apply_player_props(player: &mut Player, props: &Props) {
     if let Some(s) = dbus::p_str(props, "PlaybackStatus") {
         player.status = s;
@@ -112,28 +112,18 @@ impl Mpris {
             *this.conn.borrow_mut() = Some(conn.clone());
 
             // Subscribe before listing so no player is missed in between.
-            let names =
-                dbus::signals(&conn, Some(DBUS), DBUS, Some("NameOwnerChanged"), None).await;
+            let names = dbus::owner_changes(&conn).await;
 
             let props = dbus::signals(
                 &conn,
                 None,
-                "org.freedesktop.DBus.Properties",
+                dbus::PROPERTIES,
                 Some("PropertiesChanged"),
                 Some(PATH),
             )
             .await;
 
-            if let Ok(list) = dbus::call::<_, Vec<String>>(
-                &conn,
-                DBUS,
-                "/org/freedesktop/DBus",
-                DBUS,
-                "ListNames",
-                &(),
-            )
-            .await
-            {
+            if let Ok(list) = dbus::daemon_call::<_, Vec<String>>(&conn, "ListNames", &()).await {
                 for name in list.into_iter().filter(|n| n.starts_with(PREFIX)) {
                     this.add(&conn, name).await;
                 }
@@ -146,9 +136,7 @@ impl Mpris {
                 let conn = conn.clone();
 
                 crate::util::spawn(dbus::for_each(stream, move |msg| {
-                    let Ok((name, _old, new)) =
-                        msg.body().deserialize::<(String, String, String)>()
-                    else {
+                    let Some((name, _old, new)) = dbus::owner_change(&msg) else {
                         return;
                     };
 
@@ -213,27 +201,13 @@ impl Mpris {
             ..Default::default()
         };
 
-        player.owner = dbus::call::<_, String>(
-            conn,
-            DBUS,
-            "/org/freedesktop/DBus",
-            DBUS,
-            "GetNameOwner",
-            &(bus.as_str(),),
-        )
-        .await
-        .unwrap_or_default();
+        player.owner = dbus::daemon_call(conn, "GetNameOwner", &(bus.as_str(),))
+            .await
+            .unwrap_or_default();
 
-        player.pid = dbus::call::<_, u32>(
-            conn,
-            DBUS,
-            "/org/freedesktop/DBus",
-            DBUS,
-            "GetConnectionUnixProcessID",
-            &(bus.as_str(),),
-        )
-        .await
-        .unwrap_or(0);
+        player.pid = dbus::daemon_call(conn, "GetConnectionUnixProcessID", &(bus.as_str(),))
+            .await
+            .unwrap_or(0);
 
         if let Ok(root) = dbus::get_all(conn, &bus, PATH, ROOT_IFACE).await {
             player.identity = dbus::p_str(&root, "Identity").unwrap_or_default();

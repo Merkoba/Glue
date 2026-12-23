@@ -10,8 +10,10 @@ use std::path::PathBuf;
 /// A client that falls this far behind is dropped rather than buffered forever.
 const MAX_BACKLOG: usize = 4 << 20;
 
+/// Longest request line a client may send; anything longer drops it.
 const MAX_LINE: usize = 64 << 10;
 
+/// One connected client and what is still to be read from and written to it.
 struct Client {
     stream: UnixStream,
     inbuf: Vec<u8>,
@@ -21,13 +23,24 @@ struct Client {
 }
 
 impl Client {
+    fn new(stream: UnixStream) -> Client {
+        Client {
+            stream,
+            inbuf: Vec::new(),
+            outbuf: Vec::new(),
+            subscribed: false,
+            dead: false,
+        }
+    }
+
+    /// Send a reply, as far as the socket takes it right now.
     fn queue(&mut self, reply: &Reply) {
-        if let Ok(mut line) = serde_json::to_vec(reply) {
-            line.push(b'\n');
+        if let Ok(line) = ipc::to_line(reply) {
             self.queue_raw(&line);
         }
     }
 
+    /// Send an already encoded line.
     fn queue_raw(&mut self, line: &[u8]) {
         if self.outbuf.len() + line.len() > MAX_BACKLOG {
             self.dead = true;
@@ -38,6 +51,7 @@ impl Client {
         self.flush();
     }
 
+    /// Write as much of the backlog as the socket accepts.
     fn flush(&mut self) {
         while !self.outbuf.is_empty() {
             match self.stream.write(&self.outbuf) {
@@ -133,13 +147,7 @@ impl IpcServer {
                         continue;
                     }
 
-                    let client = Client {
-                        stream,
-                        inbuf: Vec::new(),
-                        outbuf: Vec::new(),
-                        subscribed: false,
-                        dead: false,
-                    };
+                    let client = Client::new(stream);
 
                     match self.clients.iter().position(Option::is_none) {
                         Some(slot) => self.clients[slot] = Some(client),
@@ -206,9 +214,7 @@ impl IpcServer {
                     action,
                     window,
                 }),
-                Err(e) => client.queue(&Reply::Error {
-                    message: format!("bad request: {e}"),
-                }),
+                Err(e) => client.queue(&Reply::error(format!("bad request: {e}"))),
             }
         }
 
@@ -244,11 +250,9 @@ impl IpcServer {
 
     /// Push a state update to every subscriber.
     pub fn broadcast(&mut self, reply: &Reply) {
-        let Ok(mut line) = serde_json::to_vec(reply) else {
+        let Ok(line) = ipc::to_line(reply) else {
             return;
         };
-
-        line.push(b'\n');
 
         for slot in 0..self.clients.len() {
             if let Some(client) = &mut self.clients[slot] {
@@ -261,6 +265,7 @@ impl IpcServer {
         }
     }
 
+    /// Forget the client in `slot` if it died.
     fn reap(&mut self, slot: usize) {
         if matches!(self.clients.get(slot), Some(Some(c)) if c.dead) {
             self.clients[slot] = None;
