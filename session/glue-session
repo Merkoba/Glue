@@ -1,0 +1,58 @@
+#!/bin/sh
+# glue-session: start a glue desktop session.
+#
+# Starts river, and inside it gluewm (the window manager) and glue-panel.
+# Both are restarted automatically should they ever exit, so a crash of
+# either never takes your windows down with it.
+
+self=$(readlink -f "$0")
+bindir=$(dirname "$self")
+PATH="$bindir:$PATH"
+export PATH
+
+logdir="${XDG_STATE_HOME:-$HOME/.local/state}/glue"
+
+if [ "$1" = "--inner" ]; then
+    # Running as river's init process, inside the new Wayland session.
+    mkdir -p "$logdir"
+
+    # Let D-Bus and systemd user services (portals, notification daemons,
+    # ...) know about the session.
+    if command -v dbus-update-activation-environment >/dev/null 2>&1; then
+        dbus-update-activation-environment --systemd \
+            WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE >/dev/null 2>&1
+    fi
+
+    supervise() {
+        name=$1
+        quick=0
+        while :; do
+            start=$(date +%s)
+            "$name" >>"$logdir/$name.log" 2>&1
+            # Back off if it keeps dying immediately.
+            if [ $(($(date +%s) - start)) -lt 3 ]; then
+                quick=$((quick + 1))
+            else
+                quick=0
+            fi
+            if [ "$quick" -ge 5 ]; then sleep 10; else sleep 1; fi
+        done
+    }
+
+    supervise gluewm &
+    supervise glue-panel &
+    wait
+    exit 0
+fi
+
+export XDG_CURRENT_DESKTOP=glue
+export XDG_SESSION_TYPE=wayland
+export XDG_SESSION_DESKTOP=glue
+
+mkdir -p "$logdir"
+# Keep the previous session's logs around, one generation.
+for name in river gluewm glue-panel; do
+    [ -f "$logdir/$name.log" ] && mv -f "$logdir/$name.log" "$logdir/$name.log.old"
+done
+
+exec river -c "'$self' --inner" >"$logdir/river.log" 2>&1

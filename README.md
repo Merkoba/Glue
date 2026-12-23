@@ -1,0 +1,248 @@
+# glue
+
+A fast, opinionated floating desktop for Wayland.
+
+- **gluewm** – a window manager for the [river] compositor. Windows float.
+  Nothing is tiled automatically, but any window can be snapped to a half or
+  a quarter of the screen by dragging it to an edge or with the numpad.
+- **glue-panel** – a dark bottom panel: icon-only taskbar, tray, keyboard
+  layout, Wi-Fi, Bluetooth and volume.
+- **gluectl** – command line control and scripting.
+
+No title bars, no animations, no clock, no start menu. Text and click targets
+are deliberately large.
+
+glue is licensed under the GNU General Public License, version 3 only. See
+[LICENSE](LICENSE).
+
+[river]: https://codeberg.org/river/river
+
+## How it works
+
+river (0.4 or newer) is a compositor that leaves all window management policy
+to a separate program. gluewm is that program: river draws and handles input,
+gluewm decides where windows go. glue runs on an unmodified river.
+
+This split is also what makes the desktop robust. If gluewm or the panel ever
+crashes, river and all your applications keep running, and `glue-session`
+restarts the crashed part within a second.
+
+## Using it
+
+### Snapping
+
+Drag a window (hold **Super** and drag anywhere in it with the left mouse
+button, or use the application's own header bar) until the pointer reaches a
+screen edge:
+
+| Drag the pointer to | Result              |
+|---------------------|---------------------|
+| top edge            | top half            |
+| bottom edge         | bottom half         |
+| left / right edge   | left / right half   |
+| near a corner       | that quarter        |
+
+A translucent rectangle shows where the window will land before you let go.
+A corner counts when the pointer touches an edge within 140 px of the corner,
+so you can slide into it along either edge. Dragging a snapped or maximized
+window pulls it loose at its previous floating size.
+
+The numpad does the same from the keyboard, laid out like the screen:
+
+```
+Super + 7  top-left      Super + 8  top half      Super + 9  top-right
+Super + 4  left half     Super + 5  maximize      Super + 6  right half
+Super + 1  bottom-left   Super + 2  bottom half   Super + 3  bottom-right
+Super + 0  center (and un-snap)
+```
+
+`Super + 5` toggles: press it again to restore. The bindings work with
+NumLock on or off.
+
+### Windows
+
+| Keys                         | Action                                   |
+|------------------------------|------------------------------------------|
+| Super + left drag            | move window                              |
+| Super + right drag           | resize from the nearest corner           |
+| Super + Q, Alt + F4          | close                                    |
+| Super + F                    | fullscreen                               |
+| Super + M                    | minimize (click its panel icon to return)|
+| Super + A                    | keep above other windows                 |
+| Super + S                    | show on all workspaces                   |
+| Alt + Tab, Alt + Shift + Tab | cycle through windows                    |
+
+Windows have a thin border, accent colored on the focused one. Maximized and
+fullscreen windows have none. Focus follows clicks.
+
+### Workspaces
+
+There are four. Every monitor has its own current workspace and switches
+independently of the others.
+
+| Keys                          | Action                                     |
+|-------------------------------|--------------------------------------------|
+| Super + Left / Right          | previous / next workspace                  |
+| Super + Shift + Left / Right  | take the focused window along              |
+| Super + Ctrl + Left / Right   | move the focused window to another monitor |
+
+Keyboard actions apply to the monitor that has the focused window, or the
+one the pointer is on if you moved the pointer to another monitor since.
+
+### Programs and session
+
+| Keys               | Action                         |
+|--------------------|--------------------------------|
+| Super + Space      | launcher (`rofi -show drun`)   |
+| Super + Return     | terminal (`alacritty`)         |
+| Super + Backspace  | next keyboard layout           |
+| Super + Shift + R  | reload `config.toml`           |
+| Super + Shift + E  | end the session                |
+
+Volume and media keys work out of the box (through `wpctl` and `playerctl`).
+
+### The panel
+
+- **Taskbar** – the windows of the workspace shown on that monitor. Click to
+  bring a window to the front, click the active one to minimize it, middle
+  click to open another instance. A small speaker marks applications that are
+  playing audio.
+- **Right click on a taskbar icon** – media controls (for MPRIS players such
+  as music players and browsers), the application's own actions from its
+  desktop file, pin/unpin, *keep above others*, *show on all workspaces*,
+  move to workspace, maximize, minimize, close.
+- **Pinned applications** stay on the panel when closed and start with a click.
+- **Tray** – StatusNotifier items with their menus.
+- **Keyboard layout** – click to switch (`us` / `lat` by default).
+- **Wi-Fi** – click for the list of networks; click one to connect or
+  disconnect. Saved networks can be forgotten with the bin icon. Uses
+  NetworkManager.
+- **Bluetooth** – click for devices; click one to pair, connect or
+  disconnect. Uses BlueZ.
+- **Volume** – `Vol: 88%`. Scroll over it to change, click to mute. Uses the
+  PulseAudio API, which PipeWire provides.
+
+## Installing
+
+### Requirements
+
+At run time: [river] 0.4 or newer, and for the full experience `rofi`,
+`wpctl` (WirePlumber), `playerctl`, NetworkManager and BlueZ. An icon theme
+with symbolic icons (Adwaita, Breeze, Papirus, ...) should be installed.
+
+To build: Rust 1.85 or newer, pkg-config, and the development files of
+wayland, libxkbcommon, GTK 4, gtk4-layer-shell and libpulse.
+
+### NixOS / Nix
+
+The repository is a flake.
+
+```sh
+nix build            # builds ./result with gluewm, glue-panel, gluectl, glue-session
+nix develop          # shell with everything needed for `cargo build`
+```
+
+To get a "glue" entry in your display manager, add the flake as an input of
+your system configuration and register the package as a session:
+
+```nix
+# flake.nix:  inputs.glue.url = "path:/path/to/gluewm";   (or a git URL)
+{ inputs, pkgs, ... }:
+let glue = inputs.glue.packages.${pkgs.system}.default; in
+{
+  environment.systemPackages = [ glue pkgs.rofi pkgs.playerctl ];
+  services.displayManager.sessionPackages = [ glue ];
+}
+```
+
+### Other distributions
+
+```sh
+cargo build --release
+sudo install -Dm755 target/release/gluewm target/release/glue-panel \
+    target/release/gluectl session/glue-session -t /usr/local/bin
+sudo install -Dm644 session/glue.desktop -t /usr/local/share/wayland-sessions
+```
+
+### Starting
+
+Pick **glue** in your display manager, or run `glue-session` from a TTY.
+To try it inside an existing Wayland or X11 session, run `glue-session`
+there: river opens as a window.
+
+Logs are written to `~/.local/state/glue/` (`river.log`, `gluewm.log`,
+`glue-panel.log`).
+
+## Configuration
+
+Everything works without a config file. To change something, create
+`~/.config/glue/config.toml` containing only the settings you want to
+override, for example:
+
+```toml
+[appearance]
+border_width = 3
+
+[bindings]
+"Super+Return" = "spawn konsole"
+"Super+q" = "none"          # remove a default binding
+
+[panel]
+pinned = ["firefox", "org.kde.dolphin"]
+```
+
+All settings and their defaults are documented in
+[docs/CONFIG.md](docs/CONFIG.md). `gluectl default-config` prints the
+complete default file. A mistake in the file never breaks the session: glue
+falls back to the defaults and shows a warning with the reason on the panel.
+
+Apply changes with `gluectl reload` (or Super + Shift + R). Panel settings
+need a panel restart: `pkill glue-panel`.
+
+The panel's look can be adjusted further with GTK CSS in
+`~/.config/glue/panel.css`.
+
+## gluectl
+
+```sh
+gluectl snap left                # any action from config.toml works
+gluectl workspace 3
+gluectl -w 12 toggle-above       # act on a specific window id
+gluectl state                    # windows, monitors, workspaces as JSON
+gluectl watch                    # one JSON line per change, for scripts
+```
+
+The same socket (`$XDG_RUNTIME_DIR/glue-$WAYLAND_DISPLAY.sock`, one JSON
+object per line) is what the panel uses; see
+`crates/glue-common/src/ipc.rs` for the message format.
+
+## Status and limits
+
+- Developed and tested on a single monitor. The multi-monitor code paths
+  (independent workspaces, a panel per monitor, moving windows between
+  monitors, hot-plugging) are written but have not been exercised on real
+  hardware yet.
+- Bluetooth pairing covers devices that need no PIN or only a confirmation
+  (headphones, speakers, mice, most keyboards). Confirmations are accepted
+  automatically for pairings you start from the panel.
+- Wi-Fi supports open, WPA2 and WPA3 personal networks. Enterprise (802.1X)
+  networks must be created once with `nmtui` or `nm-connection-editor`;
+  afterwards they connect from the panel like any saved network.
+- Window positions are not remembered across a restart of gluewm itself;
+  windows are re-centered in that case.
+
+## Repository layout
+
+```
+crates/glue-common   configuration (with the embedded defaults), action grammar, IPC types
+crates/gluewm        the window manager
+crates/glue-panel    the panel
+crates/gluectl       command line client
+protocols/           river's Wayland protocol definitions (MIT licensed, from river)
+session/             glue-session launcher and display manager entry
+docs/CONFIG.md       configuration reference
+```
+
+Note for contributors: the river project does not accept AI-assisted
+contributions or bug reports. glue was written with AI assistance, so please
+verify and report river issues yourself rather than forwarding generated text.

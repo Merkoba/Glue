@@ -1,0 +1,131 @@
+//! The panel's stylesheet, generated from the configuration.
+
+use glue_common::config::{Color, Panel};
+
+fn alpha(c: Color, a: f64) -> String {
+    format!("rgba({}, {}, {}, {a})", c.r, c.g, c.b)
+}
+
+/// Blend towards white to get a slightly raised surface for popups.
+fn raised(c: Color) -> String {
+    let lift = |v: u8| v as u32 + (255 - v as u32) * 5 / 100;
+    format!("rgb({}, {}, {})", lift(c.r), lift(c.g), lift(c.b))
+}
+
+const TEMPLATE: &str = r#"
+window.glue-panel {
+  background-color: @BG@;
+  color: @FG@;
+  font-size: @FONT@px;
+  border-top: 1px solid @FG_08@;
+}
+window.glue-panel button {
+  background: none;
+  box-shadow: none;
+  border: none;
+  outline-offset: -2px;
+  color: @FG@;
+  transition: none;
+}
+button.task, button.indicator, button.tray-item { min-height: 0; min-width: 0; }
+tooltip, tooltip label { font-size: @FONT@px; }
+
+/* Taskbar */
+.taskbar { margin-left: 4px; }
+button.task { padding: 0; margin: 4px 2px; border-radius: 9px; }
+button.task:hover { background-color: @FG_08@; }
+button.task.active { background-color: @ACCENT_22@; }
+button.task.active:hover { background-color: @ACCENT_30@; }
+button.task.minimized image.task-icon { opacity: 0.45; }
+.task-line { min-height: 3px; min-width: 0; border-radius: 2px; margin-bottom: 1px; }
+button.task.running .task-line { min-width: 12px; background-color: @FG_35@; }
+button.task.active .task-line { min-width: 30px; background-color: @ACCENT@; }
+.playing-badge {
+  color: @ACCENT@;
+  background-color: @BG@;
+  border-radius: 999px;
+  padding: 3px;
+  margin: 2px 8px 0 0;
+}
+
+/* Right side */
+.modules { margin-right: 6px; }
+button.indicator { padding: 0 12px; margin: 7px 2px; border-radius: 9px; font-weight: 500; }
+button.indicator:hover, button.tray-item:hover { background-color: @FG_08@; }
+button.indicator.muted label { opacity: 0.55; }
+button.indicator.warning { color: #ffb454; }
+.tray { margin: 0 4px; }
+button.tray-item { padding: 0 9px; margin: 7px 0; border-radius: 9px; }
+
+/* Popups */
+popover.glue-menu, popover.glue-applet { font-size: @FONT@px; }
+popover.glue-menu > contents, popover.glue-applet > contents {
+  background-color: @RAISED@;
+  color: @FG@;
+  border-radius: 12px;
+  border: 1px solid @FG_12@;
+  padding: 6px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55);
+}
+popover.glue-applet > contents { padding: 16px; }
+popover.glue-menu button, popover.glue-applet button.flat {
+  background: none;
+  box-shadow: none;
+  border: none;
+  color: @FG@;
+  font-weight: normal;
+}
+button.menu-item { padding: 10px 16px 10px 14px; border-radius: 8px; }
+button.menu-item:hover, button.applet-row:hover, .row-extra:hover,
+.media-button:hover, .workspace-button:hover { background-color: @FG_10@; }
+button.menu-item:disabled { opacity: 0.45; }
+.menu-header { padding: 10px 14px 4px 14px; font-weight: bold; }
+popover.glue-menu separator, popover.glue-applet separator {
+  margin: 5px 8px;
+  min-height: 1px;
+  background-color: @FG_12@;
+}
+.media-row { padding: 2px 8px 6px 8px; }
+popover.glue-menu button.media-button { min-width: 56px; min-height: 46px; padding: 0; border-radius: 8px; }
+.workspace-row { padding: 4px 8px 4px 14px; }
+popover.glue-menu button.workspace-button { min-width: 42px; min-height: 40px; padding: 0; border-radius: 8px; }
+popover.glue-menu button.workspace-button.current { background-color: @ACCENT_30@; opacity: 1; }
+
+.applet-title { font-size: @FONT_BIG@px; font-weight: bold; }
+button.applet-row { padding: 11px 12px; border-radius: 8px; }
+.strong { font-weight: bold; }
+.row-status { opacity: 0.6; font-size: @FONT_SMALL@px; }
+popover.glue-applet button.row-extra { min-width: 44px; min-height: 44px; padding: 0; border-radius: 8px; opacity: 0.75; }
+.applet-note { opacity: 0.65; padding: 6px 4px; }
+.applet-error { color: #ff7b72; padding: 6px 4px; }
+
+/* Password prompt */
+window.glue-dialog { background: transparent; font-size: @FONT@px; color: @FG@; }
+.dialog-box {
+  background-color: @RAISED@;
+  border-radius: 12px;
+  border: 1px solid @FG_12@;
+  padding: 18px;
+}
+.dialog-box entry, .dialog-box button { min-height: 44px; font-size: @FONT@px; }
+.dialog-box button { padding: 0 20px; border-radius: 8px; }
+"#;
+
+pub fn css(panel: &Panel) -> String {
+    let fg = panel.foreground;
+    let accent = panel.accent;
+    TEMPLATE
+        .replace("@BG@", &panel.background.css())
+        .replace("@RAISED@", &raised(panel.background))
+        .replace("@FG_08@", &alpha(fg, 0.08))
+        .replace("@FG_10@", &alpha(fg, 0.10))
+        .replace("@FG_12@", &alpha(fg, 0.12))
+        .replace("@FG_35@", &alpha(fg, 0.35))
+        .replace("@FG@", &fg.css())
+        .replace("@ACCENT_22@", &alpha(accent, 0.22))
+        .replace("@ACCENT_30@", &alpha(accent, 0.30))
+        .replace("@ACCENT@", &accent.css())
+        .replace("@FONT_BIG@", &(panel.font_size + 3).to_string())
+        .replace("@FONT_SMALL@", &(panel.font_size - 2).max(8).to_string())
+        .replace("@FONT@", &panel.font_size.to_string())
+}

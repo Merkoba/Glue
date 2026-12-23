@@ -1,0 +1,303 @@
+//! Configuration loading.
+//!
+//! The defaults live in `default-config.toml`, which is embedded in the
+//! binaries. The user's `~/.config/glue/config.toml` is merged on top of it
+//! table by table, so it only has to contain overrides.
+
+use serde::Deserialize;
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+pub const DEFAULT_CONFIG: &str = include_str!("../default-config.toml");
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Config {
+    pub general: General,
+    pub appearance: Appearance,
+    pub snap: Snap,
+    pub mouse: Mouse,
+    pub keyboard: Keyboard,
+    pub input: Input,
+    pub bindings: BTreeMap<String, String>,
+    pub panel: Panel,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct General {
+    pub workspaces: u32,
+    pub wrap_workspaces: bool,
+    pub autostart: Vec<String>,
+    pub cursor_theme: String,
+    pub cursor_size: u32,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Appearance {
+    pub border_width: i32,
+    pub border_focused: Color,
+    pub border_unfocused: Color,
+    pub gap: i32,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Snap {
+    pub edge_threshold: i32,
+    pub corner_size: i32,
+    pub preview_color: Color,
+    pub top_maximizes: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Mouse {
+    pub modifier: String,
+}
+
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Keyboard {
+    pub layouts: Vec<String>,
+    pub labels: Vec<String>,
+    pub variants: Vec<String>,
+    pub options: String,
+    pub model: String,
+    pub repeat_rate: i32,
+    pub repeat_delay: i32,
+    pub numlock: bool,
+}
+
+impl Keyboard {
+    /// Text to show for the layout at `index`.
+    pub fn label(&self, index: usize) -> String {
+        self.labels
+            .get(index)
+            .filter(|l| !l.is_empty())
+            .or_else(|| self.layouts.get(index))
+            .cloned()
+            .unwrap_or_else(|| "??".into())
+    }
+}
+
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Input {
+    pub tap_to_click: bool,
+    pub natural_scroll: bool,
+    pub disable_while_typing: bool,
+    pub pointer_speed: f64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Panel {
+    pub height: i32,
+    pub font_size: i32,
+    pub icon_size: i32,
+    pub item_width: i32,
+    pub tray_icon_size: i32,
+    pub pinned: Vec<String>,
+    pub volume_step: u32,
+    pub volume_max: u32,
+    pub mixer_command: String,
+    pub modules: Vec<String>,
+    pub accent: Color,
+    pub background: Color,
+    pub foreground: Color,
+}
+
+/// An RGBA color parsed from "#rrggbb" or "#rrggbbaa".
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Color {
+    pub r: u8,
+    pub g: u8,
+    pub b: u8,
+    pub a: u8,
+}
+
+impl Color {
+    pub fn parse(s: &str) -> Option<Color> {
+        let h = s.strip_prefix('#')?;
+        if !h.is_ascii() || (h.len() != 6 && h.len() != 8) {
+            return None;
+        }
+        let byte = |i: usize| u8::from_str_radix(&h[i..i + 2], 16).ok();
+        Some(Color {
+            r: byte(0)?,
+            g: byte(2)?,
+            b: byte(4)?,
+            a: if h.len() == 8 { byte(6)? } else { 255 },
+        })
+    }
+
+    /// Premultiplied components scaled to the full u32 range, as wanted by
+    /// river's set_borders and by wp_single_pixel_buffer.
+    pub fn premultiplied_u32(self) -> (u32, u32, u32, u32) {
+        let a = self.a as u64;
+        let scale = |c: u8| -> u32 {
+            let pre = c as u64 * a; // 0..=255*255
+            ((pre * u32::MAX as u64) / (255 * 255)) as u32
+        };
+        let alpha = ((a * u32::MAX as u64) / 255) as u32;
+        (scale(self.r), scale(self.g), scale(self.b), alpha)
+    }
+
+    /// CSS `rgba()` notation.
+    pub fn css(self) -> String {
+        format!(
+            "rgba({}, {}, {}, {:.3})",
+            self.r,
+            self.g,
+            self.b,
+            self.a as f64 / 255.0
+        )
+    }
+}
+
+impl<'de> Deserialize<'de> for Color {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let s = String::deserialize(d)?;
+        Color::parse(&s).ok_or_else(|| {
+            serde::de::Error::custom(format!(
+                "invalid color {s:?}, expected \"#rrggbb\" or \"#rrggbbaa\""
+            ))
+        })
+    }
+}
+
+/// `$XDG_CONFIG_HOME/glue/config.toml`, usually `~/.config/glue/config.toml`.
+pub fn config_path() -> PathBuf {
+    xdg_dir("XDG_CONFIG_HOME", ".config").join("glue/config.toml")
+}
+
+/// `$XDG_STATE_HOME/glue`, usually `~/.local/state/glue`.
+pub fn state_dir() -> PathBuf {
+    xdg_dir("XDG_STATE_HOME", ".local/state").join("glue")
+}
+
+fn xdg_dir(var: &str, fallback: &str) -> PathBuf {
+    match std::env::var_os(var) {
+        Some(v) if !v.is_empty() => PathBuf::from(v),
+        _ => PathBuf::from(std::env::var_os("HOME").unwrap_or_else(|| "/".into())).join(fallback),
+    }
+}
+
+fn merge(base: &mut toml::Table, over: toml::Table) {
+    for (key, value) in over {
+        match (base.get_mut(&key), value) {
+            (Some(toml::Value::Table(b)), toml::Value::Table(o)) => merge(b, o),
+            (_, v) => {
+                base.insert(key, v);
+            }
+        }
+    }
+}
+
+impl Config {
+    /// The built-in defaults.
+    pub fn defaults() -> Config {
+        toml::from_str(DEFAULT_CONFIG).expect("built-in default config is valid")
+    }
+
+    /// Defaults with `user_toml` merged on top.
+    pub fn from_user_str(user_toml: &str) -> Result<Config, String> {
+        let mut base: toml::Table =
+            toml::from_str(DEFAULT_CONFIG).expect("built-in default config is valid");
+        let user: toml::Table = toml::from_str(user_toml).map_err(|e| e.to_string())?;
+        merge(&mut base, user);
+        let mut cfg: Config = base.try_into().map_err(|e: toml::de::Error| e.to_string())?;
+        cfg.sanitize();
+        Ok(cfg)
+    }
+
+    /// Load the user's config. A missing file gives the defaults. A broken
+    /// file also gives the defaults, plus the error so it can be reported:
+    /// a typo must never keep the session from starting.
+    pub fn load() -> (Config, Option<String>) {
+        let path = config_path();
+        match std::fs::read_to_string(&path) {
+            Ok(text) => match Config::from_user_str(&text) {
+                Ok(cfg) => (cfg, None),
+                Err(e) => (
+                    Config::defaults(),
+                    Some(format!("{}: {}", path.display(), e)),
+                ),
+            },
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (Config::defaults(), None),
+            Err(e) => (
+                Config::defaults(),
+                Some(format!("{}: {}", path.display(), e)),
+            ),
+        }
+    }
+
+    fn sanitize(&mut self) {
+        self.general.workspaces = self.general.workspaces.clamp(1, 32);
+        self.appearance.border_width = self.appearance.border_width.clamp(0, 64);
+        self.appearance.gap = self.appearance.gap.clamp(0, 256);
+        self.snap.edge_threshold = self.snap.edge_threshold.clamp(1, 400);
+        self.snap.corner_size = self.snap.corner_size.clamp(1, 2000);
+        self.keyboard.repeat_rate = self.keyboard.repeat_rate.clamp(0, 200);
+        self.keyboard.repeat_delay = self.keyboard.repeat_delay.clamp(0, 5000);
+        self.input.pointer_speed = self.input.pointer_speed.clamp(-1.0, 1.0);
+        if self.keyboard.layouts.is_empty() {
+            self.keyboard.layouts.push("us".into());
+        }
+        self.panel.height = self.panel.height.clamp(24, 200);
+        self.panel.font_size = self.panel.font_size.clamp(8, 64);
+        self.panel.icon_size = self.panel.icon_size.clamp(12, 180);
+        self.panel.item_width = self.panel.item_width.max(self.panel.icon_size + 4);
+        self.panel.tray_icon_size = self.panel.tray_icon_size.clamp(12, 128);
+        self.panel.volume_step = self.panel.volume_step.clamp(1, 50);
+        self.panel.volume_max = self.panel.volume_max.clamp(10, 200);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defaults_parse() {
+        let c = Config::defaults();
+        assert_eq!(c.general.workspaces, 4);
+        for (key, action) in &c.bindings {
+            assert!(
+                crate::Action::parse(action).is_ok(),
+                "default binding {key} has bad action {action}"
+            );
+        }
+    }
+
+    #[test]
+    fn overrides_merge() {
+        let c = Config::from_user_str(
+            "[appearance]\nborder_width = 5\n[bindings]\n\"Super+q\" = \"none\"\n\"Super+x\" = \"close\"\n",
+        )
+        .unwrap();
+        assert_eq!(c.appearance.border_width, 5);
+        assert_eq!(c.appearance.gap, 0);
+        assert_eq!(c.bindings["Super+q"], "none");
+        assert_eq!(c.bindings["Super+x"], "close");
+        assert_eq!(c.bindings["Super+KP_5"], "maximize");
+    }
+
+    #[test]
+    fn unknown_key_is_an_error() {
+        assert!(Config::from_user_str("[appearance]\nborder = 5\n").is_err());
+    }
+
+    #[test]
+    fn colors() {
+        assert_eq!(
+            Color::parse("#ff000080"),
+            Some(Color { r: 255, g: 0, b: 0, a: 128 })
+        );
+        assert_eq!(Color::parse("ff0000"), None);
+        let (r, _, _, a) = Color::parse("#ffffff").unwrap().premultiplied_u32();
+        assert_eq!((r, a), (u32::MAX, u32::MAX));
+    }
+}

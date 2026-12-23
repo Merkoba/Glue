@@ -1,0 +1,163 @@
+//! Building blocks for the panel's popups: menus with big, easy targets.
+
+use gtk::prelude::*;
+use std::rc::Rc;
+
+/// A popup menu attached to a panel widget. It destroys itself on close.
+pub struct Menu {
+    pub popover: gtk::Popover,
+    pub list: gtk::Box,
+}
+
+impl Menu {
+    pub fn new(parent: &impl IsA<gtk::Widget>) -> Rc<Menu> {
+        let popover = gtk::Popover::new();
+        popover.set_parent(parent);
+        popover.set_has_arrow(false);
+        popover.set_position(gtk::PositionType::Top);
+        popover.add_css_class("glue-menu");
+        let list = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        popover.set_child(Some(&list));
+        popover.connect_closed(|p| {
+            // Unparent once GTK is done with the popdown.
+            let p = p.clone();
+            gtk::glib::idle_add_local_once(move || p.unparent());
+        });
+        Rc::new(Menu { popover, list })
+    }
+
+    pub fn popup(&self) {
+        self.popover.popup();
+    }
+
+    pub fn header(&self, text: &str) -> gtk::Label {
+        let label = gtk::Label::new(Some(text));
+        label.set_xalign(0.0);
+        label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        label.set_max_width_chars(36);
+        label.add_css_class("menu-header");
+        self.list.append(&label);
+        label
+    }
+
+    pub fn separator(&self) {
+        // Never start a menu with, or double up, separators.
+        match self.list.last_child() {
+            None => return,
+            Some(last) if last.is::<gtk::Separator>() => return,
+            _ => {}
+        }
+        self.list.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+    }
+
+    /// A plain entry. The menu closes when it is chosen.
+    pub fn item(&self, label: &str, icon: Option<&str>, f: impl Fn() + 'static) -> gtk::Button {
+        let button = menu_button(label, icon, None);
+        let popover = self.popover.clone();
+        button.connect_clicked(move |_| {
+            popover.popdown();
+            f();
+        });
+        self.list.append(&button);
+        button
+    }
+
+    /// An entry with a check mark showing whether it is on.
+    pub fn check(&self, label: &str, active: bool, f: impl Fn() + 'static) -> gtk::Button {
+        let button = menu_button(label, None, Some(active));
+        let popover = self.popover.clone();
+        button.connect_clicked(move |_| {
+            popover.popdown();
+            f();
+        });
+        self.list.append(&button);
+        button
+    }
+}
+
+/// The row widget used for menu entries.
+pub fn menu_button(label: &str, icon: Option<&str>, check: Option<bool>) -> gtk::Button {
+    let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+    if let Some(active) = check {
+        let mark = gtk::Image::from_icon_name(pick_icon(&["object-select-symbolic", "checkmark-symbolic", "emblem-ok-symbolic", "dialog-ok"]));
+        mark.set_pixel_size(18);
+        mark.set_opacity(if active { 1.0 } else { 0.0 });
+        row.append(&mark);
+    } else if let Some(icon) = icon {
+        let image = crate::apps::icon_image(icon, 20);
+        row.append(&image);
+    }
+    let text = gtk::Label::new(Some(label));
+    text.set_xalign(0.0);
+    text.set_hexpand(true);
+    text.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    text.set_max_width_chars(40);
+    row.append(&text);
+    let button = gtk::Button::new();
+    button.set_child(Some(&row));
+    button.add_css_class("flat");
+    button.add_css_class("menu-item");
+    button
+}
+
+/// A text + icon indicator button for the right side of the panel.
+pub struct Indicator {
+    pub button: gtk::Button,
+    pub icon: gtk::Image,
+    pub label: gtk::Label,
+}
+
+impl Indicator {
+    pub fn new(with_icon: bool) -> Indicator {
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        let icon = gtk::Image::new();
+        icon.set_pixel_size(22);
+        icon.set_visible(with_icon);
+        row.append(&icon);
+        let label = gtk::Label::new(None);
+        row.append(&label);
+        let button = gtk::Button::new();
+        button.set_child(Some(&row));
+        button.add_css_class("flat");
+        button.add_css_class("indicator");
+        Indicator { button, icon, label }
+    }
+}
+
+/// A popup panel for an applet (wifi, bluetooth) with a title row.
+pub fn applet_popover(parent: &impl IsA<gtk::Widget>, title: &str) -> (gtk::Popover, gtk::Box, gtk::Box) {
+    let popover = gtk::Popover::new();
+    popover.set_parent(parent);
+    popover.set_has_arrow(false);
+    popover.set_position(gtk::PositionType::Top);
+    popover.add_css_class("glue-applet");
+    let outer = gtk::Box::new(gtk::Orientation::Vertical, 10);
+    let head = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+    let label = gtk::Label::new(Some(title));
+    label.set_xalign(0.0);
+    label.set_hexpand(true);
+    label.add_css_class("applet-title");
+    head.append(&label);
+    outer.append(&head);
+    let body = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    // Wide enough for long network and device names at the panel's font size.
+    outer.set_size_request(440, -1);
+    outer.append(&body);
+    popover.set_child(Some(&outer));
+    (popover, head, body)
+}
+
+/// The first of `candidates` that the icon theme has. Icon themes disagree
+/// on names (Adwaita, Breeze, Papirus...), so callers list alternatives.
+pub fn pick_icon(candidates: &[&'static str]) -> &'static str {
+    let Some(display) = gtk::gdk::Display::default() else { return candidates[0] };
+    let theme = gtk::IconTheme::for_display(&display);
+    candidates.iter().copied().find(|c| theme.has_icon(c)).unwrap_or(candidates[0])
+}
+
+/// Remove every child of a box.
+pub fn clear(container: &gtk::Box) {
+    while let Some(child) = container.first_child() {
+        container.remove(&child);
+    }
+}

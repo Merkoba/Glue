@@ -1,0 +1,198 @@
+# glue configuration reference
+
+glue reads `~/.config/glue/config.toml` (or `$XDG_CONFIG_HOME/glue/config.toml`).
+The file is optional and only needs the settings you want to change: it is
+merged over the built-in defaults table by table, key by key.
+
+```toml
+# A complete, valid config.toml that changes two things:
+[appearance]
+border_width = 3
+
+[panel]
+font_size = 19
+```
+
+- Run `gluectl default-config` to print the full default file, with comments.
+- Unknown keys are reported as errors, so typos do not go unnoticed. When the
+  file has an error, glue uses the defaults for everything and the panel shows
+  a **Config** warning whose tooltip names the problem. Logs say the same.
+- Apply changes: `gluectl reload` or **Super + Shift + R** for the window
+  manager. Panel settings (`[panel]`) need a panel restart: `pkill glue-panel`
+  (the session starts it again).
+
+Colors are written `"#rrggbb"` or `"#rrggbbaa"` (the last pair is opacity).
+
+---
+
+## `[general]`
+
+| Key               | Default | Meaning |
+|-------------------|---------|---------|
+| `workspaces`      | `4`     | Workspaces per monitor (1–32). Every monitor switches independently. |
+| `wrap_workspaces` | `false` | Going past the last workspace wraps around to the first, and back. |
+| `autostart`       | `[]`    | Shell commands run once per session, e.g. `["nm-applet", "mako"]`. Not run again when gluewm restarts. |
+| `cursor_theme`    | `""`    | XCursor theme name. Empty leaves river's default. |
+| `cursor_size`     | `24`    | Cursor size, used together with `cursor_theme`. |
+
+## `[appearance]`
+
+| Key                | Default     | Meaning |
+|--------------------|-------------|---------|
+| `border_width`     | `2`         | Border around windows in pixels; `0` disables borders. Maximized and fullscreen windows never have one. |
+| `border_focused`   | `"#4c9df3"` | Border color of the focused window. |
+| `border_unfocused` | `"#3b3f47"` | Border color of all other windows. |
+| `gap`              | `0`         | Space in pixels around snapped windows (between them and around the screen edge). |
+
+## `[snap]`
+
+| Key              | Default       | Meaning |
+|------------------|---------------|---------|
+| `edge_threshold` | `16`          | How close (px) the pointer must get to a screen edge during a drag to snap. |
+| `corner_size`    | `140`         | How far (px) from a screen corner, along either edge, still means "corner" (quarter) rather than "half". |
+| `preview_color`  | `"#4c9df340"` | Fill of the rectangle previewing where the window will land. |
+| `top_maximizes`  | `false`       | `true`: dragging to the top edge maximizes instead of snapping to the top half. |
+
+Edges shared with a neighbouring monitor do not snap, so windows can be
+dragged across to the other monitor.
+
+## `[mouse]`
+
+| Key        | Default   | Meaning |
+|------------|-----------|---------|
+| `modifier` | `"Super"` | Hold it and drag with the left button to move a window, with the right button to resize it. One of `Super`, `Alt`, `Ctrl`, `Shift`. |
+
+## `[keyboard]`
+
+| Key            | Default            | Meaning |
+|----------------|--------------------|---------|
+| `layouts`      | `["us", "latam"]`  | XKB layouts, in switching order. |
+| `labels`       | `["us", "lat"]`    | Text the panel shows for each layout. Missing entries show the layout name. |
+| `variants`     | `[]`               | XKB variant per layout (`""` for none), e.g. `["", "deadtilde"]`. |
+| `options`      | `""`               | XKB options, e.g. `"caps:escape,compose:ralt"`. |
+| `model`        | `""`               | XKB keyboard model; empty for the default. |
+| `repeat_rate`  | `30`               | Key repeats per second (0 disables repeat). |
+| `repeat_delay` | `300`              | Milliseconds before a held key starts repeating. |
+| `numlock`      | `true`             | Turn NumLock on at startup. |
+
+Switch layouts by clicking the panel indicator, with **Super + Backspace**,
+or with the `next-layout` / `layout N` actions. If the layout list cannot be
+compiled (e.g. a misspelled layout), the error is logged and the previous
+keymap stays active.
+
+## `[input]`
+
+| Key                    | Default | Meaning |
+|------------------------|---------|---------|
+| `tap_to_click`         | `true`  | Touchpads: tap to click. |
+| `natural_scroll`       | `false` | Touchpads: content follows the fingers. |
+| `disable_while_typing` | `true`  | Touchpads: ignore the touchpad while typing. |
+| `pointer_speed`        | `0.0`   | Mice and touchpads: −1.0 (slowest) to 1.0 (fastest); 0.0 is the device default. |
+
+## `[bindings]`
+
+Each entry is `"Keys" = "action"`.
+
+**Keys** are modifiers and a key joined with `+`: `"Super+Shift+Left"`,
+`"Alt+F4"`, `"XF86AudioMute"`.
+
+- Modifiers: `Super` (also `Win`, `Logo`), `Alt`, `Ctrl`, `Shift`.
+- Keys are XKB keysym names: letters (`q`), `Return`, `space`, `BackSpace`,
+  `Tab`, `Left`, `F1`, `XF86AudioPlay`, ... Run `xkbcli interactive-wayland`
+  and press a key to see its name.
+- `KP_0` … `KP_9` are the numpad digits; they match with NumLock on or off.
+
+Your entries are added to the defaults. To remove a default binding, bind
+its keys to `"none"`.
+
+**Actions**
+
+| Action | Effect |
+|--------|--------|
+| `snap <zone>` | Snap the focused window. Zones: `top-left`, `top`, `top-right`, `left`, `right`, `bottom-left`, `bottom`, `bottom-right`. |
+| `maximize` | Toggle maximize. |
+| `fullscreen` | Toggle fullscreen. |
+| `minimize` | Hide the window; bring it back from the panel. |
+| `close` | Ask the window to close. |
+| `center` | Un-snap and center the window on its monitor. |
+| `toggle-above` | Keep the window above all others (or stop doing so). |
+| `toggle-sticky` | Show the window on all workspaces (or stop doing so). |
+| `workspace <prev\|next\|N>` | Switch the current monitor's workspace. |
+| `move-to-workspace <prev\|next\|N>` | Move the focused window there, and follow it. |
+| `move-to-output <prev\|next>` | Move the focused window to another monitor. |
+| `focus-next`, `focus-prev` | Cycle focus through the windows on the current workspace. |
+| `activate` | Show and focus a window (used with `gluectl -w ID`). |
+| `next-layout`, `layout N` | Switch keyboard layout. |
+| `spawn <command>` | Run a shell command. |
+| `reload` | Re-read `config.toml`. |
+| `exit` | End the session. |
+| `none` | Nothing (removes a default binding). |
+
+**Default bindings**
+
+| Keys | Action |
+|------|--------|
+| Super + KP_7 / KP_8 / KP_9 | `snap top-left` / `snap top` / `snap top-right` |
+| Super + KP_4 / KP_5 / KP_6 | `snap left` / `maximize` / `snap right` |
+| Super + KP_1 / KP_2 / KP_3 | `snap bottom-left` / `snap bottom` / `snap bottom-right` |
+| Super + KP_0 | `center` |
+| Super + Left / Right | `workspace prev` / `workspace next` |
+| Super + Shift + Left / Right | `move-to-workspace prev` / `next` |
+| Super + Ctrl + Left / Right | `move-to-output prev` / `next` |
+| Super + q, Alt + F4 | `close` |
+| Super + f | `fullscreen` |
+| Super + m | `minimize` |
+| Super + a | `toggle-above` |
+| Super + s | `toggle-sticky` |
+| Alt + Tab / Alt + Shift + Tab | `focus-next` / `focus-prev` |
+| Super + space | `spawn rofi -show drun` |
+| Super + Return | `spawn alacritty` |
+| Super + BackSpace | `next-layout` |
+| XF86AudioRaiseVolume / LowerVolume | `spawn wpctl set-volume ... 5%+` / `5%-` |
+| XF86AudioMute, XF86AudioMicMute | `spawn wpctl set-mute ... toggle` |
+| XF86AudioPlay / Pause / Next / Prev / Stop | `spawn playerctl ...` |
+| Super + Shift + r | `reload` |
+| Super + Shift + e | `exit` |
+
+## `[panel]`
+
+| Key              | Default | Meaning |
+|------------------|---------|---------|
+| `height`         | `56`    | Panel height in pixels. |
+| `font_size`      | `17`    | Text size in pixels for the panel and its popups. |
+| `icon_size`      | `36`    | Taskbar icon size. |
+| `item_width`     | `76`    | Width of each taskbar item (wider than the icon for easier clicking). |
+| `tray_icon_size` | `24`    | Tray icon size. |
+| `pinned`         | `[]`    | Desktop file ids (file name without `.desktop`, e.g. `"firefox"`, `"org.kde.dolphin"`) pinned to the taskbar. Once you pin or unpin from the panel, the list is kept in `~/.local/state/glue/pinned` and that file takes precedence; delete it to go back to this setting. |
+| `volume_step`    | `5`     | Percent per mouse-wheel notch on the volume indicator. |
+| `volume_max`     | `100`   | Highest volume the wheel goes to, in percent (up to 200 to allow amplification). |
+| `mixer_command`  | `""`    | Run on middle click on the volume indicator, e.g. `"pavucontrol"`. Left click toggles mute. |
+| `modules`        | `["tray", "layout", "wifi", "bluetooth", "volume"]` | What appears on the right side, in order. Remove entries to hide them. |
+| `accent`         | `"#4c9df3"` | Accent color (active task, highlights). |
+| `background`     | `"#17191d"` | Panel background. |
+| `foreground`     | `"#e8eaed"` | Panel text and icons. |
+
+The Wi-Fi and Bluetooth indicators hide themselves on machines without
+NetworkManager / a Bluetooth adapter, the layout indicator when only one
+layout is configured.
+
+### Further styling
+
+`~/.config/glue/panel.css` is loaded after the built-in style, so any GTK CSS
+there wins. Useful selectors: `window.glue-panel`, `button.task`,
+`button.task.active`, `button.indicator`, `button.indicator.volume`,
+`button.tray-item`, `popover.glue-menu`, `popover.glue-applet`.
+
+---
+
+## Files
+
+| Path | Purpose |
+|------|---------|
+| `~/.config/glue/config.toml` | Your settings. |
+| `~/.config/glue/panel.css` | Optional extra panel CSS. |
+| `~/.local/state/glue/pinned` | Pinned applications, written by the panel. |
+| `~/.local/state/glue/*.log` | Logs of river, gluewm and glue-panel (previous session in `*.log.old`). |
+| `$XDG_RUNTIME_DIR/glue-$WAYLAND_DISPLAY.sock` | IPC socket of gluewm. |
+
+Set `GLUE_LOG=debug` in the environment for more detailed logs.

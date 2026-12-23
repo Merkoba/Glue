@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=glue
+Comment=Fast floating window manager with manual snapping
+Exec=glue-session
+Type=Application
+DesktopNames=glue

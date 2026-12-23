@@ -1,0 +1,186 @@
+# glue default configuration
+#
+# This file is compiled into gluewm and glue-panel: it IS the defaults.
+# Your own file at ~/.config/glue/config.toml only needs the keys you want
+# to change; everything else falls back to what is written here.
+#
+# Apply changes with `gluectl reload` (window manager) and by restarting
+# glue-panel (`pkill glue-panel`; the session restarts it).
+
+[general]
+# Number of workspaces per monitor. Every monitor switches independently.
+workspaces = 4
+# Going past the last workspace wraps to the first, and vice versa.
+wrap_workspaces = false
+# Programs started once per session, after the window manager is up.
+# (glue-panel itself is started by glue-session, not from here.)
+autostart = []
+# Cursor theme and size. Empty theme = leave river's default alone.
+cursor_theme = ""
+cursor_size = 24
+
+[appearance]
+# Border around every window, in pixels. Maximized and fullscreen windows
+# never get a border. 0 disables borders.
+border_width = 2
+# Colors are "#rrggbb" or "#rrggbbaa".
+border_focused = "#4c9df3"
+border_unfocused = "#3b3f47"
+# Empty space left around snapped windows, in pixels.
+gap = 0
+
+[snap]
+# Dragging a window so the POINTER gets this close (px) to a screen edge
+# snaps it to that half of the screen.
+edge_threshold = 16
+# Corners: if the pointer is at an edge AND within this distance (px) of a
+# corner, the window snaps to that quarter instead of a half.
+corner_size = 140
+# Fill color of the preview rectangle shown while dragging into a snap zone.
+preview_color = "#4c9df340"
+# Dragging to the top edge gives the top half. Set to true to maximize
+# instead (the Windows / KDE behaviour).
+top_maximizes = false
+
+[mouse]
+# Hold this modifier and drag with the left button to move a window, or
+# with the right button to resize it. One of: Super, Alt, Ctrl, Shift.
+modifier = "Super"
+
+[keyboard]
+# XKB layouts. Click the panel indicator (or use the next-layout action)
+# to cycle through them.
+layouts = ["us", "latam"]
+# Text shown in the panel for each layout. Missing entries show the
+# layout name itself.
+labels = ["us", "lat"]
+# XKB variants, one per layout ("" for none), and extra XKB options, e.g.
+# options = "caps:escape".
+variants = []
+options = ""
+model = ""
+# Key repeat: keys per second, and delay in ms before repeating starts.
+repeat_rate = 30
+repeat_delay = 300
+# Turn NumLock on at startup.
+numlock = true
+
+[input]
+# Touchpad settings.
+tap_to_click = true
+natural_scroll = false
+disable_while_typing = true
+# Pointer speed for mice and touchpads, from -1.0 (slowest) to 1.0
+# (fastest); 0.0 is the device default.
+pointer_speed = 0.0
+
+# Key bindings: "Modifiers+Key" = "action".
+#
+# Modifiers: Super, Alt, Ctrl, Shift. Keys are XKB keysym names (see
+# `xkbcli interactive-wayland` or /usr/include/xkbcommon/xkbcommon-keysyms.h).
+# Numpad keys can be written as KP_0..KP_9: they match with NumLock on or off.
+#
+# To remove a default binding, set it to "none" in your config.
+#
+# Actions:
+#   snap <top-left|top|top-right|left|right|bottom-left|bottom|bottom-right>
+#   maximize              toggle maximize
+#   fullscreen            toggle fullscreen
+#   minimize              hide the window (bring it back from the panel)
+#   close                 ask the window to close
+#   toggle-above          keep the window above all others
+#   toggle-sticky         show the window on all workspaces
+#   center                center the window on its monitor
+#   workspace <prev|next|1..N>
+#   move-to-workspace <prev|next|1..N>     takes the focused window along
+#   move-to-output <prev|next>             move window to another monitor
+#   focus-next / focus-prev                cycle windows on the workspace
+#   next-layout           cycle keyboard layout
+#   spawn <shell command>
+#   reload                re-read config.toml
+#   exit                  end the session
+#   none                  do nothing (unbinds a default)
+[bindings]
+# Snapping, laid out like the numpad.
+"Super+KP_7" = "snap top-left"
+"Super+KP_8" = "snap top"
+"Super+KP_9" = "snap top-right"
+"Super+KP_4" = "snap left"
+"Super+KP_5" = "maximize"
+"Super+KP_6" = "snap right"
+"Super+KP_1" = "snap bottom-left"
+"Super+KP_2" = "snap bottom"
+"Super+KP_3" = "snap bottom-right"
+"Super+KP_0" = "center"
+
+# Workspaces.
+"Super+Left" = "workspace prev"
+"Super+Right" = "workspace next"
+"Super+Shift+Left" = "move-to-workspace prev"
+"Super+Shift+Right" = "move-to-workspace next"
+"Super+Ctrl+Left" = "move-to-output prev"
+"Super+Ctrl+Right" = "move-to-output next"
+
+# Windows.
+"Super+q" = "close"
+"Alt+F4" = "close"
+"Super+f" = "fullscreen"
+"Super+m" = "minimize"
+"Super+a" = "toggle-above"
+"Super+s" = "toggle-sticky"
+"Alt+Tab" = "focus-next"
+"Alt+Shift+Tab" = "focus-prev"
+
+# Programs.
+"Super+space" = "spawn rofi -show drun"
+"Super+Return" = "spawn alacritty"
+
+# Keyboard layout.
+"Super+BackSpace" = "next-layout"
+
+# Volume and media keys.
+"XF86AudioRaiseVolume" = "spawn wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+"
+"XF86AudioLowerVolume" = "spawn wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-"
+"XF86AudioMute" = "spawn wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"
+"XF86AudioMicMute" = "spawn wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"
+"XF86AudioPlay" = "spawn playerctl play-pause"
+"XF86AudioPause" = "spawn playerctl play-pause"
+"XF86AudioNext" = "spawn playerctl next"
+"XF86AudioPrev" = "spawn playerctl previous"
+"XF86AudioStop" = "spawn playerctl stop"
+
+# Session.
+"Super+Shift+r" = "reload"
+"Super+Shift+e" = "exit"
+
+[panel]
+# Panel height in pixels.
+height = 56
+# Base font size in pixels for all panel text.
+font_size = 17
+# Taskbar: icon size and the width of each item (wider than the icon,
+# like an icon-only task manager with some breathing room).
+icon_size = 36
+item_width = 76
+# Tray icon size in pixels.
+tray_icon_size = 24
+# Apps pinned to the taskbar, as desktop-file ids without ".desktop"
+# (e.g. "firefox", "org.kde.dolphin"). Pinning from the taskbar's
+# right-click menu is stored separately in ~/.local/state/glue/pinned
+# and takes precedence over this list once it exists.
+pinned = []
+# Volume change per mouse-wheel notch on the volume indicator, in percent.
+volume_step = 5
+# Upper limit for the wheel, in percent (100 = no amplification).
+volume_max = 100
+# Command run when the volume indicator is middle-clicked ("" = nothing).
+# Left click toggles mute.
+mixer_command = ""
+# Parts shown on the right side of the panel, in order. Remove entries to
+# hide them. Available: tray, layout, wifi, bluetooth, volume.
+modules = ["tray", "layout", "wifi", "bluetooth", "volume"]
+# Accent color used for the active window indicator and highlights.
+accent = "#4c9df3"
+# Panel background and text colors.
+background = "#17191d"
+foreground = "#e8eaed"

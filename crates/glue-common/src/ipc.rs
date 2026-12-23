@@ -1,0 +1,99 @@
+//! IPC between gluewm and its clients (glue-panel, gluectl).
+//!
+//! A Unix stream socket carrying one JSON object per line in each direction.
+//! Clients send [`Request`]s. gluewm answers each `action` and `get` with one
+//! [`Reply`]; after `subscribe` it additionally pushes a `state` reply every
+//! time something changes.
+
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "cmd", rename_all = "kebab-case")]
+pub enum Request {
+    /// Send the current state now and again whenever it changes.
+    Subscribe,
+    /// Send the current state once.
+    Get,
+    /// Run an action (same grammar as key bindings), optionally on a
+    /// specific window instead of the focused one.
+    Action {
+        action: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        window: Option<u64>,
+    },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "kebab-case")]
+pub enum Reply {
+    State(State),
+    Ok,
+    Error { message: String },
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct State {
+    pub outputs: Vec<OutputState>,
+    pub windows: Vec<WindowState>,
+    /// Number of workspaces per output.
+    pub workspaces: u32,
+    /// Configured keyboard layout names, in order.
+    pub layouts: Vec<String>,
+    /// Display labels matching `layouts`.
+    pub layout_labels: Vec<String>,
+    /// Index of the active layout.
+    pub layout: u32,
+    /// Problem with config.toml, if any (defaults are in use then).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub config_error: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct OutputState {
+    pub id: u64,
+    /// Connector name such as "eDP-1", when known.
+    pub name: Option<String>,
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+    /// Zero-based workspace shown on this output.
+    pub workspace: u32,
+    /// Whether this is the output that keyboard actions currently target.
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct WindowState {
+    pub id: u64,
+    pub app_id: String,
+    pub title: String,
+    pub pid: i32,
+    pub output: Option<u64>,
+    pub workspace: u32,
+    pub focused: bool,
+    pub above: bool,
+    pub sticky: bool,
+    pub maximized: bool,
+    pub fullscreen: bool,
+    pub minimized: bool,
+    /// Windows with a parent are dialogs; taskbars usually skip them.
+    pub has_parent: bool,
+}
+
+/// Path of gluewm's socket for the current Wayland session.
+pub fn socket_path() -> PathBuf {
+    if let Some(p) = std::env::var_os("GLUE_SOCKET") {
+        if !p.is_empty() {
+            return PathBuf::from(p);
+        }
+    }
+    let runtime = std::env::var_os("XDG_RUNTIME_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/tmp"));
+    let display = std::env::var("WAYLAND_DISPLAY").unwrap_or_else(|_| "wayland-0".into());
+    // WAYLAND_DISPLAY may be an absolute path; keep only its file name.
+    let display = display.rsplit('/').next().unwrap_or("wayland-0").to_string();
+    runtime.join(format!("glue-{display}.sock"))
+}

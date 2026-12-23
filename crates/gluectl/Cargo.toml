@@ -1,0 +1,10 @@
+[package]
+name = "gluectl"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Command line control for gluewm"
+
+[dependencies]
+glue-common = { path = "../glue-common" }
+serde_json.workspace = true
