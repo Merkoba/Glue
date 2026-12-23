@@ -1,0 +1,348 @@
+//! Actions: running queued `Action`s on the model, workspace and output
+//! navigation, and config reload.
+
+use super::{Id, Mode, Wm};
+use glue_common::{process, Action, Config, Direction};
+
+impl Wm {
+    pub fn queue_action(&mut self, action: Action, window: Option<Id>) {
+        self.pending_actions.push((action, window));
+    }
+
+    /// Run an action queued by a binding, the panel or `gluectl`.
+    pub(super) fn run_action(&mut self, action: Action, window: Option<Id>) {
+        // Actions on a window apply to the given one, else the focused one.
+        let target = window
+            .or(self.focus)
+            .filter(|id| self.window(*id).is_some());
+
+        match action {
+            Action::None => {}
+            Action::Workspace(dir) => self.switch_workspace(dir),
+            Action::FocusNext => self.cycle_focus(1),
+            Action::FocusPrev => self.cycle_focus(-1),
+            Action::NextLayout => {
+                let n = self.cfg.keyboard.layouts.len() as u32;
+                self.set_layout((self.layout + 1) % n.max(1));
+            }
+            Action::Layout(i) => self.set_layout(i),
+            Action::Spawn(cmd) => process::spawn_shell(&cmd),
+            Action::Reload => self.reload_config(),
+            Action::Exit => {
+                if let Some(wm) = &self.wm {
+                    wm.exit_session();
+                }
+            }
+            // The rest act on a window and do nothing without one.
+            Action::Snap(_)
+            | Action::Maximize
+            | Action::Fullscreen
+            | Action::Minimize
+            | Action::Close
+            | Action::ToggleAbove
+            | Action::ToggleSticky
+            | Action::Center
+            | Action::MoveToWorkspace(_)
+            | Action::MoveToOutput(_)
+            | Action::Activate
+            | Action::ActivateOrMinimize => {
+                if let Some(id) = target {
+                    self.run_window_action(action, id);
+                }
+            }
+        }
+    }
+
+    /// Run one of the actions that act on a window.
+    fn run_window_action(&mut self, action: Action, id: Id) {
+        match action {
+            Action::Snap(zone) => {
+                self.set_mode(id, Mode::Snapped(zone));
+                self.raise(id);
+            }
+            Action::Maximize => {
+                let maximized = self.window(id).is_some_and(|w| w.mode == Mode::Maximized);
+
+                self.set_mode(
+                    id,
+                    if maximized {
+                        Mode::Floating
+                    } else {
+                        Mode::Maximized
+                    },
+                );
+
+                self.raise(id);
+            }
+            Action::Fullscreen => {
+                if let Some(w) = self.window_mut(id) {
+                    w.fullscreen = !w.fullscreen;
+                }
+
+                self.focus_and_raise(id);
+            }
+            Action::Minimize => self.minimize(id),
+            Action::Close => {
+                if !self.pending_close.contains(&id) {
+                    self.pending_close.push(id);
+                }
+            }
+            Action::ToggleAbove => {
+                if let Some(w) = self.window_mut(id) {
+                    w.above = !w.above;
+                    self.stack_dirty = true;
+                }
+            }
+            Action::ToggleSticky => self.toggle_sticky(id),
+            Action::Center => self.center(id),
+            Action::MoveToWorkspace(dir) => self.move_to_workspace(id, dir),
+            Action::MoveToOutput(dir) => {
+                let from = self.window(id).and_then(|w| w.output);
+
+                if let Some(to) = from.and_then(|from| self.neighbour_output(from, dir)) {
+                    self.move_window_to_output(id, to);
+                    self.focus_and_raise(id);
+                }
+            }
+            Action::Activate => self.activate(id),
+            Action::ActivateOrMinimize => {
+                if self.focus == Some(id) && self.visible_id(id) {
+                    self.minimize(id);
+                } else {
+                    self.activate(id);
+                }
+            }
+            // Not window actions; `run_action` handles them itself.
+            Action::None
+            | Action::Workspace(_)
+            | Action::FocusNext
+            | Action::FocusPrev
+            | Action::NextLayout
+            | Action::Layout(_)
+            | Action::Spawn(_)
+            | Action::Reload
+            | Action::Exit => {}
+        }
+    }
+
+    /// Show another workspace on the active output.
+    fn switch_workspace(&mut self, dir: Direction) {
+        let Some(out) = self.fallback_output() else {
+            return;
+        };
+
+        let current = self.output(out).map_or(0, |o| o.workspace);
+        let next = self.resolve_workspace(current, dir);
+
+        if next == current {
+            return;
+        }
+
+        if let Some(o) = self.output_mut(out) {
+            o.workspace = next;
+        }
+
+        let top = self.top_visible_on(out);
+        self.set_focus(top);
+        self.active_output = Some(out);
+    }
+
+    /// Send a window to another workspace of its output, and follow it there.
+    fn move_to_workspace(&mut self, id: Id, dir: Direction) {
+        let Some(w) = self.window(id) else { return };
+        let (ws, sticky) = (w.workspace, w.sticky);
+        let Some(out) = w.output else { return };
+        let shown = self.output(out).map_or(0, |o| o.workspace);
+
+        // Counted from where the window is, which is not the workspace on
+        // screen when the request names a window (panel, gluectl -w). A
+        // sticky one is on all of them.
+        let current = if sticky { shown } else { ws };
+
+        let next = self.resolve_workspace(current, dir);
+
+        if next == current {
+            return;
+        }
+
+        if let Some(w) = self.window_mut(id) {
+            w.workspace = next;
+        }
+
+        // Follow the window, as a taskbar-less move would otherwise make it
+        // vanish from view.
+        if let Some(o) = self.output_mut(out) {
+            o.workspace = next;
+        }
+
+        self.focus_and_raise(id);
+    }
+
+    fn toggle_sticky(&mut self, id: Id) {
+        let shown = self
+            .window(id)
+            .and_then(|w| self.output_of(w))
+            .map_or(0, |o| o.workspace);
+
+        if let Some(w) = self.window_mut(id) {
+            w.sticky = !w.sticky;
+
+            // A window that stops being sticky stays where it is seen.
+            w.workspace = shown;
+        }
+    }
+
+    /// Float a window in the middle of its output's work area.
+    fn center(&mut self, id: Id) {
+        self.set_mode(id, Mode::Floating);
+
+        let work = self
+            .window(id)
+            .and_then(|w| self.output_of(w))
+            .map(|o| o.work_area());
+
+        let bar = self.titlebar_of(id);
+
+        if let (Some(work), Some(w)) = (work, self.window_mut(id)) {
+            let work = work.shrink_top(bar);
+            w.float.x = work.x + (work.w - w.float.w) / 2;
+            w.float.y = work.y + (work.h - w.float.h) / 2;
+        }
+
+        self.raise(id);
+    }
+
+    fn minimize(&mut self, id: Id) {
+        let out = self.window(id).and_then(|w| w.output);
+
+        if let Some(w) = self.window_mut(id) {
+            w.minimized = true;
+            w.fullscreen = false;
+        }
+
+        if self.focus == Some(id) {
+            let next = out.and_then(|o| self.top_visible_on(o));
+            self.set_focus(next);
+        }
+    }
+
+    fn activate(&mut self, id: Id) {
+        let Some(w) = self.window_mut(id) else { return };
+        w.minimized = false;
+        let (out, ws, sticky) = (w.output, w.workspace, w.sticky);
+
+        if let Some(o) = out.and_then(|o| self.output_mut(o)) {
+            if !sticky {
+                o.workspace = ws;
+            }
+        }
+
+        self.focus_and_raise(id);
+    }
+
+    fn cycle_focus(&mut self, step: i32) {
+        let Some(out) = self.fallback_output() else {
+            return;
+        };
+
+        let mut ids: Vec<Id> = self
+            .windows
+            .iter()
+            .filter(|w| w.output == Some(out) && self.is_visible(w))
+            .map(|w| w.id)
+            .collect();
+
+        if ids.is_empty() {
+            return;
+        }
+
+        ids.sort_unstable();
+        let n = ids.len() as i32;
+
+        let next = match self.focus.and_then(|f| ids.iter().position(|id| *id == f)) {
+            Some(pos) => (pos as i32 + step).rem_euclid(n) as usize,
+            None => 0,
+        };
+
+        self.focus_and_raise(ids[next]);
+    }
+
+    pub fn reload_config(&mut self) {
+        let (cfg, error) = Config::load();
+
+        if let Some(e) = &error {
+            log::error!("config: {e}");
+        }
+
+        let keyboard_changed = cfg.keyboard != self.cfg.keyboard;
+        self.cfg = cfg;
+        self.config_error = error;
+        self.config_serial = self.config_serial.wrapping_add(1);
+        self.clamp_workspaces();
+
+        for seat in &mut self.seats {
+            seat.destroy_bindings();
+            seat.bindings_built = false;
+            seat.bindings_enabled = false;
+            seat.theme_sent = false;
+        }
+
+        if keyboard_changed {
+            self.layout = 0;
+            self.rebuild_keymap();
+        }
+
+        self.apply_input_config();
+        log::info!("configuration reloaded");
+    }
+
+    fn clamp_workspaces(&mut self) {
+        let count = self.cfg.general.workspaces;
+
+        for o in &mut self.outputs {
+            o.workspace = o.workspace.min(count - 1);
+        }
+
+        for w in &mut self.windows {
+            w.workspace = w.workspace.min(count - 1);
+        }
+    }
+
+    fn resolve_workspace(&self, current: u32, dir: Direction) -> u32 {
+        let count = self.cfg.general.workspaces;
+        let wrap = self.cfg.general.wrap_workspaces;
+
+        match dir {
+            Direction::Index(i) => i.min(count - 1),
+            Direction::Next if current + 1 < count => current + 1,
+            Direction::Next if wrap => 0,
+            Direction::Prev if current > 0 => current - 1,
+            Direction::Prev if wrap => count - 1,
+            _ => current,
+        }
+    }
+
+    fn neighbour_output(&self, from: Id, dir: Direction) -> Option<Id> {
+        let mut ids: Vec<(i32, i32, Id)> = self
+            .outputs
+            .iter()
+            .map(|o| (o.rect.x, o.rect.y, o.id))
+            .collect();
+
+        if ids.len() < 2 {
+            return None;
+        }
+
+        ids.sort();
+        let pos = ids.iter().position(|(_, _, id)| *id == from)?;
+        let n = ids.len();
+
+        let next = match dir {
+            Direction::Next => (pos + 1) % n,
+            Direction::Prev => (pos + n - 1) % n,
+            Direction::Index(i) => (i as usize).min(n - 1),
+        };
+
+        Some(ids[next].2)
+    }
+}

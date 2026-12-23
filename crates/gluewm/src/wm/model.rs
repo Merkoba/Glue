@@ -1,0 +1,314 @@
+//! The model's data types: outputs, windows and seats with what river was
+//! last told about them, plus the Wayland and input objects kept per global.
+
+use super::Id;
+use crate::deco::{Deco, PointerState};
+use crate::geom::{DragTarget, Rect};
+use crate::protocol::layer_shell::river_layer_shell_output_v1::RiverLayerShellOutputV1;
+use crate::protocol::layer_shell::river_layer_shell_seat_v1::RiverLayerShellSeatV1;
+use crate::protocol::libinput::river_libinput_device_v1::RiverLibinputDeviceV1;
+use crate::protocol::wm::river_node_v1::RiverNodeV1;
+use crate::protocol::wm::river_output_v1::RiverOutputV1;
+use crate::protocol::wm::river_pointer_binding_v1::RiverPointerBindingV1;
+use crate::protocol::wm::river_seat_v1::RiverSeatV1;
+use crate::protocol::wm::river_shell_surface_v1::RiverShellSurfaceV1;
+use crate::protocol::wm::river_window_v1::RiverWindowV1;
+use crate::protocol::xkb_bindings::river_xkb_binding_v1::RiverXkbBindingV1;
+use crate::protocol::xkb_config::river_xkb_keyboard_v1::RiverXkbKeyboardV1;
+use crate::protocol::xkb_config::river_xkb_keymap_v1::RiverXkbKeymapV1;
+use glue_common::config::Color;
+use glue_common::SnapZone;
+use std::os::fd::OwnedFd;
+use wayland_client::protocol::wl_buffer::WlBuffer;
+use wayland_client::protocol::wl_output::WlOutput;
+use wayland_client::protocol::wl_pointer::WlPointer;
+use wayland_client::protocol::wl_seat::WlSeat;
+use wayland_client::protocol::wl_surface::WlSurface;
+use wayland_protocols::wp::cursor_shape::v1::client::wp_cursor_shape_device_v1::{
+    Shape, WpCursorShapeDeviceV1,
+};
+use wayland_protocols::wp::viewporter::client::wp_viewport::WpViewport;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    Floating,
+    Snapped(SnapZone),
+    Maximized,
+}
+
+pub struct Output {
+    pub id: Id,
+    pub proxy: RiverOutputV1,
+    pub layer: Option<RiverLayerShellOutputV1>,
+    pub wl_name: Option<u32>,
+    pub rect: Rect,
+    /// Area left over by panels, as reported by river's layer shell.
+    pub work: Option<Rect>,
+    pub workspace: u32,
+}
+
+impl Output {
+    pub fn new(id: Id, proxy: RiverOutputV1) -> Output {
+        Output {
+            id,
+            proxy,
+            layer: None,
+            wl_name: None,
+            rect: Rect::default(),
+            work: None,
+            workspace: 0,
+        }
+    }
+
+    pub fn work_area(&self) -> Rect {
+        match self.work {
+            Some(w) if w.w > 0 && w.h > 0 => w,
+            _ => self.rect,
+        }
+    }
+
+    pub(super) fn usable(&self) -> bool {
+        self.rect.w > 0 && self.rect.h > 0
+    }
+}
+
+/// What river was last told about a window, so only changes are sent.
+#[derive(Default)]
+pub struct Sent {
+    pub init: bool,
+    pub bounds: Option<(i32, i32)>,
+    pub proposed: Option<(i32, i32)>,
+    pub fullscreen: Option<Id>,
+    pub maximized: bool,
+    pub tiled: u32,
+    pub resizing: bool,
+    pub pos: Option<(i32, i32)>,
+    /// Edges, width and color.
+    pub border: Option<(u32, i32, Color)>,
+    pub shown: Option<bool>,
+}
+
+pub struct Window {
+    pub id: Id,
+    pub proxy: RiverWindowV1,
+    pub node: RiverNodeV1,
+    pub app_id: String,
+    pub title: String,
+    pub pid: i32,
+    pub parent: Option<Id>,
+    /// min_w, min_h, max_w, max_h; 0 means no preference.
+    pub hints: (i32, i32, i32, i32),
+    pub output: Option<Id>,
+    pub workspace: u32,
+    /// Geometry of the window content when floating. Also what the window
+    /// returns to when it is unsnapped or unmaximized.
+    pub float: Rect,
+    pub mode: Mode,
+    pub fullscreen: bool,
+    pub minimized: bool,
+    pub above: bool,
+    pub sticky: bool,
+    /// False until the window reported its first size and was positioned.
+    pub placed: bool,
+    /// Content size last reported by river.
+    pub actual: Option<(i32, i32)>,
+    /// Edges being dragged by an interactive resize, if one is running.
+    pub resize_edges: Option<u32>,
+    /// The client leaves its title bar to us (see `Wm::titlebar`).
+    pub wants_titlebar: bool,
+    pub deco: Option<Deco>,
+    pub sent: Sent,
+}
+
+impl Window {
+    pub(super) fn new(id: Id, proxy: RiverWindowV1, node: RiverNodeV1) -> Window {
+        Window {
+            id,
+            proxy,
+            node,
+            app_id: String::new(),
+            title: String::new(),
+            pid: 0,
+            parent: None,
+            hints: (0, 0, 0, 0),
+            output: None,
+            workspace: 0,
+            float: Rect::default(),
+            mode: Mode::Floating,
+            fullscreen: false,
+            minimized: false,
+            above: false,
+            sticky: false,
+            placed: false,
+            actual: None,
+            resize_edges: None,
+            wants_titlebar: false,
+            deco: None,
+            sent: Sent::default(),
+        }
+    }
+
+    /// Where the window content is on screen right now, as far as river has
+    /// been told and has reported; `None` before both are known.
+    pub(super) fn shown_rect(&self) -> Option<Rect> {
+        let (pos, size) = (self.sent.pos?, self.actual?);
+        Some(Rect::new(pos.0, pos.1, size.0, size.1))
+    }
+
+    /// Like `shown_rect`, with the floating geometry standing in for
+    /// whatever is not known yet.
+    pub(super) fn shown_or_float_rect(&self) -> Rect {
+        let (x, y) = self.sent.pos.unwrap_or((self.float.x, self.float.y));
+        let (w, h) = self.actual.unwrap_or((self.float.w, self.float.h));
+        Rect::new(x, y, w, h)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LayerFocus {
+    None,
+    NonExclusive,
+    Exclusive,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PointerAction {
+    Move,
+    Resize,
+}
+
+pub enum Op {
+    Move {
+        window: Id,
+        /// Window origin and pointer position when the drag started.
+        origin: (i32, i32),
+        start_ptr: (i32, i32),
+        /// Geometry at drag start, used to pull a snapped window loose.
+        start_rect: Rect,
+        target: Option<DragTarget>,
+    },
+    Resize {
+        window: Id,
+        edges: u32,
+        start: Rect,
+    },
+}
+
+impl Op {
+    pub(super) fn window(&self) -> Id {
+        match self {
+            Op::Move { window, .. } | Op::Resize { window, .. } => *window,
+        }
+    }
+}
+
+pub struct Seat {
+    pub id: Id,
+    pub proxy: RiverSeatV1,
+    pub layer: Option<RiverLayerShellSeatV1>,
+    pub wl_name: Option<u32>,
+    pub pointer_pos: (i32, i32),
+    pub pointer_output: Option<Id>,
+    pub hovered: Option<Id>,
+    pub op: Option<Op>,
+    pub op_start_pending: bool,
+    pub op_end_pending: bool,
+    pub layer_focus: LayerFocus,
+    /// Focus last sent to river; `None` means it must be (re)sent.
+    pub sent_focus: Option<Option<Id>>,
+    pub key_bindings: Vec<RiverXkbBindingV1>,
+    pub pointer_bindings: Vec<RiverPointerBindingV1>,
+    pub bindings_built: bool,
+    pub bindings_enabled: bool,
+    pub cursor: Option<Shape>,
+    pub theme_sent: bool,
+}
+
+impl Seat {
+    pub fn new(id: Id, proxy: RiverSeatV1) -> Seat {
+        Seat {
+            id,
+            proxy,
+            layer: None,
+            wl_name: None,
+            pointer_pos: (0, 0),
+            pointer_output: None,
+            hovered: None,
+            op: None,
+            op_start_pending: false,
+            op_end_pending: false,
+            layer_focus: LayerFocus::None,
+            sent_focus: None,
+            key_bindings: Vec::new(),
+            pointer_bindings: Vec::new(),
+            bindings_built: false,
+            bindings_enabled: false,
+            cursor: None,
+            theme_sent: false,
+        }
+    }
+
+    /// Take the seat's key and pointer bindings back from river.
+    pub(super) fn destroy_bindings(&mut self) {
+        for b in self.key_bindings.drain(..) {
+            b.destroy();
+        }
+
+        for b in self.pointer_bindings.drain(..) {
+            b.destroy();
+        }
+    }
+}
+
+pub struct WlSeatEntry {
+    pub name: u32,
+    pub seat: WlSeat,
+    pub pointer: Option<WlPointer>,
+    pub shape_device: Option<WpCursorShapeDeviceV1>,
+    pub deco_pointer: PointerState,
+}
+
+pub struct WlOutputEntry {
+    pub name: u32,
+    pub output: WlOutput,
+    pub connector: Option<String>,
+    pub scale: i32,
+}
+
+/// The translucent rectangle shown while dragging into a snap zone.
+#[derive(Default)]
+pub struct Preview {
+    pub surface: Option<WlSurface>,
+    pub shell: Option<RiverShellSurfaceV1>,
+    pub node: Option<RiverNodeV1>,
+    pub viewport: Option<WpViewport>,
+    pub buffer: Option<WlBuffer>,
+    pub buffer_color: Option<Color>,
+    /// Rectangle to show and the window it belongs under.
+    pub want: Option<(Rect, Id)>,
+    pub shown: Option<(Rect, Id)>,
+}
+
+pub struct XkbKeyboard {
+    pub proxy: RiverXkbKeyboardV1,
+    pub configured: bool,
+}
+
+#[derive(Default)]
+pub struct LibinputCaps {
+    pub tap: bool,
+    pub natural_scroll: bool,
+    pub dwt: bool,
+}
+
+pub struct LibinputDevice {
+    pub proxy: RiverLibinputDeviceV1,
+    pub caps: LibinputCaps,
+    pub ready: bool,
+}
+
+pub struct Keymap {
+    pub proxy: RiverXkbKeymapV1,
+    pub ok: bool,
+    pub _fd: OwnedFd,
+}
