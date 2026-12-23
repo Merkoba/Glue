@@ -119,16 +119,16 @@ popover.glue-applet button.row-extra { min-width: 44px; min-height: 44px; paddin
 window.glue-osd { background: transparent; }
 .osd-box {
   background-color: @RAISED@;
-  border-radius: 16px;
+  border-radius: 12px;
   border: 1px solid @FG_12@;
-  padding: 12px;
+  padding: 9px;
 }
 .osd-cell {
-  min-width: 64px;
-  min-height: 64px;
-  margin: 0 4px;
-  border-radius: 10px;
-  font-size: @FONT_HUGE@px;
+  min-width: 48px;
+  min-height: 48px;
+  margin: 0 3px;
+  border-radius: 8px;
+  font-size: @FONT_LARGE@px;
   font-weight: bold;
   color: @FG_35@;
 }
@@ -163,6 +163,7 @@ pub fn css(cfg: &Config) -> String {
         .replace("@ACCENT_30@", &alpha(accent, 0.30))
         .replace("@ACCENT@", &accent.css())
         .replace("@FONT_HUGE@", &(panel.font_size * 2).to_string())
+        .replace("@FONT_LARGE@", &(panel.font_size * 3 / 2).to_string())
         .replace("@FONT_BIG@", &(panel.font_size + 3).to_string())
         .replace("@FONT_SMALL@", &(panel.font_size - 2).max(8).to_string())
         .replace("@FONT@", &panel.font_size.to_string())
