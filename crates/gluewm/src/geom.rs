@@ -38,6 +38,12 @@ impl Rect {
         Rect::new(self.x + n, self.y + n, w, h)
     }
 
+    /// Cut `n` off the top, never below a height of 1.
+    pub fn shrink_top(&self, n: i32) -> Rect {
+        let n = n.min(self.h - 1).max(0);
+        Rect::new(self.x, self.y + n, self.w, self.h - n)
+    }
+
     /// Squared distance from a point to the rectangle (0 when inside).
     pub fn distance_sq(&self, x: i32, y: i32) -> i64 {
         let dx = (self.x - x).max(0).max(x - (self.right() - 1)) as i64;

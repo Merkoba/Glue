@@ -2,6 +2,7 @@
 //! in `wm.rs`; requests that the protocol restricts to manage/render
 //! sequences are never sent from here.
 
+use crate::deco::ShmBuffer;
 use crate::geom::Rect;
 use crate::protocol::input::river_input_device_v1::{self, RiverInputDeviceV1};
 use crate::protocol::input::river_input_manager_v1::{self, RiverInputManagerV1};
@@ -12,6 +13,7 @@ use crate::protocol::libinput::river_libinput_accel_config_v1::RiverLibinputAcce
 use crate::protocol::libinput::river_libinput_config_v1::{self, RiverLibinputConfigV1};
 use crate::protocol::libinput::river_libinput_device_v1::{self, RiverLibinputDeviceV1};
 use crate::protocol::libinput::river_libinput_result_v1::RiverLibinputResultV1;
+use crate::protocol::wm::river_decoration_v1::RiverDecorationV1;
 use crate::protocol::wm::river_node_v1::RiverNodeV1;
 use crate::protocol::wm::river_output_v1::{self, RiverOutputV1};
 use crate::protocol::wm::river_pointer_binding_v1::{self, RiverPointerBindingV1};
@@ -29,13 +31,15 @@ use crate::wm::{
     WlSeatEntry, Wm, XkbKeyboard,
 };
 use glue_common::Action;
-use wayland_client::protocol::wl_buffer::WlBuffer;
+use wayland_client::protocol::wl_buffer::{self, WlBuffer};
 use wayland_client::protocol::wl_compositor::WlCompositor;
 use wayland_client::protocol::wl_output::{self, WlOutput};
-use wayland_client::protocol::wl_pointer::WlPointer;
+use wayland_client::protocol::wl_pointer::{self, WlPointer};
 use wayland_client::protocol::wl_region::WlRegion;
 use wayland_client::protocol::wl_registry::{self, WlRegistry};
 use wayland_client::protocol::wl_seat::{self, WlSeat};
+use wayland_client::protocol::wl_shm::WlShm;
+use wayland_client::protocol::wl_shm_pool::WlShmPool;
 use wayland_client::protocol::wl_surface::WlSurface;
 use wayland_client::{delegate_noop, Connection, Dispatch, Proxy, QueueHandle, WEnum};
 use wayland_protocols::wp::cursor_shape::v1::client::wp_cursor_shape_device_v1::WpCursorShapeDeviceV1;
@@ -81,6 +85,9 @@ impl Dispatch<WlRegistry, ()> for Wm {
                 "wl_compositor" => {
                     state.compositor = Some(registry.bind(name, version.min(4), qh, ()));
                 }
+                "wl_shm" => {
+                    state.shm = Some(registry.bind(name, 1, qh, ()));
+                }
                 "wp_single_pixel_buffer_manager_v1" => {
                     state.single_pixel = Some(registry.bind(name, 1, qh, ()));
                 }
@@ -98,6 +105,7 @@ impl Dispatch<WlRegistry, ()> for Wm {
                         seat,
                         pointer: None,
                         shape_device: None,
+                        deco_pointer: Default::default(),
                     });
                 }
                 "wl_output" => {
@@ -107,6 +115,7 @@ impl Dispatch<WlRegistry, ()> for Wm {
                         name,
                         output,
                         connector: None,
+                        scale: 1,
                     });
                 }
                 _ => {}
@@ -315,6 +324,15 @@ impl Dispatch<RiverWindowV1, ()> for Wm {
                     };
 
                     state.start_resize(seat, id, Some(bits & 15));
+                }
+            }
+            Event::DecorationHint { hint } => {
+                use river_window_v1::DecorationHint;
+
+                // Everyone is told to use server side decoration; only
+                // clients that cannot do that keep drawing their own.
+                if let Some(w) = state.window_mut(id) {
+                    w.wants_titlebar = hint != WEnum::Value(DecorationHint::OnlySupportsCsd);
                 }
             }
             Event::MaximizeRequested => {
@@ -740,8 +758,23 @@ impl Dispatch<WlSeat, u32> for Wm {
                 return;
             };
 
-            if caps.contains(wl_seat::Capability::Pointer) && entry.pointer.is_none() {
-                entry.pointer = Some(seat.get_pointer(qh, ()));
+            if caps.contains(wl_seat::Capability::Pointer) {
+                if entry.pointer.is_none() {
+                    entry.pointer = Some(seat.get_pointer(qh, *name));
+                }
+            } else if let Some(pointer) = entry.pointer.take() {
+                // The last pointing device went away, which leaves this
+                // object dead for good: a mouse plugged in later needs a
+                // new one, or title bars and resize grips stop reacting.
+                if let Some(dev) = entry.shape_device.take() {
+                    dev.destroy();
+                }
+
+                if pointer.version() >= 3 {
+                    pointer.release();
+                }
+
+                entry.deco_pointer = Default::default();
             }
         }
     }
@@ -756,10 +789,68 @@ impl Dispatch<WlOutput, u32> for Wm {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        if let wl_output::Event::Name { name: connector } = event {
-            if let Some(entry) = state.wl_outputs.iter_mut().find(|e| e.name == *name) {
-                entry.connector = Some(connector);
+        let Some(entry) = state.wl_outputs.iter_mut().find(|e| e.name == *name) else {
+            return;
+        };
+
+        match event {
+            wl_output::Event::Name { name: connector } => entry.connector = Some(connector),
+            wl_output::Event::Scale { factor } => entry.scale = factor.max(1),
+            _ => {}
+        }
+    }
+}
+
+/// The window manager's own pointer only ever enters its title bars.
+impl Dispatch<WlPointer, u32> for Wm {
+    fn event(
+        state: &mut Self,
+        _: &WlPointer,
+        event: wl_pointer::Event,
+        seat: &u32,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        use wl_pointer::Event;
+
+        match event {
+            Event::Enter {
+                surface,
+                surface_x,
+                surface_y,
+                ..
+            } => state.deco_pointer_enter(*seat, &surface, surface_x, surface_y),
+            Event::Leave { .. } => state.deco_pointer_leave(*seat),
+            Event::Motion {
+                surface_x,
+                surface_y,
+                ..
+            } => state.deco_pointer_motion(*seat, surface_x, surface_y),
+            Event::Button {
+                button,
+                state: button_state,
+                ..
+            } => {
+                let pressed = button_state == WEnum::Value(wl_pointer::ButtonState::Pressed);
+                state.deco_pointer_button(*seat, button, pressed);
             }
+            _ => {}
+        }
+    }
+}
+
+impl Dispatch<WlBuffer, ShmBuffer> for Wm {
+    fn event(
+        _: &mut Self,
+        buffer: &WlBuffer,
+        event: wl_buffer::Event,
+        _: &ShmBuffer,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        // River has copied the pixels; a title bar never reuses a buffer.
+        if let wl_buffer::Event::Release = event {
+            buffer.destroy();
         }
     }
 }
@@ -768,6 +859,7 @@ delegate_noop!(Wm: RiverXkbBindingsV1);
 delegate_noop!(Wm: RiverLayerShellV1);
 delegate_noop!(Wm: RiverNodeV1);
 delegate_noop!(Wm: RiverShellSurfaceV1);
+delegate_noop!(Wm: RiverDecorationV1);
 delegate_noop!(Wm: RiverLibinputAccelConfigV1);
 delegate_noop!(Wm: ignore RiverLibinputResultV1);
 delegate_noop!(Wm: WlCompositor);
@@ -779,4 +871,5 @@ delegate_noop!(Wm: WpCursorShapeManagerV1);
 delegate_noop!(Wm: WpCursorShapeDeviceV1);
 delegate_noop!(Wm: ignore WlSurface);
 delegate_noop!(Wm: ignore WlBuffer);
-delegate_noop!(Wm: ignore WlPointer);
+delegate_noop!(Wm: ignore WlShm);
+delegate_noop!(Wm: WlShmPool);

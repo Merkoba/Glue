@@ -7,6 +7,7 @@
 //! for positions, borders, visibility and stacking. Nothing is ever sent to
 //! river outside those two functions, which is what the protocol demands.
 
+use crate::deco::{Deco, Globals, Look, PointerState};
 use crate::geom::{self, DragTarget, OpenEdges, Rect};
 use crate::ipc_server::IpcServer;
 use crate::keys;
@@ -38,6 +39,7 @@ use wayland_client::protocol::wl_compositor::WlCompositor;
 use wayland_client::protocol::wl_output::WlOutput;
 use wayland_client::protocol::wl_pointer::WlPointer;
 use wayland_client::protocol::wl_seat::WlSeat;
+use wayland_client::protocol::wl_shm::WlShm;
 use wayland_client::protocol::wl_surface::WlSurface;
 use wayland_client::QueueHandle;
 use wayland_protocols::wp::cursor_shape::v1::client::wp_cursor_shape_device_v1::{
@@ -106,7 +108,8 @@ pub struct Sent {
     pub tiled: u32,
     pub resizing: bool,
     pub pos: Option<(i32, i32)>,
-    pub border: Option<(i32, Color)>,
+    /// Edges, width and color.
+    pub border: Option<(u32, i32, Color)>,
     pub shown: Option<bool>,
 }
 
@@ -136,6 +139,9 @@ pub struct Window {
     pub actual: Option<(i32, i32)>,
     /// Edges being dragged by an interactive resize, if one is running.
     pub resize_edges: Option<u32>,
+    /// The client leaves its title bar to us (see `Wm::titlebar`).
+    pub wants_titlebar: bool,
+    pub deco: Option<Deco>,
     pub sent: Sent,
 }
 
@@ -204,12 +210,14 @@ pub struct WlSeatEntry {
     pub seat: WlSeat,
     pub pointer: Option<WlPointer>,
     pub shape_device: Option<WpCursorShapeDeviceV1>,
+    pub deco_pointer: PointerState,
 }
 
 pub struct WlOutputEntry {
     pub name: u32,
     pub output: WlOutput,
     pub connector: Option<String>,
+    pub scale: i32,
 }
 
 /// The translucent rectangle shown while dragging into a snap zone.
@@ -254,6 +262,8 @@ pub struct Wm {
     pub qh: QueueHandle<Wm>,
     pub cfg: Config,
     pub config_error: Option<String>,
+    /// Number of config reloads so far, reported over IPC.
+    pub config_serial: u32,
     pub running: bool,
 
     // Globals.
@@ -264,6 +274,7 @@ pub struct Wm {
     pub input_manager: Option<RiverInputManagerV1>,
     pub libinput_config: Option<RiverLibinputConfigV1>,
     pub compositor: Option<WlCompositor>,
+    pub shm: Option<WlShm>,
     pub single_pixel: Option<WpSinglePixelBufferManagerV1>,
     pub viewporter: Option<WpViewporter>,
     pub cursor_shapes: Option<WpCursorShapeManagerV1>,
@@ -311,6 +322,7 @@ impl Wm {
             qh,
             cfg,
             config_error,
+            config_serial: 0,
             running: true,
             wm: None,
             xkb_bindings: None,
@@ -319,6 +331,7 @@ impl Wm {
             input_manager: None,
             libinput_config: None,
             compositor: None,
+            shm: None,
             single_pixel: None,
             viewporter: None,
             cursor_shapes: None,
@@ -477,6 +490,21 @@ impl Wm {
         })
     }
 
+    /// Height of the title bar we draw above a window's content, 0 if it
+    /// has none. Only clients that hand decoration over get one; the others
+    /// draw their own header, or want none.
+    fn titlebar(&self, w: &Window) -> i32 {
+        if w.wants_titlebar && !w.fullscreen {
+            self.cfg.appearance.titlebar_height
+        } else {
+            0
+        }
+    }
+
+    fn titlebar_of(&self, id: Id) -> i32 {
+        self.window(id).map_or(0, |w| self.titlebar(w))
+    }
+
     /// Content rectangle a window should currently occupy.
     fn target_rect(&self, w: &Window) -> Rect {
         let Some(out) = w.output.and_then(|o| self.output(o)) else {
@@ -484,11 +512,12 @@ impl Wm {
         };
 
         let work = out.work_area();
+        let bar = self.titlebar(w);
 
         match w.mode {
             Mode::Floating => w.float,
-            Mode::Maximized => work,
-            Mode::Snapped(zone) => self.snapped_rect(work, zone),
+            Mode::Maximized => work.shrink_top(bar),
+            Mode::Snapped(zone) => self.snapped_rect(work, zone).shrink_top(bar),
         }
     }
 
@@ -532,6 +561,8 @@ impl Wm {
             placed: false,
             actual: None,
             resize_edges: None,
+            wants_titlebar: false,
+            deco: None,
             sent: Sent::default(),
         });
 
@@ -546,6 +577,11 @@ impl Wm {
         };
 
         let w = self.windows.remove(pos);
+
+        if let Some(deco) = w.deco {
+            deco.destroy();
+        }
+
         w.node.destroy();
         w.proxy.destroy();
         self.stack.retain(|x| *x != id);
@@ -734,6 +770,7 @@ impl Wm {
             .map(|o| o.work_area());
 
         let border = self.cfg.appearance.border_width;
+        let bar = self.titlebar_of(id);
         let Some(w) = self.window_mut(id) else { return };
 
         if w.output == Some(to) {
@@ -745,7 +782,7 @@ impl Wm {
             w.float.y += new_work.y - old.y;
         }
 
-        w.float = keep_reachable(w.float, new_work, border);
+        w.float = keep_reachable(w.float, new_work.shrink_top(bar), border);
         w.output = Some(to);
         w.workspace = new_ws;
 
@@ -774,6 +811,7 @@ impl Wm {
 
             let border = self.cfg.appearance.border_width;
             let count = self.cfg.general.workspaces;
+            let work = work.shrink_top(self.titlebar_of(id));
 
             if let Some(w) = self.window_mut(id) {
                 let had_output = w.output.is_some();
@@ -932,7 +970,10 @@ impl Wm {
                         .and_then(|o| self.output(o))
                         .map(|o| o.work_area());
 
+                    let bar = self.titlebar_of(id);
+
                     if let (Some(work), Some(w)) = (work, self.window_mut(id)) {
+                        let work = work.shrink_top(bar);
                         w.float.x = work.x + (work.w - w.float.w) / 2;
                         w.float.y = work.y + (work.h - w.float.h) / 2;
                     }
@@ -1088,6 +1129,7 @@ impl Wm {
         let keyboard_changed = cfg.keyboard != self.cfg.keyboard;
         self.cfg = cfg;
         self.config_error = error;
+        self.config_serial = self.config_serial.wrapping_add(1);
         self.clamp_workspaces();
 
         for seat in &mut self.seats {
@@ -1248,11 +1290,17 @@ impl Wm {
                     probe_y = top;
                 }
 
+                let bar = self.titlebar_of(window);
+
                 let area = self
                     .output_at(probe_x, probe_y)
                     .or_else(|| self.output_at(cx, cy))
                     .and_then(|o| self.output(o))
-                    .map(|o| o.work_area().inset(self.cfg.appearance.border_width));
+                    .map(|o| {
+                        o.work_area()
+                            .inset(self.cfg.appearance.border_width)
+                            .shrink_top(bar)
+                    });
 
                 if let Some(area) = area {
                     let strength = self.cfg.snap.magnet;
@@ -1296,6 +1344,7 @@ impl Wm {
             }) => {
                 let ptr = (start_ptr.0 + dx, start_ptr.1 + dy);
                 let Some(w) = self.window(window) else { return };
+                let bar = self.titlebar(w);
                 let mut origin = origin;
                 let mut pulled_loose = false;
 
@@ -1344,7 +1393,11 @@ impl Wm {
 
                 if target.is_none() {
                     if let Some(out) = self.output_at(ptr.0, ptr.1).and_then(|o| self.output(o)) {
-                        let inner = out.work_area().inset(self.cfg.appearance.border_width);
+                        let inner = out
+                            .work_area()
+                            .inset(self.cfg.appearance.border_width)
+                            .shrink_top(bar);
+
                         pos = geom::magnet(pos, size, inner, self.cfg.snap.magnet);
                     }
                 }
@@ -1678,6 +1731,15 @@ impl Wm {
             if seat.op_start_pending {
                 seat.op_start_pending = false;
 
+                // River measures the deltas from where the pointer is now.
+                // What `start_move` saw can be older: a client's own move
+                // request arrives before this sequence's pointer position,
+                // and a snapped window would be pulled loose around a spot
+                // the pointer left long ago.
+                if let Some(Op::Move { start_ptr, .. }) = &mut seat.op {
+                    *start_ptr = seat.pointer_pos;
+                }
+
                 if seat.op.is_some() {
                     seat.proxy.op_start_pointer();
                 }
@@ -1712,15 +1774,18 @@ impl Wm {
             let out = self.windows[i].output.and_then(|o| self.output(o));
             let out_proxy = out.map(|o| (o.id, o.proxy.clone()));
 
+            let bar = self.titlebar(&self.windows[i]);
+
             let bounds = out.map(|o| {
-                let work = o.work_area().inset(border);
+                let work = o.work_area().inset(border).shrink_top(bar);
                 (work.w, work.h)
             });
 
             let w = &mut self.windows[i];
 
             if !w.sent.init {
-                // No title bars: ask every client that can to drop its own.
+                // Ask every client that can to drop its own title bar; those
+                // that do get ours (see the decoration_hint handler).
                 w.proxy.use_ssd();
 
                 w.proxy.set_capabilities(
@@ -1824,14 +1889,37 @@ impl Wm {
         let border = self.cfg.appearance.border_width;
         let focused_color = self.cfg.appearance.border_focused;
         let unfocused_color = self.cfg.appearance.border_unfocused;
+        let qh = self.qh.clone();
+        let (compositor, shm) = (self.compositor.clone(), self.shm.clone());
+        let (single_pixel, viewporter) = (self.single_pixel.clone(), self.viewporter.clone());
+
+        // Title bars need these two; the resize grip the other two as well.
+        let globals = match (&compositor, &shm) {
+            (Some(compositor), Some(shm)) => Some(Globals {
+                compositor,
+                shm,
+                single_pixel: single_pixel.as_ref(),
+                viewporter: viewporter.as_ref(),
+                qh: &qh,
+            }),
+            _ => None,
+        };
 
         for i in 0..self.windows.len() {
             let target = self.target_rect(&self.windows[i]);
             let visible = self.is_visible(&self.windows[i]);
             let focused = self.focus == Some(self.windows[i].id);
+            let bar = self.titlebar(&self.windows[i]);
+            let scale = self.output_scale(self.windows[i].output);
             let w = &mut self.windows[i];
             let ready = w.actual.is_some() && (w.placed || w.fullscreen);
             let show = visible && ready;
+
+            if bar == 0 {
+                if let Some(deco) = w.deco.take() {
+                    deco.destroy();
+                }
+            }
 
             if w.sent.shown != Some(show) {
                 if show {
@@ -1881,15 +1969,40 @@ impl Wm {
                 unfocused_color
             };
 
-            if w.sent.border != Some((width, color)) {
+            // The title bar draws the top border itself, around its own top.
+            let edges = if bar > 0 {
+                EDGE_BOTTOM | EDGE_LEFT | EDGE_RIGHT
+            } else {
+                15
+            };
+
+            if w.sent.border != Some((edges, width, color)) {
                 if width > 0 {
                     let (r, g, b, a) = color.premultiplied_u32();
-                    w.proxy.set_borders(edges_from_bits(15), width, r, g, b, a);
+                    w.proxy
+                        .set_borders(edges_from_bits(edges), width, r, g, b, a);
                 } else {
                     w.proxy.set_borders(Edges::empty(), 0, 0, 0, 0, 0);
                 }
 
-                w.sent.border = Some((width, color));
+                w.sent.border = Some((edges, width, color));
+            }
+
+            if let (true, Some(globals)) = (bar > 0, &globals) {
+                let look = Look::new(
+                    &self.cfg.appearance,
+                    w.actual.map_or(target.w, |a| a.0),
+                    width,
+                    color,
+                    scale,
+                    &w.title,
+                    focused,
+                    w.mode == Mode::Maximized,
+                );
+
+                w.deco
+                    .get_or_insert_with(|| Deco::new(&w.proxy, globals))
+                    .update(look, w.actual.map_or(target.h, |a| a.1), globals);
             }
         }
 
@@ -1935,7 +2048,7 @@ impl Wm {
                 continue;
             };
 
-            let work = out.work_area();
+            let work = out.work_area().shrink_top(self.titlebar(w));
             let inner = work.inset(border);
 
             let (fw, fh) = if w.mode == Mode::Floating {
@@ -2085,6 +2198,15 @@ impl Wm {
         self.preview.shown = self.preview.want;
     }
 
+    /// Integer scale of an output, for drawing title bars sharply.
+    fn output_scale(&self, output: Option<Id>) -> i32 {
+        output
+            .and_then(|o| self.output(o))
+            .and_then(|o| o.wl_name)
+            .and_then(|n| self.wl_outputs.iter().find(|e| e.name == n))
+            .map_or(1, |e| e.scale)
+    }
+
     // ----- IPC -----------------------------------------------------------
 
     pub fn ipc_state(&self) -> ipc::State {
@@ -2134,6 +2256,7 @@ impl Wm {
                 .collect(),
             layout: self.layout,
             config_error: self.config_error.clone(),
+            config_serial: self.config_serial,
         }
     }
 
@@ -2156,7 +2279,7 @@ fn keep_reachable(mut r: Rect, work: Rect, border: i32) -> Rect {
     r
 }
 
-fn resize_cursor(edges: u32) -> Shape {
+pub fn resize_cursor(edges: u32) -> Shape {
     let top = edges & EDGE_TOP != 0;
     let bottom = edges & EDGE_BOTTOM != 0;
     let left = edges & EDGE_LEFT != 0;

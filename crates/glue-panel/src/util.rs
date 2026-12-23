@@ -87,14 +87,3 @@ pub fn launch(cmd: &str) {
         Err(e) => log::error!("cannot run {cmd:?}: {e}"),
     }
 }
-
-/// Shorten text for display in the panel.
-pub fn ellipsize(s: &str, max_chars: usize) -> String {
-    if s.chars().count() <= max_chars {
-        s.to_string()
-    } else {
-        let mut out: String = s.chars().take(max_chars.saturating_sub(1)).collect();
-        out.push('…');
-        out
-    }
-}

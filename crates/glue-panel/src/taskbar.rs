@@ -16,6 +16,18 @@ enum Key {
     Window(u64),
 }
 
+/// Horizontal pointer travel before a press on a pinned item becomes a drag.
+const DRAG_THRESHOLD: f64 = 12.0;
+
+/// A pinned app being dragged to a new place.
+struct Drag {
+    /// Desktop id of the pinned app.
+    pin: String,
+    /// Where the press happened, in taskbar coordinates.
+    start_x: f64,
+    moved: bool,
+}
+
 struct Item {
     key: Key,
     button: gtk::Button,
@@ -30,6 +42,7 @@ pub struct Taskbar {
     /// Connector name of the monitor this panel sits on.
     output: Option<String>,
     items: RefCell<Vec<Item>>,
+    drag: RefCell<Option<Drag>>,
 }
 
 impl Taskbar {
@@ -42,7 +55,10 @@ impl Taskbar {
             hub: hub.clone(),
             output,
             items: RefCell::new(Vec::new()),
+            drag: RefCell::new(None),
         });
+
+        bar.setup_reorder();
 
         for signal in [
             &hub.wm.changed,
@@ -64,13 +80,7 @@ impl Taskbar {
 
     /// Windows that belong on this panel, oldest first.
     fn windows(&self, state: &State) -> Vec<WindowState> {
-        let output = state
-            .outputs
-            .iter()
-            .find(|o| self.output.is_some() && o.name == self.output)
-            .or_else(|| state.outputs.first());
-
-        let Some(output) = output else {
+        let Some(output) = crate::wmclient::output_of(state, &self.output) else {
             return Vec::new();
         };
 
@@ -126,13 +136,33 @@ impl Taskbar {
         };
 
         if !same {
-            crate::ui::clear(&self.widget);
+            // Keep the widgets of items that stay: a pinned app that is
+            // being dragged must not lose its button mid-drag.
+            let mut old = std::mem::take(&mut *self.items.borrow_mut());
             let mut items = Vec::with_capacity(keys.len());
 
             for key in keys {
-                let item = self.build_item(key);
-                self.widget.append(&item.button);
+                let item = match old.iter().position(|item| item.key == key) {
+                    Some(pos) => old.swap_remove(pos),
+                    None => {
+                        let item = self.build_item(key);
+                        self.widget.append(&item.button);
+                        item
+                    }
+                };
+
                 items.push(item);
+            }
+
+            for item in old {
+                self.widget.remove(&item.button);
+            }
+
+            let mut previous: Option<&gtk::Button> = None;
+
+            for item in &items {
+                self.widget.reorder_child_after(&item.button, previous);
+                previous = Some(&item.button);
             }
 
             *self.items.borrow_mut() = items;
@@ -310,6 +340,147 @@ impl Taskbar {
             image,
             badge,
             icon: String::from("\0"),
+        }
+    }
+
+    /// Let pinned apps be dragged along the taskbar to reorder them.
+    fn setup_reorder(self: &Rc<Self>) {
+        let drag = gtk::GestureDrag::new();
+        drag.set_button(1);
+
+        // Watch from above the buttons: they keep handling plain clicks, and
+        // lose the press only once it turns into a drag.
+        drag.set_propagation_phase(gtk::PropagationPhase::Capture);
+
+        let weak = Rc::downgrade(self);
+
+        drag.connect_drag_begin(move |_, x, _| {
+            if let Some(bar) = weak.upgrade() {
+                let pin = bar.pin_at(x).map(|(pin, ..)| pin);
+
+                *bar.drag.borrow_mut() = pin.map(|pin| Drag {
+                    pin,
+                    start_x: x,
+                    moved: false,
+                });
+            }
+        });
+
+        let weak = Rc::downgrade(self);
+
+        drag.connect_drag_update(move |gesture, dx, _| {
+            if let Some(bar) = weak.upgrade() {
+                bar.drag_update(gesture, dx);
+            }
+        });
+
+        let weak = Rc::downgrade(self);
+
+        drag.connect_drag_end(move |_, _, _| {
+            if let Some(bar) = weak.upgrade() {
+                bar.drag_end();
+            }
+        });
+
+        let weak = Rc::downgrade(self);
+
+        drag.connect_cancel(move |_, _| {
+            if let Some(bar) = weak.upgrade() {
+                bar.drag_end();
+            }
+        });
+
+        self.widget.add_controller(drag);
+    }
+
+    /// The pinned app an item stands for: a launcher, or a window that has
+    /// taken its launcher's place.
+    fn pin_of(&self, key: &Key) -> Option<String> {
+        match key {
+            Key::Launcher(id) => Some(id.clone()),
+            Key::Window(_) => self
+                .app_for(key)
+                .map(|app| app.id.clone())
+                .filter(|id| self.hub.apps.is_pinned(id)),
+        }
+    }
+
+    /// The pinned app at a taskbar x coordinate, with the left and right
+    /// end of all its items together.
+    fn pin_at(&self, x: f64) -> Option<(String, f64, f64)> {
+        let items = self.items.borrow();
+
+        let spans: Vec<(Option<String>, f64, f64)> = items
+            .iter()
+            .filter_map(|item| {
+                let bounds = item.button.compute_bounds(&self.widget)?;
+                let left = bounds.x() as f64;
+                Some((self.pin_of(&item.key), left, left + bounds.width() as f64))
+            })
+            .collect();
+
+        let pin = spans
+            .iter()
+            .find(|(_, left, right)| x >= *left && x < *right)
+            .and_then(|(pin, ..)| pin.clone())?;
+
+        let own = || spans.iter().filter(|(p, ..)| p.as_ref() == Some(&pin));
+        let left = own().map(|s| s.1).fold(f64::INFINITY, f64::min);
+        let right = own().map(|s| s.2).fold(f64::NEG_INFINITY, f64::max);
+        Some((pin, left, right))
+    }
+
+    fn drag_update(&self, gesture: &gtk::GestureDrag, dx: f64) {
+        let (pin, x, started) = {
+            let mut drag = self.drag.borrow_mut();
+            let Some(drag) = drag.as_mut() else { return };
+
+            if !drag.moved && dx.abs() < DRAG_THRESHOLD {
+                return;
+            }
+
+            let started = !std::mem::replace(&mut drag.moved, true);
+            (drag.pin.clone(), drag.start_x + dx, started)
+        };
+
+        if started {
+            // From here on this is a drag: the button under the pointer
+            // must not also treat it as a click.
+            gesture.set_state(gtk::EventSequenceState::Claimed);
+
+            for item in self.items.borrow().iter() {
+                if self.pin_of(&item.key).as_ref() == Some(&pin) {
+                    item.button.add_css_class("dragging");
+                }
+            }
+        }
+
+        let Some((target, left, right)) = self.pin_at(x) else {
+            return;
+        };
+
+        let pinned = self.hub.apps.pinned();
+        let index = |id: &String| pinned.iter().position(|p| p == id);
+
+        let (Some(from), Some(to)) = (index(&pin), index(&target)) else {
+            return;
+        };
+
+        // Swap only once the pointer is past the middle of the neighbour.
+        // Right after the swap it is then on the far half of that
+        // neighbour's new place, which keeps the two from flipping back.
+        let middle = (left + right) / 2.0;
+
+        if (from < to && x > middle) || (from > to && x < middle) {
+            self.hub.apps.move_pinned(&pin, to);
+        }
+    }
+
+    fn drag_end(&self) {
+        if self.drag.borrow_mut().take().is_some() {
+            for item in self.items.borrow().iter() {
+                item.button.remove_css_class("dragging");
+            }
         }
     }
 

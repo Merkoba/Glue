@@ -3,10 +3,13 @@
 mod apps;
 mod audio;
 mod bluetooth;
+mod clock;
 mod dbus;
+mod desktop;
 mod modules;
 mod mpris;
 mod network;
+mod osd;
 mod style;
 mod taskbar;
 mod tray;
@@ -18,12 +21,14 @@ use glue_common::Config;
 use gtk::prelude::*;
 use gtk::{gdk, gio, glib};
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 /// Everything the panel's widgets share.
 pub struct Hub {
     pub cfg: Config,
+    /// Shared by the desktop surfaces of all monitors.
+    pub backdrop: Rc<desktop::Backdrop>,
     pub wm: Rc<wmclient::WmClient>,
     pub apps: Rc<apps::Apps>,
     pub mpris: Rc<mpris::Mpris>,
@@ -57,6 +62,8 @@ impl log::Log for Logger {
 /// Kept alive for as long as its monitor exists.
 struct Panel {
     window: gtk::ApplicationWindow,
+    desktop: Rc<desktop::DesktopView>,
+    osd: Option<Rc<osd::WorkspaceOsd>>,
     monitor: gdk::Monitor,
     _taskbar: Rc<taskbar::Taskbar>,
     _tray: Option<Rc<tray::TrayView>>,
@@ -135,6 +142,7 @@ fn build_panel(
             "layout" => modules::layout(hub),
             "wifi" => modules::wifi(hub),
             "bluetooth" => modules::bluetooth(hub),
+            "clock" => clock::clock(),
             "volume" => modules::volume(hub),
             other => {
                 log::warn!("unknown panel module {other:?}");
@@ -157,9 +165,16 @@ fn build_panel(
 
     window.set_child(Some(&bar));
     window.present();
+    let desktop = desktop::DesktopView::new(app, &hub.backdrop, &hub.wm, monitor);
+
+    let osd = cfg
+        .workspace_indicator
+        .then(|| osd::WorkspaceOsd::new(app, &hub.wm, monitor));
 
     Panel {
         window,
+        desktop,
+        osd,
         monitor: monitor.clone(),
         _taskbar: taskbar,
         _tray: tray_view,
@@ -168,7 +183,7 @@ fn build_panel(
 
 fn load_css(display: &gdk::Display, cfg: &Config) {
     let provider = gtk::CssProvider::new();
-    provider.load_from_string(&style::css(&cfg.panel));
+    provider.load_from_string(&style::css(cfg));
 
     gtk::style_context_add_provider_for_display(
         display,
@@ -188,6 +203,44 @@ fn load_css(display: &gdk::Display, cfg: &Config) {
             &provider,
             gtk::STYLE_PROVIDER_PRIORITY_USER,
         );
+    }
+}
+
+/// Returns a handler for gluewm state changes that re-reads the `[desktop]`
+/// section whenever gluewm reloaded its configuration or was restarted, so
+/// a new wallpaper needs no panel restart. The rest of the panel is built
+/// once from the configuration and keeps what it started with.
+fn desktop_reloader(hub: &Rc<Hub>) -> impl Fn() + 'static {
+    let hub = hub.clone();
+
+    // Reload count of the gluewm connected right now, and whether there
+    // has been a connection at all.
+    let seen = Cell::new(None::<u32>);
+    let started = Cell::new(false);
+
+    move || {
+        if !hub.wm.connected() {
+            seen.set(None);
+            return;
+        }
+
+        let serial = hub.wm.state().config_serial;
+
+        if seen.replace(Some(serial)) == Some(serial) {
+            return;
+        }
+
+        // The first connection belongs to the panel's own start, when the
+        // configuration was just read.
+        if !started.replace(true) {
+            return;
+        }
+
+        match Config::load() {
+            (cfg, None) => hub.backdrop.reload(&cfg.desktop),
+            // Keep the current desktop over falling back to the defaults.
+            (_, Some(e)) => log::error!("config: {e} (desktop not reloaded)"),
+        }
     }
 }
 
@@ -249,8 +302,11 @@ fn main() -> glib::ExitCode {
             audio: audio::Audio::new(),
             net: network::Network::new(),
             bt: bluetooth::Bluetooth::new(),
+            backdrop: desktop::Backdrop::new(&display, &cfg.desktop),
             cfg: cfg.clone(),
         });
+
+        hub.wm.changed.connect(desktop_reloader(&hub));
 
         // One panel per monitor, following monitors as they come and go.
         let panels: Rc<RefCell<Vec<Panel>>> = Rc::new(RefCell::new(Vec::new()));
@@ -277,6 +333,11 @@ fn main() -> glib::ExitCode {
 
                     if !keep {
                         p.window.destroy();
+                        p.desktop.window.destroy();
+
+                        if let Some(osd) = &p.osd {
+                            osd.window.destroy();
+                        }
                     }
 
                     keep

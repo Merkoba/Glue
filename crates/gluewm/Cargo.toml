@@ -16,3 +16,6 @@ serde_json.workspace = true
 log.workspace = true
 libc = "0.2"
 bitflags = "2"
+cairo-rs = "0.22"
+pango = "0.22"
+pangocairo = "0.22"

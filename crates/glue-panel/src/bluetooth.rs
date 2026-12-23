@@ -1,7 +1,13 @@
 //! Bluetooth through BlueZ's D-Bus API.
+//!
+//! Everything here is on demand: the bus is only watched and queried, and
+//! the adapter only discovers, while an applet popup is open
+//! (`begin_discovery` .. `end_discovery`). With every popup closed there are
+//! no signal subscriptions and no refreshes.
 
 use crate::dbus::{self, Props};
 use crate::util::{Debounce, Signal};
+use gtk::glib;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -33,19 +39,21 @@ pub struct BtState {
     pub devices: Vec<BtDevice>,
 }
 
-impl BtState {
-    pub fn connected(&self) -> Vec<&BtDevice> {
-        self.devices.iter().filter(|d| d.connected).collect()
-    }
-}
-
 pub struct Bluetooth {
     conn: RefCell<Option<Connection>>,
     adapter: RefCell<Option<String>>,
     state: RefCell<BtState>,
     /// Device paths with a connect/pair/disconnect in flight.
     busy: RefCell<Vec<String>>,
+    /// Number of open applets. Nothing runs while this is zero.
     discovery_users: Cell<u32>,
+    /// Bumped every time the first applet opens, so work started for an
+    /// earlier opening can tell that it is stale.
+    session: Cell<u64>,
+    /// `state` has been read from BlueZ since the applet opened.
+    loaded: Cell<bool>,
+    /// Signal listeners; they only live while an applet is open.
+    watchers: RefCell<Vec<glib::JoinHandle<()>>>,
     pub message: RefCell<Option<String>>,
     pub changed: Signal,
     debounce: RefCell<Option<Rc<Debounce>>>,
@@ -84,6 +92,8 @@ impl Agent {
 type Managed = HashMap<OwnedObjectPath, HashMap<String, Props>>;
 
 impl Bluetooth {
+    /// Create the service. It stays idle (no bus connection, no listeners)
+    /// until an applet opens.
     pub fn new() -> Rc<Bluetooth> {
         let bt = Rc::new(Bluetooth {
             conn: RefCell::new(None),
@@ -91,6 +101,9 @@ impl Bluetooth {
             state: RefCell::new(BtState::default()),
             busy: RefCell::new(Vec::new()),
             discovery_users: Cell::new(0),
+            session: Cell::new(0),
+            loaded: Cell::new(false),
+            watchers: RefCell::new(Vec::new()),
             message: RefCell::new(None),
             changed: Signal::default(),
             debounce: RefCell::new(None),
@@ -104,47 +117,85 @@ impl Bluetooth {
             }
         });
 
-        *bt.debounce.borrow_mut() = Some(debounce.clone());
-        let weak = Rc::downgrade(&bt);
+        *bt.debounce.borrow_mut() = Some(debounce);
+        bt
+    }
 
-        crate::util::spawn(async move {
-            let conn = match Connection::system().await {
-                Ok(c) => c,
-                Err(e) => {
-                    log::warn!("bluetooth: no system bus: {e}");
-                    return;
-                }
-            };
+    /// The system bus connection, made the first time an applet opens.
+    async fn connection(&self) -> Option<Connection> {
+        let cached = self.conn.borrow().clone();
 
-            if let Some(bt) = weak.upgrade() {
-                *bt.conn.borrow_mut() = Some(conn.clone());
+        if cached.is_some() {
+            return cached;
+        }
+
+        let conn = match Connection::system().await {
+            Ok(c) => c,
+            Err(e) => {
+                log::warn!("bluetooth: no system bus: {e}");
+                return None;
+            }
+        };
+
+        // Serve a pairing agent; registering it is retried on demand.
+        if let Err(e) = conn.object_server().at(AGENT_PATH, Agent).await {
+            log::warn!("bluetooth: cannot export pairing agent: {e}");
+        }
+
+        *self.conn.borrow_mut() = Some(conn.clone());
+        Some(conn)
+    }
+
+    /// Runs when the first applet opens: listen for changes, load the state
+    /// and start discovery, until `end_discovery` tears it down again.
+    async fn watch(self: Rc<Self>) {
+        let session = self.session.get();
+
+        let Some(conn) = self.connection().await else {
+            // Show the applet as "not available" instead of loading forever.
+            if self.in_session(session) {
+                self.loaded.set(true);
+                self.changed.emit();
             }
 
-            for (iface, member) in [
-                ("org.freedesktop.DBus.Properties", "PropertiesChanged"),
-                ("org.freedesktop.DBus.ObjectManager", "InterfacesAdded"),
-                ("org.freedesktop.DBus.ObjectManager", "InterfacesRemoved"),
-            ] {
-                if let Ok(stream) =
-                    dbus::signals(&conn, Some(BLUEZ), iface, Some(member), None).await
-                {
-                    let d = debounce.clone();
-                    crate::util::spawn(dbus::for_each(stream, move |_| d.trigger()));
-                }
-            }
+            return;
+        };
 
-            if let Ok(stream) = dbus::signals(
-                &conn,
-                Some("org.freedesktop.DBus"),
-                "org.freedesktop.DBus",
-                Some("NameOwnerChanged"),
-                None,
-            )
-            .await
-            {
+        let Some(debounce) = self.debounce.borrow().clone() else {
+            return;
+        };
+
+        let mut watchers = Vec::new();
+
+        for (iface, member) in [
+            ("org.freedesktop.DBus.Properties", "PropertiesChanged"),
+            ("org.freedesktop.DBus.ObjectManager", "InterfacesAdded"),
+            ("org.freedesktop.DBus.ObjectManager", "InterfacesRemoved"),
+        ] {
+            if let Ok(stream) = dbus::signals(&conn, Some(BLUEZ), iface, Some(member), None).await {
                 let d = debounce.clone();
+                watchers.push(glib::spawn_future_local(dbus::for_each(
+                    stream,
+                    move |_| d.trigger(),
+                )));
+            }
+        }
 
-                crate::util::spawn(dbus::for_each(stream, move |msg| {
+        // BlueZ starting or stopping.
+        if let Ok(stream) = dbus::signals(
+            &conn,
+            Some("org.freedesktop.DBus"),
+            "org.freedesktop.DBus",
+            Some("NameOwnerChanged"),
+            None,
+        )
+        .await
+        {
+            let d = debounce.clone();
+
+            watchers.push(glib::spawn_future_local(dbus::for_each(
+                stream,
+                move |msg| {
                     if msg
                         .body()
                         .deserialize::<(String, String, String)>()
@@ -152,18 +203,37 @@ impl Bluetooth {
                     {
                         d.trigger();
                     }
-                }));
+                },
+            )));
+        }
+
+        // The applet closed (and maybe reopened) while subscribing.
+        if !self.in_session(session) {
+            for watcher in watchers {
+                watcher.abort();
             }
 
-            // Serve a pairing agent; registering it is retried on demand.
-            if let Err(e) = conn.object_server().at(AGENT_PATH, Agent).await {
-                log::warn!("bluetooth: cannot export pairing agent: {e}");
-            }
+            return;
+        }
 
-            debounce.trigger();
-        });
+        self.watchers.borrow_mut().extend(watchers);
+        self.clone().refresh().await;
 
-        bt
+        // Discovery needs the adapter, which the refresh just found.
+        if self.in_session(session) {
+            self.discovery("StartDiscovery");
+        }
+    }
+
+    /// Whether `state` is current. False from the moment an applet opens
+    /// until BlueZ has answered, and always while none is open.
+    pub fn loaded(&self) -> bool {
+        self.loaded.get()
+    }
+
+    /// True while the applet opening numbered `session` is still open.
+    fn in_session(&self, session: u64) -> bool {
+        self.discovery_users.get() > 0 && self.session.get() == session
     }
 
     pub fn state(&self) -> BtState {
@@ -181,6 +251,14 @@ impl Bluetooth {
     }
 
     async fn refresh(self: Rc<Self>) {
+        let session = self.session.get();
+
+        // Late triggers (a debounce still pending, an action finishing)
+        // must not wake anything up once the applets are closed.
+        if !self.in_session(session) {
+            return;
+        }
+
         let Some(conn) = self.conn.borrow().clone() else {
             return;
         };
@@ -260,9 +338,18 @@ impl Bluetooth {
             });
         }
 
+        // Closed while the query above was in flight: drop the result.
+        if !self.in_session(session) {
+            return;
+        }
+
         *self.adapter.borrow_mut() = adapter;
 
-        if *self.state.borrow() != new {
+        // The first answer after opening is always announced, even when it
+        // matches the empty state, so the applet can stop showing "loading".
+        let first = !self.loaded.replace(true);
+
+        if first || *self.state.borrow() != new {
             *self.state.borrow_mut() = new;
             self.changed.emit();
         }
@@ -298,23 +385,42 @@ impl Bluetooth {
         });
     }
 
-    /// An applet opened: look for nearby devices while it stays open.
+    /// An applet opened: load the devices and look for nearby ones while it
+    /// stays open.
     pub fn begin_discovery(self: &Rc<Self>) {
         *self.message.borrow_mut() = None;
         self.discovery_users.set(self.discovery_users.get() + 1);
 
-        if self.discovery_users.get() == 1 {
-            self.discovery("StartDiscovery");
+        // Another applet is already open and everything is running.
+        if self.discovery_users.get() > 1 {
+            return;
         }
+
+        self.session.set(self.session.get() + 1);
+        let this = self.clone();
+        crate::util::spawn(async move { this.watch().await });
     }
 
+    /// An applet closed. When it was the last one, stop everything.
     pub fn end_discovery(self: &Rc<Self>) {
-        self.discovery_users
-            .set(self.discovery_users.get().saturating_sub(1));
+        let open = self.discovery_users.get().saturating_sub(1);
+        self.discovery_users.set(open);
 
-        if self.discovery_users.get() == 0 {
-            self.discovery("StopDiscovery");
+        if open > 0 {
+            return;
         }
+
+        // Aborting a listener drops its stream, which also removes the
+        // match rule from the bus, so no more signals are delivered.
+        for watcher in self.watchers.borrow_mut().drain(..) {
+            watcher.abort();
+        }
+
+        self.discovery("StopDiscovery");
+
+        // Nobody keeps this current from here on, so do not keep it around.
+        self.loaded.set(false);
+        *self.state.borrow_mut() = BtState::default();
     }
 
     fn discovery(self: &Rc<Self>, method: &'static str) {

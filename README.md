@@ -6,10 +6,13 @@ A fast, opinionated floating desktop for Wayland.
   Nothing is tiled automatically, but any window can be snapped to a half or
   a quarter of the screen by dragging it to an edge or with the numpad.
 - **glue-panel** – a dark bottom panel: icon-only taskbar, tray, keyboard
-  layout, Wi-Fi, Bluetooth and volume.
+  layout, Wi-Fi, Bluetooth, clock and volume. It also draws the wallpaper.
 - **gluectl** – command line control and scripting.
 
-No title bars, no animations, no clock, no start menu. Text and click targets
+No animations, no clock, no start menu. Applications that draw their own
+header keep it; the others get a plain title bar (drag to move, double-click
+to maximize, buttons to minimize, maximize and close) and edges that can be
+dragged to resize. Text and click targets
 are deliberately large.
 
 glue is licensed under the GNU General Public License, version 3 only. See
@@ -43,7 +46,7 @@ screen edge:
 | near a corner       | that quarter        |
 
 A translucent rectangle shows where the window will land before you let go.
-A corner counts when the pointer touches an edge within 240 px of the corner,
+A corner counts when the pointer touches an edge within 200 px of the corner,
 so you can slide into it along either edge. While moving or resizing, window
 edges stick lightly to the screen edges and the panel. Dragging a snapped or maximized
 window pulls it loose at its previous floating size.
@@ -116,13 +119,22 @@ Volume and media keys work out of the box (through `wpctl` and `playerctl`).
   desktop file, pin/unpin, *keep above others*, *show on all workspaces*,
   move to workspace, maximize, minimize, close.
 - **Pinned applications** stay on the panel when closed and start with a double click.
+  Drag one sideways to change their order.
+- **Wallpaper** – set `wallpaper` in the `[desktop]` section of the config,
+  and `wallpaper_3` and the like for a different one on single workspaces.
+  Clicking the empty desktop closes any open panel menu.
 - **Tray** – StatusNotifier items with their menus.
 - **Keyboard layout** – click to switch (`us` / `lat` by default).
-- **Wi-Fi** – click for the list of networks; click one to connect or
-  disconnect. Saved networks can be forgotten with the bin icon. Uses
+- **Wi-Fi** – an icon; click for the list of networks, click one to connect
+  or disconnect. Saved networks can be forgotten with the bin icon. Uses
   NetworkManager.
-- **Bluetooth** – click for devices; click one to pair, connect or
+- **Bluetooth** – an icon; click for devices, click one to pair, connect or
   disconnect. Uses BlueZ.
+- Wi-Fi and Bluetooth only work while their popup is open: nothing is
+  watched, scanned or refreshed in the background, so the panel icons do not
+  show the connection state.
+- **Clock** – an icon that shows no time on the panel. Click it for the date
+  and the time, down to the second (`26th October 2026`, `1:32:33 pm`).
 - **Volume** – `Vol: 88%`. Scroll over it to change, click to mute. When it is
   the last module, scrolling anywhere in the bottom-right corner (right of its
   left edge) changes the volume too. Uses the PulseAudio API, which PipeWire
@@ -214,8 +226,8 @@ All settings and their defaults are documented in
 complete default file. A mistake in the file never breaks the session: glue
 falls back to the defaults and shows a warning with the reason on the panel.
 
-Apply changes with `gluectl reload` (or Super + Shift + R). Panel settings
-need a panel restart: `pkill glue-panel`.
+Apply changes with `gluectl reload` (or Super + Shift + R); that includes
+the wallpaper. Panel settings need a panel restart: `pkill glue-panel`.
 
 The panel's look can be adjusted further with GTK CSS in
 `~/.config/glue/panel.css`.

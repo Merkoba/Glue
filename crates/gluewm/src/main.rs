@@ -1,5 +1,6 @@
 //! gluewm: a floating window manager with manual snapping for river.
 
+mod deco;
 mod dispatch;
 mod geom;
 mod input;

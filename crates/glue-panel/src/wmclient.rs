@@ -1,7 +1,7 @@
 //! Connection to gluewm: a subscription for state, plus one-shot actions.
 
 use crate::util::Signal;
-use glue_common::ipc::{self, Reply, Request, State};
+use glue_common::ipc::{self, OutputState, Reply, Request, State};
 use std::cell::{Cell, RefCell};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
@@ -12,6 +12,16 @@ pub struct WmClient {
     state: RefCell<Rc<State>>,
     connected: Cell<bool>,
     pub changed: Signal,
+}
+
+/// The output a monitor's widgets follow: the one with that connector name,
+/// or the first one while the name is not known.
+pub fn output_of<'a>(state: &'a State, connector: &Option<String>) -> Option<&'a OutputState> {
+    state
+        .outputs
+        .iter()
+        .find(|o| connector.is_some() && o.name == *connector)
+        .or_else(|| state.outputs.first())
 }
 
 fn subscription_thread(tx: async_channel::Sender<Option<State>>) {

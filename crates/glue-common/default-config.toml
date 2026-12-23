@@ -4,8 +4,9 @@
 # Your own file at ~/.config/glue/config.toml only needs the keys you want
 # to change; everything else falls back to what is written here.
 #
-# Apply changes with `gluectl reload` (window manager) and by restarting
-# glue-panel (`pkill glue-panel`; the session restarts it).
+# Apply changes with `gluectl reload`: that covers the window manager and
+# the [desktop] section. The [panel] section needs a restart of glue-panel
+# (`pkill glue-panel`; the session restarts it).
 
 [general]
 # Number of workspaces per monitor. Every monitor switches independently.
@@ -28,6 +29,17 @@ border_focused = "#4c9df3"
 border_unfocused = "#3b3f47"
 # Empty space left around snapped windows, in pixels.
 gap = 0
+# Windows that ask the desktop to decorate them (instead of drawing their
+# own header) get a title bar this many pixels high: drag it to move the
+# window, double-click it to maximize, and use its buttons to minimize,
+# maximize and close. 0 turns title bars off.
+titlebar_height = 30
+# Title font, as a Pango font description ("Inter", "Noto Sans Bold 11").
+# Without a size, the text scales with the title bar height.
+titlebar_font = "sans-serif"
+# Title bar colors. The title of unfocused windows is dimmed.
+titlebar_background = "#17191d"
+titlebar_foreground = "#e8eaed"
 
 [snap]
 # Dragging a window so the POINTER gets this close (px) to a screen edge
@@ -35,7 +47,7 @@ gap = 0
 edge_threshold = 16
 # Corners: if the pointer is at an edge AND within this distance (px) of a
 # corner, the window snaps to that quarter instead of a half.
-corner_size = 240
+corner_size = 200
 # Fill color of the preview rectangle shown while dragging into a snap zone.
 preview_color = "#4c9df340"
 # Window edges "stick" to the screen edges and the panel when a moved
@@ -187,10 +199,30 @@ volume_max = 100
 # Left click toggles mute.
 mixer_command = ""
 # Parts shown on the right side of the panel, in order. Remove entries to
-# hide them. Available: tray, layout, wifi, bluetooth, volume.
-modules = ["tray", "layout", "wifi", "bluetooth", "volume"]
+# hide them. Available: tray, layout, wifi, bluetooth, clock, volume.
+# The clock shows no time on the panel; click it for the date and time.
+modules = ["tray", "layout", "wifi", "bluetooth", "clock", "volume"]
+# Briefly show the workspace numbers in the middle of the monitor when its
+# workspace changes.
+workspace_indicator = true
 # Accent color used for the active window indicator and highlights.
 accent = "#4c9df3"
 # Panel background and text colors.
 background = "#17191d"
 foreground = "#e8eaed"
+
+[desktop]
+# Wallpaper image (PNG, JPEG, WebP, SVG, ...), shown on every monitor.
+# "~/" is your home directory. Empty shows the plain color below.
+wallpaper = ""
+# A different wallpaper on single workspaces: wallpaper_<number>, e.g.
+#   wallpaper_3 = "~/Pictures/forest.jpg"
+# The other workspaces keep the one above. "" gives that workspace the
+# plain color.
+# How the image is fitted to the monitor:
+#   fill      cover the whole monitor, cropping what does not fit
+#   fit       show the whole image, with bars in the color below
+#   stretch   distort the image to the monitor's shape
+wallpaper_mode = "fill"
+# Desktop color without a wallpaper, and behind one that leaves bars.
+color = "#101216"

@@ -4,13 +4,11 @@
 use crate::bluetooth::BtDevice;
 use crate::network::{signal_icon, AccessPoint, Security};
 use crate::ui::{self, Indicator};
-use crate::util::ellipsize;
 use crate::Hub;
 use gtk::glib;
 use gtk::prelude::*;
 use std::cell::Cell;
 use std::rc::Rc;
-use std::time::Duration;
 
 // ----- keyboard layout ----------------------------------------------------
 
@@ -270,6 +268,17 @@ struct WifiApplet {
 pub fn wifi(hub: &Rc<Hub>) -> gtk::Widget {
     let ind = Indicator::new(true);
     ind.button.add_css_class("wifi");
+    ind.label.set_visible(false);
+    ind.button.set_tooltip_text(Some("Wi-Fi"));
+
+    // The indicator is a fixed icon: showing the live connection on the
+    // panel would mean watching NetworkManager all the time.
+    ind.icon.set_icon_name(Some(ui::pick_icon(&[
+        "network-wireless-symbolic",
+        "network-wireless-signal-excellent-symbolic",
+        "network-wireless",
+    ])));
+
     let (popover, head, body) = ui::applet_popover(&ind.button, "Wi-Fi");
     let switch = gtk::Switch::new();
     switch.set_valign(gtk::Align::Center);
@@ -291,61 +300,6 @@ pub fn wifi(hub: &Rc<Hub>) -> gtk::Widget {
         }
     });
 
-    // Panel indicator.
-    let update_indicator = {
-        let net = hub.net.clone();
-        let button = ind.button.clone();
-        let icon = ind.icon.clone();
-        let label = ind.label.clone();
-
-        move || {
-            let s = net.state();
-            button.set_visible(s.available && (s.has_wifi || s.wired));
-            const WEAK: &str = "network-wireless-signal-weak-symbolic";
-
-            let (icon_name, text) = if let (Some(ssid), true) = (&s.ssid, s.device_state == 100) {
-                (signal_icon(s.strength), ellipsize(ssid, 18))
-            } else if s.has_wifi && s.connecting() {
-                (
-                    ui::pick_icon(&["network-wireless-acquiring-symbolic", WEAK]),
-                    "Connecting…".to_string(),
-                )
-            } else if s.wired {
-                (
-                    ui::pick_icon(&[
-                        "network-wired-symbolic",
-                        "network-wired-activated-symbolic",
-                        "network-wired",
-                    ]),
-                    "Wired".to_string(),
-                )
-            } else if s.has_wifi && !s.wifi_enabled {
-                (
-                    ui::pick_icon(&[
-                        "network-wireless-disabled-symbolic",
-                        "network-wireless-offline-symbolic",
-                        WEAK,
-                    ]),
-                    "Wi-Fi off".to_string(),
-                )
-            } else {
-                (
-                    ui::pick_icon(&[
-                        "network-wireless-offline-symbolic",
-                        "network-wireless-disconnected-symbolic",
-                        WEAK,
-                    ]),
-                    "Offline".to_string(),
-                )
-            };
-
-            icon.set_icon_name(Some(icon_name));
-            label.set_text(&text);
-        }
-    };
-
-    update_indicator();
-    hub.net.changed.connect(update_indicator);
     let weak = Rc::downgrade(&applet);
 
     hub.net.changed.connect(move || {
@@ -356,33 +310,17 @@ pub fn wifi(hub: &Rc<Hub>) -> gtk::Widget {
         }
     });
 
-    // While open: list networks and rescan every few seconds.
-    let open = Rc::new(Cell::new(false));
-    let (a, o) = (applet.clone(), open.clone());
+    // Nothing runs while the popup is closed: the network service only
+    // watches NetworkManager and scans between these two calls.
+    let a = applet.clone();
 
     popover.connect_show(move |_| {
-        o.set(true);
         a.hub.net.begin_scan();
         a.rebuild();
-        let (net, o) = (a.hub.net.clone(), o.clone());
-
-        glib::timeout_add_local(Duration::from_secs(8), move || {
-            if o.get() {
-                net.request_scan();
-                glib::ControlFlow::Continue
-            } else {
-                glib::ControlFlow::Break
-            }
-        });
     });
 
-    let (a, o) = (applet.clone(), open);
-
-    popover.connect_closed(move |_| {
-        o.set(false);
-        a.hub.net.end_scan();
-    });
-
+    let a = applet.clone();
+    popover.connect_closed(move |_| a.hub.net.end_scan());
     ind.button.connect_clicked(move |_| popover.popup());
     ind.button.upcast()
 }
@@ -391,14 +329,31 @@ impl WifiApplet {
     fn rebuild(self: &Rc<Self>) {
         let net = &self.hub.net;
         let state = net.state();
+        let loaded = net.loaded();
+        self.switch.set_sensitive(loaded && state.has_wifi);
+        ui::clear(&self.body);
+
+        // Just opened: the state is still being read from NetworkManager.
+        if !loaded {
+            self.body
+                .append(&info_label("Looking for networks…", "applet-note"));
+
+            return;
+        }
+
         self.updating_switch.set(true);
         self.switch.set_active(state.wifi_enabled);
-        self.switch.set_sensitive(state.has_wifi);
         self.updating_switch.set(false);
-        ui::clear(&self.body);
 
         if let Some(message) = net.message.borrow().as_ref() {
             self.body.append(&info_label(message, "applet-error"));
+        }
+
+        if !state.available {
+            self.body
+                .append(&info_label("NetworkManager is not running.", "applet-note"));
+
+            return;
         }
 
         if !state.has_wifi {
@@ -592,6 +547,18 @@ impl WifiApplet {
 pub fn bluetooth(hub: &Rc<Hub>) -> gtk::Widget {
     let ind = Indicator::new(true);
     ind.button.add_css_class("bluetooth");
+    ind.label.set_visible(false);
+    ind.button.set_tooltip_text(Some("Bluetooth"));
+
+    // The indicator is a fixed icon: showing live devices on the panel
+    // would mean watching BlueZ all the time.
+    ind.icon.set_icon_name(Some(ui::pick_icon(&[
+        "bluetooth-symbolic",
+        "network-bluetooth-symbolic",
+        "bluetooth-active-symbolic",
+        "bluetooth",
+    ])));
+
     let (popover, head, body) = ui::applet_popover(&ind.button, "Bluetooth");
     let switch = gtk::Switch::new();
     switch.set_valign(gtk::Align::Center);
@@ -605,68 +572,33 @@ pub fn bluetooth(hub: &Rc<Hub>) -> gtk::Widget {
         }
     });
 
-    let update_indicator = {
-        let bt = hub.bt.clone();
-        let button = ind.button.clone();
-        let icon = ind.icon.clone();
-        let label = ind.label.clone();
-
-        move || {
-            let s = bt.state();
-            button.set_visible(s.available);
-            let connected = s.connected();
-
-            const OFF: &[&str] = &[
-                "bluetooth-disabled-symbolic",
-                "network-bluetooth-inactive-symbolic",
-                "bluetooth-symbolic",
-                "network-bluetooth-symbolic",
-                "bluetooth",
-            ];
-
-            const ON: &[&str] = &[
-                "bluetooth-symbolic",
-                "network-bluetooth-symbolic",
-                "bluetooth-active-symbolic",
-                "bluetooth",
-            ];
-
-            const ACTIVE: &[&str] = &[
-                "bluetooth-active-symbolic",
-                "network-bluetooth-activated-symbolic",
-                "bluetooth-symbolic",
-                "network-bluetooth-symbolic",
-                "bluetooth",
-            ];
-
-            let (icons, text) = match (s.powered, connected.len()) {
-                (false, _) => (OFF, "Off".to_string()),
-                (true, 0) => (ON, "On".to_string()),
-                (true, 1) => (ACTIVE, ellipsize(&connected[0].name, 16)),
-                (true, n) => (ACTIVE, format!("{n} devices")),
-            };
-
-            icon.set_icon_name(Some(ui::pick_icon(icons)));
-            label.set_text(&text);
-        }
-    };
-
-    update_indicator();
-    hub.bt.changed.connect(update_indicator);
-
     let rebuild: Rc<dyn Fn()> = {
         let bt = hub.bt.clone();
         let (switch, body, u) = (switch.clone(), body.clone(), updating_switch.clone());
 
         Rc::new(move || {
             let state = bt.state();
+            let loaded = bt.loaded();
+            switch.set_sensitive(loaded && state.available);
+            ui::clear(&body);
+
+            // Just opened: the state is still being read from BlueZ.
+            if !loaded {
+                body.append(&info_label("Checking Bluetooth…", "applet-note"));
+                return;
+            }
+
             u.set(true);
             switch.set_active(state.powered);
             u.set(false);
-            ui::clear(&body);
 
             if let Some(message) = bt.message.borrow().as_ref() {
                 body.append(&info_label(message, "applet-error"));
+            }
+
+            if !state.available {
+                body.append(&info_label("No Bluetooth adapter found.", "applet-note"));
+                return;
             }
 
             if !state.powered {
@@ -743,6 +675,8 @@ pub fn bluetooth(hub: &Rc<Hub>) -> gtk::Widget {
 
     let (bt, r) = (hub.bt.clone(), rebuild);
 
+    // Nothing runs while the popup is closed: the Bluetooth service only
+    // watches BlueZ and discovers between these two calls.
     popover.connect_show(move |_| {
         bt.begin_discovery();
         r();

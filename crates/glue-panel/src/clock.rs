@@ -1,0 +1,206 @@
+//! The clock module: an icon on the panel that shows no time itself; a click
+//! opens a popup with the date and the time, live down to the second.
+
+use crate::ui::{self, Indicator};
+use gtk::glib;
+use gtk::prelude::*;
+use std::cell::Cell;
+use std::rc::Rc;
+use std::time::Duration;
+
+// English names, to go with the English ordinal suffix of the day.
+const MONTHS: [&str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
+
+struct Clock {
+    popover: gtk::Popover,
+    time: gtk::Label,
+    date: gtk::Label,
+    /// The pending update, only set while the popup is open. Cleared by the
+    /// timer itself when it fires, so a source is never removed twice.
+    timer: Cell<Option<glib::SourceId>>,
+}
+
+/// The clock indicator for the right side of the panel.
+pub fn clock() -> gtk::Widget {
+    let ind = Indicator::new(true);
+    ind.button.add_css_class("clock");
+    ind.label.set_visible(false);
+    ind.button.set_tooltip_text(Some("Date and time"));
+
+    ind.icon.set_icon_name(Some(ui::pick_icon(&[
+        "preferences-system-time-symbolic",
+        "clock-symbolic",
+        "appointment-soon-symbolic",
+        "x-office-calendar-symbolic",
+        "preferences-system-time",
+    ])));
+
+    let popover = gtk::Popover::new();
+    popover.set_parent(&ind.button);
+    popover.set_has_arrow(false);
+    popover.set_position(gtk::PositionType::Top);
+    popover.add_css_class("glue-applet");
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 4);
+    let time = gtk::Label::new(None);
+    time.add_css_class("clock-time");
+    content.append(&time);
+    let date = gtk::Label::new(None);
+    date.add_css_class("clock-date");
+    content.append(&date);
+    popover.set_child(Some(&content));
+
+    let clock = Rc::new(Clock {
+        popover: popover.clone(),
+        time,
+        date,
+        timer: Cell::new(None),
+    });
+
+    let weak = Rc::downgrade(&clock);
+
+    popover.connect_show(move |_| {
+        if let Some(clock) = weak.upgrade() {
+            clock.stop();
+            clock.tick();
+        }
+    });
+
+    let weak = Rc::downgrade(&clock);
+
+    // Nothing runs while the popup is closed: no timer, no time lookups.
+    popover.connect_closed(move |_| {
+        if let Some(clock) = weak.upgrade() {
+            clock.stop();
+        }
+    });
+
+    // The click handler owns the clock; the popup only refers back weakly.
+    ind.button.connect_clicked(move |_| clock.popover.popup());
+
+    ind.button.upcast()
+}
+
+impl Clock {
+    /// Cancel the pending update, if any.
+    fn stop(&self) {
+        if let Some(timer) = self.timer.take() {
+            timer.remove();
+        }
+    }
+
+    /// Show the current date and time, then come back at the start of the
+    /// next second. Runs from the popup opening until `stop`.
+    fn tick(self: &Rc<Self>) {
+        let wait_ms = match glib::DateTime::now_local() {
+            Ok(now) => {
+                self.time
+                    .set_text(&format_time(now.hour(), now.minute(), now.second()));
+
+                self.date
+                    .set_text(&format_date(now.day_of_month(), now.month(), now.year()));
+
+                // Aim just past the second boundary, so the display neither
+                // drifts nor skips a second.
+                (1_000_000 - now.microsecond().clamp(0, 999_999)) as u64 / 1000 + 5
+            }
+            Err(e) => {
+                log::warn!("clock: cannot read the local time: {e}");
+                1000
+            }
+        };
+
+        let weak = Rc::downgrade(self);
+
+        let timer = glib::timeout_add_local_once(Duration::from_millis(wait_ms), move || {
+            let Some(clock) = weak.upgrade() else {
+                return;
+            };
+
+            // This source is done; forget it so `stop` does not remove it.
+            clock.timer.set(None);
+
+            // Backstop in case the popup went away without a close signal.
+            if clock.popover.is_visible() {
+                clock.tick();
+            }
+        });
+
+        self.timer.set(Some(timer));
+    }
+}
+
+/// English ordinal suffix of a day of the month: 1st, 2nd, 3rd, 4th, 11th...
+fn ordinal(day: i32) -> &'static str {
+    match (day % 10, day % 100) {
+        (_, 11..=13) => "th",
+        (1, _) => "st",
+        (2, _) => "nd",
+        (3, _) => "rd",
+        _ => "th",
+    }
+}
+
+/// "26th October 2026". `month` is 1 to 12.
+fn format_date(day: i32, month: i32, year: i32) -> String {
+    let name = usize::try_from(month - 1)
+        .ok()
+        .and_then(|m| MONTHS.get(m))
+        .copied()
+        .unwrap_or("?");
+
+    format!("{day}{} {name} {year}", ordinal(day))
+}
+
+/// "1:32:33 pm", from a 24-hour time.
+fn format_time(hour: i32, minute: i32, second: i32) -> String {
+    let suffix = if hour < 12 { "am" } else { "pm" };
+
+    let hour12 = match hour % 12 {
+        0 => 12,
+        h => h,
+    };
+
+    format!("{hour12}:{minute:02}:{second:02} {suffix}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dates() {
+        assert_eq!(format_date(26, 10, 2026), "26th October 2026");
+        assert_eq!(format_date(1, 1, 2027), "1st January 2027");
+        assert_eq!(format_date(2, 2, 2027), "2nd February 2027");
+        assert_eq!(format_date(3, 3, 2027), "3rd March 2027");
+        assert_eq!(format_date(11, 4, 2027), "11th April 2027");
+        assert_eq!(format_date(12, 5, 2027), "12th May 2027");
+        assert_eq!(format_date(13, 6, 2027), "13th June 2027");
+        assert_eq!(format_date(21, 7, 2027), "21st July 2027");
+        assert_eq!(format_date(22, 8, 2027), "22nd August 2027");
+        assert_eq!(format_date(23, 12, 2027), "23rd December 2027");
+        assert_eq!(format_date(31, 12, 2027), "31st December 2027");
+    }
+
+    #[test]
+    fn times() {
+        assert_eq!(format_time(13, 32, 33), "1:32:33 pm");
+        assert_eq!(format_time(0, 5, 9), "12:05:09 am");
+        assert_eq!(format_time(12, 0, 0), "12:00:00 pm");
+        assert_eq!(format_time(9, 59, 59), "9:59:59 am");
+        assert_eq!(format_time(23, 59, 59), "11:59:59 pm");
+    }
+}

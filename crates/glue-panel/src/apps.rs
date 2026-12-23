@@ -286,21 +286,47 @@ impl Apps {
                 return;
             }
 
-            let path = pinned_path();
-
-            if let Some(dir) = path.parent() {
-                let _ = std::fs::create_dir_all(dir);
-            }
-
-            let mut text = list.join("\n");
-            text.push('\n');
-
-            if let Err(e) = std::fs::write(&path, text) {
-                log::warn!("cannot save pinned apps to {}: {e}", path.display());
-            }
+            save_pinned(&list);
         }
 
         self.pinned_changed.emit();
+    }
+
+    /// Move a pinned app to the place `to` has in the list right now.
+    pub fn move_pinned(&self, id: &str, to: usize) {
+        {
+            let mut list = self.pinned.borrow_mut();
+
+            let Some(from) = list.iter().position(|p| p == id) else {
+                return;
+            };
+
+            if from == to || to >= list.len() {
+                return;
+            }
+
+            let entry = list.remove(from);
+            list.insert(to, entry);
+            save_pinned(&list);
+        }
+
+        self.pinned_changed.emit();
+    }
+}
+
+/// Write the pinned list to the state directory.
+fn save_pinned(list: &[String]) {
+    let path = pinned_path();
+
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+
+    let mut text = list.join("\n");
+    text.push('\n');
+
+    if let Err(e) = std::fs::write(&path, text) {
+        log::warn!("cannot save pinned apps to {}: {e}", path.display());
     }
 }
 

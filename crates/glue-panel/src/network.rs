@@ -1,7 +1,12 @@
 //! Wi-Fi through NetworkManager's D-Bus API.
+//!
+//! Everything here is on demand: the bus is only watched, queried and asked
+//! to scan while an applet popup is open (`begin_scan` .. `end_scan`). With
+//! every popup closed there are no signal subscriptions, timers or refreshes.
 
 use crate::dbus::{self, Props};
 use crate::util::{Debounce, Signal};
+use gtk::glib;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -20,6 +25,9 @@ const CONNECTION: &str = "org.freedesktop.NetworkManager.Settings.Connection";
 const KEY_MGMT_PSK: u32 = 0x100;
 const KEY_MGMT_8021X: u32 = 0x200;
 const KEY_MGMT_SAE: u32 = 0x400;
+
+/// How often to ask for a fresh scan while an applet is open.
+const RESCAN_SECS: u32 = 8;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Security {
@@ -69,8 +77,15 @@ pub struct Network {
     conn: RefCell<Option<Connection>>,
     device: RefCell<Option<String>>,
     state: RefCell<NetState>,
-    /// Access points are only listed while an applet is open.
+    /// Number of open applets. Nothing runs while this is zero.
     scanning: Cell<u32>,
+    /// Bumped every time the first applet opens, so work started for an
+    /// earlier opening can tell that it is stale.
+    session: Cell<u64>,
+    /// `state` has been read from NetworkManager since the applet opened.
+    loaded: Cell<bool>,
+    /// Signal listeners and the rescan timer; they only live while open.
+    watchers: RefCell<Vec<glib::JoinHandle<()>>>,
     pub message: RefCell<Option<String>>,
     pub changed: Signal,
     debounce: RefCell<Option<Rc<Debounce>>>,
@@ -105,12 +120,17 @@ fn security_of(props: &Props) -> Security {
 }
 
 impl Network {
+    /// Create the service. It stays idle (no bus connection, no listeners)
+    /// until an applet opens.
     pub fn new() -> Rc<Network> {
         let net = Rc::new(Network {
             conn: RefCell::new(None),
             device: RefCell::new(None),
             state: RefCell::new(NetState::default()),
             scanning: Cell::new(0),
+            session: Cell::new(0),
+            loaded: Cell::new(false),
+            watchers: RefCell::new(Vec::new()),
             message: RefCell::new(None),
             changed: Signal::default(),
             debounce: RefCell::new(None),
@@ -124,62 +144,7 @@ impl Network {
             }
         });
 
-        *net.debounce.borrow_mut() = Some(debounce.clone());
-        let weak = Rc::downgrade(&net);
-
-        crate::util::spawn(async move {
-            let conn = match Connection::system().await {
-                Ok(c) => c,
-                Err(e) => {
-                    log::warn!("network: no system bus: {e}");
-                    return;
-                }
-            };
-
-            if let Some(net) = weak.upgrade() {
-                *net.conn.borrow_mut() = Some(conn.clone());
-            }
-
-            // Anything NetworkManager reports as changed triggers a refresh;
-            // bursts are collapsed by the debounce.
-            for (iface, member) in [
-                ("org.freedesktop.DBus.Properties", Some("PropertiesChanged")),
-                (NM, None),
-                (WIRELESS, None),
-                (SETTINGS, None),
-            ] {
-                if let Ok(stream) = dbus::signals(&conn, Some(NM), iface, member, None).await {
-                    let d = debounce.clone();
-                    crate::util::spawn(dbus::for_each(stream, move |_| d.trigger()));
-                }
-            }
-
-            // NetworkManager starting or stopping.
-            if let Ok(stream) = dbus::signals(
-                &conn,
-                Some("org.freedesktop.DBus"),
-                "org.freedesktop.DBus",
-                Some("NameOwnerChanged"),
-                None,
-            )
-            .await
-            {
-                let d = debounce.clone();
-
-                crate::util::spawn(dbus::for_each(stream, move |msg| {
-                    if msg
-                        .body()
-                        .deserialize::<(String, String, String)>()
-                        .is_ok_and(|(n, _, _)| n == NM)
-                    {
-                        d.trigger();
-                    }
-                }));
-            }
-
-            debounce.trigger();
-        });
-
+        *net.debounce.borrow_mut() = Some(debounce);
         net
     }
 
@@ -193,16 +158,167 @@ impl Network {
         }
     }
 
+    /// Whether `state` is current. False from the moment an applet opens
+    /// until NetworkManager has answered, and always while none is open.
+    pub fn loaded(&self) -> bool {
+        self.loaded.get()
+    }
+
+    /// True while the applet opening numbered `session` is still open.
+    fn in_session(&self, session: u64) -> bool {
+        self.scanning.get() > 0 && self.session.get() == session
+    }
+
     /// An applet opened: list access points and keep the list fresh.
     pub fn begin_scan(self: &Rc<Self>) {
         self.scanning.set(self.scanning.get() + 1);
         *self.message.borrow_mut() = None;
-        self.request_scan();
-        self.trigger();
+
+        // Another applet is already open and everything is running.
+        if self.scanning.get() > 1 {
+            self.request_scan();
+            return;
+        }
+
+        self.session.set(self.session.get() + 1);
+        let this = self.clone();
+        crate::util::spawn(async move { this.watch().await });
     }
 
+    /// An applet closed. When it was the last one, stop everything.
     pub fn end_scan(&self) {
-        self.scanning.set(self.scanning.get().saturating_sub(1));
+        let open = self.scanning.get().saturating_sub(1);
+        self.scanning.set(open);
+
+        if open > 0 {
+            return;
+        }
+
+        // Aborting a listener drops its stream, which also removes the
+        // match rule from the bus, so no more signals are delivered.
+        for watcher in self.watchers.borrow_mut().drain(..) {
+            watcher.abort();
+        }
+
+        // Nobody keeps this current from here on, so do not keep it around.
+        self.loaded.set(false);
+        *self.state.borrow_mut() = NetState::default();
+    }
+
+    /// The system bus connection, made the first time an applet opens.
+    async fn connection(&self) -> Option<Connection> {
+        let cached = self.conn.borrow().clone();
+
+        if cached.is_some() {
+            return cached;
+        }
+
+        match Connection::system().await {
+            Ok(conn) => {
+                *self.conn.borrow_mut() = Some(conn.clone());
+                Some(conn)
+            }
+            Err(e) => {
+                log::warn!("network: no system bus: {e}");
+                None
+            }
+        }
+    }
+
+    /// Runs when the first applet opens: listen for changes, load the state
+    /// and scan, until `end_scan` tears the listeners down again.
+    async fn watch(self: Rc<Self>) {
+        let session = self.session.get();
+
+        let Some(conn) = self.connection().await else {
+            // Show the applet as "not available" instead of loading forever.
+            if self.in_session(session) {
+                self.loaded.set(true);
+                self.changed.emit();
+            }
+
+            return;
+        };
+
+        let Some(debounce) = self.debounce.borrow().clone() else {
+            return;
+        };
+
+        let mut watchers = Vec::new();
+
+        // Anything NetworkManager reports as changed triggers a refresh;
+        // bursts are collapsed by the debounce.
+        for (iface, member) in [
+            ("org.freedesktop.DBus.Properties", Some("PropertiesChanged")),
+            (NM, None),
+            (WIRELESS, None),
+            (SETTINGS, None),
+        ] {
+            if let Ok(stream) = dbus::signals(&conn, Some(NM), iface, member, None).await {
+                let d = debounce.clone();
+                watchers.push(glib::spawn_future_local(dbus::for_each(
+                    stream,
+                    move |_| d.trigger(),
+                )));
+            }
+        }
+
+        // NetworkManager starting or stopping.
+        if let Ok(stream) = dbus::signals(
+            &conn,
+            Some("org.freedesktop.DBus"),
+            "org.freedesktop.DBus",
+            Some("NameOwnerChanged"),
+            None,
+        )
+        .await
+        {
+            let d = debounce.clone();
+
+            watchers.push(glib::spawn_future_local(dbus::for_each(
+                stream,
+                move |msg| {
+                    if msg
+                        .body()
+                        .deserialize::<(String, String, String)>()
+                        .is_ok_and(|(n, _, _)| n == NM)
+                    {
+                        d.trigger();
+                    }
+                },
+            )));
+        }
+
+        let weak = Rc::downgrade(&self);
+
+        watchers.push(glib::spawn_future_local(async move {
+            loop {
+                glib::timeout_future_seconds(RESCAN_SECS).await;
+
+                let Some(net) = weak.upgrade() else {
+                    break;
+                };
+
+                net.request_scan();
+            }
+        }));
+
+        // The applet closed (and maybe reopened) while subscribing.
+        if !self.in_session(session) {
+            for watcher in watchers {
+                watcher.abort();
+            }
+
+            return;
+        }
+
+        self.watchers.borrow_mut().extend(watchers);
+        self.clone().refresh().await;
+
+        // The scan needs the Wi-Fi device, which the refresh just found.
+        if self.in_session(session) {
+            self.request_scan();
+        }
     }
 
     pub fn request_scan(self: &Rc<Self>) {
@@ -221,6 +337,14 @@ impl Network {
     }
 
     async fn refresh(self: Rc<Self>) {
+        let session = self.session.get();
+
+        // Late triggers (a debounce still pending, an action finishing)
+        // must not wake anything up once the applets are closed.
+        if !self.in_session(session) {
+            return;
+        }
+
         let Some(conn) = self.conn.borrow().clone() else {
             return;
         };
@@ -262,65 +386,71 @@ impl Network {
                     }
                 }
 
-                if self.scanning.get() > 0 {
-                    let known = self.known_networks(&conn).await;
-                    let mut by_ssid: HashMap<String, AccessPoint> = HashMap::new();
+                let known = self.known_networks(&conn).await;
+                let mut by_ssid: HashMap<String, AccessPoint> = HashMap::new();
 
-                    for path in dbus::p_paths(&wireless, "AccessPoints") {
-                        let Ok(ap) = dbus::get_all(&conn, NM, &path, AP).await else {
-                            continue;
-                        };
+                for path in dbus::p_paths(&wireless, "AccessPoints") {
+                    let Ok(ap) = dbus::get_all(&conn, NM, &path, AP).await else {
+                        continue;
+                    };
 
-                        let Some(ssid) = dbus::p_bytes(&ap, "Ssid")
-                            .map(|b| String::from_utf8_lossy(&b).into_owned())
-                        else {
-                            continue;
-                        };
+                    let Some(ssid) = dbus::p_bytes(&ap, "Ssid")
+                        .map(|b| String::from_utf8_lossy(&b).into_owned())
+                    else {
+                        continue;
+                    };
 
-                        if ssid.is_empty() {
-                            continue;
-                        }
-
-                        let entry = AccessPoint {
-                            known: known.get(&ssid).cloned(),
-                            active: active.as_deref() == Some(path.as_str()),
-                            strength: dbus::p_u32(&ap, "Strength").unwrap_or(0),
-                            security: security_of(&ap),
-                            ssid: ssid.clone(),
-                            path,
-                        };
-
-                        // One row per network name: the connected access
-                        // point wins, otherwise the strongest.
-                        match by_ssid.get(&ssid) {
-                            Some(old)
-                                if old.active
-                                    || (!entry.active && old.strength >= entry.strength) => {}
-                            _ => {
-                                by_ssid.insert(ssid, entry);
-                            }
-                        }
+                    if ssid.is_empty() {
+                        continue;
                     }
 
-                    let mut aps: Vec<AccessPoint> = by_ssid.into_values().collect();
+                    let entry = AccessPoint {
+                        known: known.get(&ssid).cloned(),
+                        active: active.as_deref() == Some(path.as_str()),
+                        strength: dbus::p_u32(&ap, "Strength").unwrap_or(0),
+                        security: security_of(&ap),
+                        ssid: ssid.clone(),
+                        path,
+                    };
 
-                    aps.sort_by(|a, b| {
-                        (b.active, b.known.is_some(), b.strength, &a.ssid).cmp(&(
-                            a.active,
-                            a.known.is_some(),
-                            a.strength,
-                            &b.ssid,
-                        ))
-                    });
-
-                    new.aps = aps;
+                    // One row per network name: the connected access
+                    // point wins, otherwise the strongest.
+                    match by_ssid.get(&ssid) {
+                        Some(old)
+                            if old.active || (!entry.active && old.strength >= entry.strength) => {}
+                        _ => {
+                            by_ssid.insert(ssid, entry);
+                        }
+                    }
                 }
+
+                let mut aps: Vec<AccessPoint> = by_ssid.into_values().collect();
+
+                aps.sort_by(|a, b| {
+                    (b.active, b.known.is_some(), b.strength, &a.ssid).cmp(&(
+                        a.active,
+                        a.known.is_some(),
+                        a.strength,
+                        &b.ssid,
+                    ))
+                });
+
+                new.aps = aps;
             }
+        }
+
+        // Closed while the queries above were in flight: drop the result.
+        if !self.in_session(session) {
+            return;
         }
 
         *self.device.borrow_mut() = wifi_device;
 
-        if *self.state.borrow() != new {
+        // The first answer after opening is always announced, even when it
+        // matches the empty state, so the applet can stop showing "loading".
+        let first = !self.loaded.replace(true);
+
+        if first || *self.state.borrow() != new {
             *self.state.borrow_mut() = new;
             self.changed.emit();
         }

@@ -47,6 +47,9 @@ pub struct State {
     /// Problem with config.toml, if any (defaults are in use then).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub config_error: Option<String>,
+    /// Counts the reloads of config.toml, so clients can re-read it too.
+    #[serde(default)]
+    pub config_serial: u32,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

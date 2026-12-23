@@ -23,7 +23,23 @@ esac
 
 # Re-run inside the dev shell unless we already are in one.
 if [ -z "${IN_NIX_SHELL:-}" ]; then
-    exec nix develop "$root" --command "$root/scripts/dev-session" "$profile"
+    GLUE_USER_SHELL=${SHELL:-} exec nix develop "$root" --command "$root/scripts/dev-session" "$profile"
+fi
+
+# `nix develop` points SHELL at its own non-interactive bash (no readline,
+# so prompts show literal \[\] escapes). Terminals started in the session
+# launch $SHELL, so put the user's real shell back: the one saved before
+# entering the dev shell, or else the login shell from passwd.
+user_shell=${GLUE_USER_SHELL:-}
+unset GLUE_USER_SHELL
+
+if [ -z "$user_shell" ]; then
+    user_shell=$(getent passwd "$(id -un)" 2>/dev/null | cut -d: -f7)
+fi
+
+if [ -n "$user_shell" ] && [ -x "$user_shell" ]; then
+    SHELL=$user_shell
+    export SHELL
 fi
 
 cd "$root"

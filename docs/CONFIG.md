@@ -18,8 +18,9 @@ font_size = 19
   file has an error, glue uses the defaults for everything and the panel shows
   a **Config** warning whose tooltip names the problem. Logs say the same.
 - Apply changes: `gluectl reload` or **Super + Shift + R** for the window
-  manager. Panel settings (`[panel]`) need a panel restart: `pkill glue-panel`
-  (the session starts it again).
+  manager and the desktop (`[desktop]`: wallpapers, color). Panel settings
+  (`[panel]`) need a panel restart: `pkill glue-panel` (the session starts
+  it again).
 
 Colors are written `"#rrggbb"` or `"#rrggbbaa"` (the last pair is opacity).
 
@@ -43,13 +44,23 @@ Colors are written `"#rrggbb"` or `"#rrggbbaa"` (the last pair is opacity).
 | `border_focused`   | `"#4c9df3"` | Border color of the focused window. |
 | `border_unfocused` | `"#3b3f47"` | Border color of all other windows. |
 | `gap`              | `0`         | Space in pixels around snapped windows (between them and around the screen edge). |
+| `titlebar_height`  | `30`        | Height in pixels of the title bar drawn for windows that leave decoration to the desktop; `0` turns title bars off. |
+| `titlebar_font`    | `"sans-serif"` | Title font as a Pango font description, e.g. `"Inter"` or `"Noto Sans Bold 11"`. Without a size the text scales with the height. |
+| `titlebar_background` | `"#17191d"` | Title bar color. |
+| `titlebar_foreground` | `"#e8eaed"` | Title and button color; dimmed on unfocused windows. |
+
+Applications are asked not to draw a header of their own. Those that comply
+(most Qt applications, terminals, mpv, ...) get the title bar: drag it to move
+the window, double-click it to maximize or restore, and use its buttons to
+minimize, maximize and close. Drag the window's edges or corners to resize it. Applications that insist on their own header
+(GTK/GNOME ones, for example) keep it and get no second bar.
 
 ## `[snap]`
 
 | Key              | Default       | Meaning |
 |------------------|---------------|---------|
 | `edge_threshold` | `16`          | How close (px) the pointer must get to a screen edge during a drag to snap. |
-| `corner_size`    | `240`         | How far (px) from a screen corner, along either edge, still means "corner" (quarter) rather than "half". |
+| `corner_size`    | `200`         | How far (px) from a screen corner, along either edge, still means "corner" (quarter) rather than "half". |
 | `preview_color`  | `"#4c9df340"` | Fill of the rectangle previewing where the window will land. |
 | `magnet`         | `12`          | While moving or resizing a window, its edges stick to the screen edges and the panel when within this many px. `0` turns it off. |
 | `top_maximizes`  | `false`       | `true`: dragging to the top edge maximizes instead of snapping to the top half. |
@@ -171,21 +182,37 @@ its keys to `"none"`.
 | `volume_step`    | `1`     | Percent per mouse-wheel notch on the volume indicator. |
 | `volume_max`     | `100`   | Highest volume the wheel goes to, in percent (up to 200 to allow amplification). |
 | `mixer_command`  | `""`    | Run on middle click on the volume indicator, e.g. `"pavucontrol"`. Left click toggles mute. |
-| `modules`        | `["tray", "layout", "wifi", "bluetooth", "volume"]` | What appears on the right side, in order. Remove entries to hide them. |
+| `modules`        | `["tray", "layout", "wifi", "bluetooth", "clock", "volume"]` | What appears on the right side, in order. Remove entries to hide them. Available: `tray`, `layout`, `wifi`, `bluetooth`, `clock`, `volume`. |
+| `workspace_indicator` | `true` | Briefly show the workspace numbers, with the new one highlighted, in the middle of the monitor when its workspace changes. |
 | `accent`         | `"#4c9df3"` | Accent color (active task, highlights). |
 | `background`     | `"#17191d"` | Panel background. |
 | `foreground`     | `"#e8eaed"` | Panel text and icons. |
 
-The Wi-Fi and Bluetooth indicators hide themselves on machines without
-NetworkManager / a Bluetooth adapter, the layout indicator when only one
-layout is configured.
+The layout indicator hides itself when only one layout is configured. The
+Wi-Fi and Bluetooth indicators are always shown (they do not look at
+NetworkManager / BlueZ until clicked); remove them from `modules` on machines
+without Wi-Fi or Bluetooth.
+
+## `[desktop]`
+
+| Key              | Default     | Meaning |
+|------------------|-------------|---------|
+| `wallpaper`      | `""`        | Image file shown on every monitor (PNG, JPEG, WebP, SVG, ... whatever gdk-pixbuf can load). `~/` is your home directory. Empty shows the plain `color`. |
+| `wallpaper_<N>`  | not set     | Wallpaper of workspace N only, e.g. `wallpaper_3 = "~/Pictures/forest.jpg"`; the other workspaces keep `wallpaper`. `""` gives that workspace the plain `color`. |
+| `wallpaper_mode` | `"fill"`    | `fill`: cover the monitor, cropping what does not fit. `fit`: show the whole image, with bars in `color`. `stretch`: distort it to the monitor's shape. |
+| `color`          | `"#101216"` | Desktop color without a wallpaper, and behind one that leaves bars. |
+
+The desktop is drawn by glue-panel. A click on it closes any open panel menu.
+This section is re-read on `reload` (and when gluewm restarts), so changing
+a wallpaper needs no panel restart.
 
 ### Further styling
 
 `~/.config/glue/panel.css` is loaded after the built-in style, so any GTK CSS
 there wins. Useful selectors: `window.glue-panel`, `button.task`,
 `button.task.active`, `button.indicator`, `button.indicator.volume`,
-`button.tray-item`, `popover.glue-menu`, `popover.glue-applet`.
+`button.indicator.clock`, `.clock-time`, `.clock-date`, `button.tray-item`, `popover.glue-menu`, `popover.glue-applet`,
+`window.glue-desktop`.
 
 ---
 

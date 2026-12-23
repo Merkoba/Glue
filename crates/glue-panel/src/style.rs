@@ -1,6 +1,6 @@
 //! The panel's stylesheet, generated from the configuration.
 
-use glue_common::config::{Color, Panel};
+use glue_common::config::{Color, Config};
 
 fn alpha(c: Color, a: f64) -> String {
     format!("rgba({}, {}, {}, {a})", c.r, c.g, c.b)
@@ -43,6 +43,8 @@ button.task:hover .task-body { background-color: @FG_08@; }
 button.task.active .task-body { background-color: @ACCENT_22@; }
 button.task.active:hover .task-body { background-color: @ACCENT_30@; }
 button.task.minimized image.task-icon { opacity: 0.45; }
+button.task.dragging .task-body { background-color: @ACCENT_22@; }
+button.task.dragging image.task-icon { opacity: 0.6; }
 .task-line { min-height: 3px; min-width: 0; border-radius: 2px; margin-bottom: 1px; }
 button.task.running .task-line { min-width: 12px; background-color: @FG_35@; }
 button.task.active .task-line { min-width: 30px; background-color: @ACCENT@; }
@@ -105,6 +107,29 @@ popover.glue-applet button.row-extra { min-width: 44px; min-height: 44px; paddin
 .applet-note { opacity: 0.65; padding: 6px 4px; }
 .applet-error { color: #ff7b72; padding: 6px 4px; }
 
+/* Clock popup; tabular digits keep it from changing width every second. */
+.clock-time { font-size: @FONT_HUGE@px; font-weight: bold; font-feature-settings: "tnum"; padding: 0 12px; }
+.clock-date { opacity: 0.75; padding: 0 12px 2px 12px; }
+
+/* Workspace switch indicator */
+window.glue-osd { background: transparent; }
+.osd-box {
+  background-color: @RAISED@;
+  border-radius: 16px;
+  border: 1px solid @FG_12@;
+  padding: 12px;
+}
+.osd-cell {
+  min-width: 64px;
+  min-height: 64px;
+  margin: 0 4px;
+  border-radius: 10px;
+  font-size: @FONT_HUGE@px;
+  font-weight: bold;
+  color: @FG_35@;
+}
+.osd-cell.current { background-color: @ACCENT@; color: @FG@; }
+
 /* Password prompt */
 window.glue-dialog { background: transparent; font-size: @FONT@px; color: @FG@; }
 .dialog-box {
@@ -117,7 +142,8 @@ window.glue-dialog { background: transparent; font-size: @FONT@px; color: @FG@; 
 .dialog-box button { padding: 0 20px; border-radius: 8px; }
 "#;
 
-pub fn css(panel: &Panel) -> String {
+pub fn css(cfg: &Config) -> String {
+    let panel = &cfg.panel;
     let fg = panel.foreground;
     let accent = panel.accent;
 
@@ -132,6 +158,7 @@ pub fn css(panel: &Panel) -> String {
         .replace("@ACCENT_22@", &alpha(accent, 0.22))
         .replace("@ACCENT_30@", &alpha(accent, 0.30))
         .replace("@ACCENT@", &accent.css())
+        .replace("@FONT_HUGE@", &(panel.font_size * 2).to_string())
         .replace("@FONT_BIG@", &(panel.font_size + 3).to_string())
         .replace("@FONT_SMALL@", &(panel.font_size - 2).max(8).to_string())
         .replace("@FONT@", &panel.font_size.to_string())

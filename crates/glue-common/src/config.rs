@@ -21,6 +21,7 @@ pub struct Config {
     pub input: Input,
     pub bindings: BTreeMap<String, String>,
     pub panel: Panel,
+    pub desktop: Desktop,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -40,6 +41,12 @@ pub struct Appearance {
     pub border_focused: Color,
     pub border_unfocused: Color,
     pub gap: i32,
+    /// Height of the title bar given to windows without one of their own;
+    /// 0 turns title bars off.
+    pub titlebar_height: i32,
+    pub titlebar_font: String,
+    pub titlebar_background: Color,
+    pub titlebar_foreground: Color,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -105,9 +112,89 @@ pub struct Panel {
     pub volume_max: u32,
     pub mixer_command: String,
     pub modules: Vec<String>,
+    /// Briefly show the new workspace in the middle of the monitor on a switch.
+    pub workspace_indicator: bool,
     pub accent: Color,
     pub background: Color,
     pub foreground: Color,
+}
+
+/// The desktop behind all windows, drawn by glue-panel.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(try_from = "RawDesktop")]
+pub struct Desktop {
+    /// Image file; empty for the plain `color`.
+    pub wallpaper: String,
+    /// Overrides of `wallpaper` from the `wallpaper_<N>` keys, by zero-based
+    /// workspace. An empty file name means the plain `color`.
+    pub workspace_wallpapers: BTreeMap<u32, String>,
+    pub wallpaper_mode: WallpaperMode,
+    pub color: Color,
+}
+
+impl Desktop {
+    /// Image file for a (zero-based) workspace; empty for the plain `color`.
+    pub fn wallpaper_for(&self, workspace: u32) -> &str {
+        self.workspace_wallpapers
+            .get(&workspace)
+            .unwrap_or(&self.wallpaper)
+    }
+}
+
+/// `[desktop]` as written in the file. The `wallpaper_<N>` keys have no fixed
+/// names, so they are collected in `rest` and checked by hand; this replaces
+/// `deny_unknown_fields`, which serde cannot combine with `flatten`.
+#[derive(Deserialize)]
+struct RawDesktop {
+    wallpaper: String,
+    wallpaper_mode: WallpaperMode,
+    color: Color,
+    #[serde(flatten)]
+    rest: BTreeMap<String, toml::Value>,
+}
+
+impl TryFrom<RawDesktop> for Desktop {
+    type Error = String;
+
+    fn try_from(raw: RawDesktop) -> Result<Desktop, String> {
+        let mut workspace_wallpapers = BTreeMap::new();
+
+        for (key, value) in raw.rest {
+            let number = key
+                .strip_prefix("wallpaper_")
+                .and_then(|n| n.parse::<u32>().ok())
+                .ok_or_else(|| format!("unknown field `{key}` in [desktop]"))?;
+
+            if number == 0 {
+                return Err(format!("`{key}` in [desktop]: workspaces start at 1"));
+            }
+
+            let toml::Value::String(file) = value else {
+                return Err(format!("`{key}` in [desktop] must be a string"));
+            };
+
+            workspace_wallpapers.insert(number - 1, file);
+        }
+
+        Ok(Desktop {
+            wallpaper: raw.wallpaper,
+            workspace_wallpapers,
+            wallpaper_mode: raw.wallpaper_mode,
+            color: raw.color,
+        })
+    }
+}
+
+/// How a wallpaper that does not match the monitor's shape is fitted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum WallpaperMode {
+    /// Cover the whole monitor, cropping what does not fit.
+    Fill,
+    /// Show the whole image, leaving bars in `color`.
+    Fit,
+    /// Distort the image to the monitor's shape.
+    Stretch,
 }
 
 /// An RGBA color parsed from "#rrggbb" or "#rrggbbaa".
@@ -251,6 +338,11 @@ impl Config {
         self.general.workspaces = self.general.workspaces.clamp(1, 32);
         self.appearance.border_width = self.appearance.border_width.clamp(0, 64);
         self.appearance.gap = self.appearance.gap.clamp(0, 256);
+        let titlebar = self.appearance.titlebar_height;
+
+        // Anything too small to hold the buttons means "off".
+        self.appearance.titlebar_height = if titlebar < 16 { 0 } else { titlebar.min(96) };
+
         self.snap.edge_threshold = self.snap.edge_threshold.clamp(1, 400);
         self.snap.corner_size = self.snap.corner_size.clamp(1, 2000);
         self.snap.magnet = self.snap.magnet.clamp(0, 200);
@@ -306,6 +398,22 @@ mod tests {
     #[test]
     fn unknown_key_is_an_error() {
         assert!(Config::from_user_str("[appearance]\nborder = 5\n").is_err());
+    }
+
+    #[test]
+    fn workspace_wallpapers() {
+        let c = Config::from_user_str(
+            "[desktop]\nwallpaper = \"a.png\"\nwallpaper_3 = \"c.png\"\nwallpaper_2 = \"\"\n",
+        )
+        .unwrap();
+
+        assert_eq!(c.desktop.wallpaper_for(0), "a.png");
+        assert_eq!(c.desktop.wallpaper_for(1), "");
+        assert_eq!(c.desktop.wallpaper_for(2), "c.png");
+        assert!(Config::from_user_str("[desktop]\nwallpaper_0 = \"a.png\"\n").is_err());
+        assert!(Config::from_user_str("[desktop]\nwallpaper_x = \"a.png\"\n").is_err());
+        assert!(Config::from_user_str("[desktop]\nwallpaper_1 = 5\n").is_err());
+        assert!(Config::from_user_str("[desktop]\nwalpaper = \"a.png\"\n").is_err());
     }
 
     #[test]
