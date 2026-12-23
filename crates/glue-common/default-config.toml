@@ -156,6 +156,8 @@ pointer_speed = 0.0
 
 # Session.
 "Super+Shift+r" = "reload"
+# Restart the panel (glue-session starts it again right away).
+"Super+Shift+p" = "spawn pkill -x glue-panel"
 "Super+Shift+e" = "exit"
 
 [panel]

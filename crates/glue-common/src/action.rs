@@ -105,10 +105,12 @@ pub enum Action {
 impl Action {
     pub fn parse(s: &str) -> Result<Action, String> {
         let s = s.trim();
+
         let (verb, arg) = match s.split_once(char::is_whitespace) {
             Some((v, a)) => (v, a.trim()),
             None => (s, ""),
         };
+
         let no_arg = |a: Action| {
             if arg.is_empty() {
                 Ok(a)
@@ -116,6 +118,7 @@ impl Action {
                 Err(format!("action '{verb}' takes no argument"))
             }
         };
+
         match verb {
             "" | "none" => no_arg(Action::None),
             "snap" => SnapZone::parse(arg)
@@ -166,13 +169,26 @@ mod tests {
 
     #[test]
     fn parse() {
-        assert_eq!(Action::parse("snap top-left"), Ok(Action::Snap(SnapZone::TopLeft)));
-        assert_eq!(Action::parse("workspace 2"), Ok(Action::Workspace(Direction::Index(1))));
-        assert_eq!(Action::parse("workspace next"), Ok(Action::Workspace(Direction::Next)));
+        assert_eq!(
+            Action::parse("snap top-left"),
+            Ok(Action::Snap(SnapZone::TopLeft))
+        );
+
+        assert_eq!(
+            Action::parse("workspace 2"),
+            Ok(Action::Workspace(Direction::Index(1)))
+        );
+
+        assert_eq!(
+            Action::parse("workspace next"),
+            Ok(Action::Workspace(Direction::Next))
+        );
+
         assert_eq!(
             Action::parse("spawn rofi -show drun"),
             Ok(Action::Spawn("rofi -show drun".into()))
         );
+
         assert!(Action::parse("workspace 0").is_err());
         assert!(Action::parse("close now").is_err());
         assert!(Action::parse("move-to-output 2").is_err());

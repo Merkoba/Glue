@@ -60,6 +60,7 @@ pub const EDGE_RIGHT: u32 = 8;
 
 /// Pointer travel before dragging a snapped window pulls it loose.
 const UNSNAP_DISTANCE: i32 = 12;
+
 /// Offset between windows that would otherwise open exactly on top of each other.
 const CASCADE_STEP: i32 = 36;
 
@@ -398,6 +399,7 @@ impl Wm {
         if w.minimized {
             return false;
         }
+
         match w.output.and_then(|o| self.output(o)) {
             Some(o) => w.sticky || w.workspace == o.workspace,
             None => false,
@@ -411,27 +413,34 @@ impl Wm {
     fn is_ancestor(&self, ancestor: Id, of: Id) -> bool {
         let mut cur = self.window(of).and_then(|w| w.parent);
         let mut guard = 0;
+
         while let Some(id) = cur {
             if id == ancestor {
                 return true;
             }
+
             guard += 1;
+
             if guard > 64 {
                 break;
             }
+
             cur = self.window(id).and_then(|w| w.parent);
         }
+
         false
     }
 
     fn root_of(&self, id: Id) -> Id {
         let mut cur = id;
+
         for _ in 0..64 {
             match self.window(cur).and_then(|w| w.parent) {
                 Some(p) if self.window(p).is_some() => cur = p,
                 _ => break,
             }
         }
+
         cur
     }
 
@@ -443,16 +452,29 @@ impl Wm {
     /// Ids bottom to top as they should be rendered.
     fn render_order(&self) -> Vec<Id> {
         let mut order: Vec<Id> = Vec::with_capacity(self.stack.len());
-        order.extend(self.stack.iter().copied().filter(|id| !self.effective_above(*id)));
-        order.extend(self.stack.iter().copied().filter(|id| self.effective_above(*id)));
+
+        order.extend(
+            self.stack
+                .iter()
+                .copied()
+                .filter(|id| !self.effective_above(*id)),
+        );
+
+        order.extend(
+            self.stack
+                .iter()
+                .copied()
+                .filter(|id| self.effective_above(*id)),
+        );
+
         order
     }
 
     fn top_visible_on(&self, output: Id) -> Option<Id> {
-        self.render_order()
-            .into_iter()
-            .rev()
-            .find(|id| self.window(*id).is_some_and(|w| w.output == Some(output) && self.is_visible(w)))
+        self.render_order().into_iter().rev().find(|id| {
+            self.window(*id)
+                .is_some_and(|w| w.output == Some(output) && self.is_visible(w))
+        })
     }
 
     /// Content rectangle a window should currently occupy.
@@ -460,7 +482,9 @@ impl Wm {
         let Some(out) = w.output.and_then(|o| self.output(o)) else {
             return w.float;
         };
+
         let work = out.work_area();
+
         match w.mode {
             Mode::Floating => w.float,
             Mode::Maximized => work,
@@ -471,6 +495,7 @@ impl Wm {
     fn snapped_rect(&self, work: Rect, zone: SnapZone) -> Rect {
         let gap = self.cfg.appearance.gap;
         let half = gap / 2;
+
         geom::zone_rect(work.inset(gap - half), zone)
             .inset(half)
             .inset(self.cfg.appearance.border_width)
@@ -482,7 +507,11 @@ impl Wm {
         let id = self.alloc_id();
         let node = proxy.get_node(&self.qh, ());
         let output = self.fallback_output();
-        let workspace = output.and_then(|o| self.output(o)).map_or(0, |o| o.workspace);
+
+        let workspace = output
+            .and_then(|o| self.output(o))
+            .map_or(0, |o| o.workspace);
+
         self.windows.push(Window {
             id,
             proxy,
@@ -505,6 +534,7 @@ impl Wm {
             resize_edges: None,
             sent: Sent::default(),
         });
+
         self.stack.push(id);
         self.stack_dirty = true;
         self.set_focus(Some(id));
@@ -514,39 +544,49 @@ impl Wm {
         let Some(pos) = self.windows.iter().position(|w| w.id == id) else {
             return;
         };
+
         let w = self.windows.remove(pos);
         w.node.destroy();
         w.proxy.destroy();
         self.stack.retain(|x| *x != id);
         self.pending_close.retain(|x| *x != id);
+
         for other in &mut self.windows {
             if other.parent == Some(id) {
                 other.parent = w.parent;
             }
         }
+
         for seat in &mut self.seats {
             if seat.hovered == Some(id) {
                 seat.hovered = None;
             }
+
             if seat.op.as_ref().is_some_and(|op| op.window() == id) {
                 seat.op = None;
                 seat.op_end_pending = true;
             }
+
             if seat.sent_focus == Some(Some(id)) {
                 seat.sent_focus = None;
             }
         }
+
         if self.preview.want.is_some_and(|(_, win)| win == id) {
             self.preview.want = None;
         }
+
         if self.focus == Some(id) {
             // Prefer handing focus back to the parent of a closed dialog.
             self.focus = w.parent.filter(|p| self.visible_id(*p));
+
             if let Some(p) = self.focus {
                 self.raise(p);
             }
+
             self.invalidate_focus();
         }
+
         self.stack_dirty = true;
     }
 
@@ -554,22 +594,29 @@ impl Wm {
         let Some(pos) = self.outputs.iter().position(|o| o.id == id) else {
             return;
         };
+
         let out = self.outputs.remove(pos);
+
         if let Some(layer) = out.layer {
             layer.destroy();
         }
+
         out.proxy.destroy();
+
         if self.active_output == Some(id) {
             self.active_output = self.outputs.first().map(|o| o.id);
         }
+
         if self.default_layer_output == Some(id) {
             self.default_layer_output = None;
         }
+
         for seat in &mut self.seats {
             if seat.pointer_output == Some(id) {
                 seat.pointer_output = None;
             }
         }
+
         // Windows are rehomed by `adopt_orphans` in the next manage sequence.
     }
 
@@ -577,16 +624,21 @@ impl Wm {
         let Some(pos) = self.seats.iter().position(|s| s.id == id) else {
             return;
         };
+
         let seat = self.seats.remove(pos);
+
         for b in seat.key_bindings {
             b.destroy();
         }
+
         for b in seat.pointer_bindings {
             b.destroy();
         }
+
         if let Some(layer) = seat.layer {
             layer.destroy();
         }
+
         seat.proxy.destroy();
     }
 
@@ -600,10 +652,13 @@ impl Wm {
     /// takes keyboard focus back from a non-exclusive layer surface.
     pub fn set_focus(&mut self, id: Option<Id>) {
         self.focus = id;
+
         if let Some(out) = id.and_then(|id| self.window(id)).and_then(|w| w.output) {
             self.active_output = Some(out);
         }
+
         self.invalidate_focus();
+
         if let Some(id) = id {
             self.leave_fullscreen_of_others(id);
         }
@@ -617,12 +672,16 @@ impl Wm {
         let Some(out) = self.window(focused).and_then(|w| w.output) else {
             return;
         };
+
         let ids: Vec<Id> = self
             .windows
             .iter()
-            .filter(|w| w.id != focused && w.fullscreen && w.output == Some(out) && self.is_visible(w))
+            .filter(|w| {
+                w.id != focused && w.fullscreen && w.output == Some(out) && self.is_visible(w)
+            })
             .map(|w| w.id)
             .collect();
+
         for id in ids {
             if !self.is_ancestor(id, focused) {
                 if let Some(w) = self.window_mut(id) {
@@ -635,15 +694,18 @@ impl Wm {
     /// Move a window, its parents and its dialogs to the top of the stack.
     pub fn raise(&mut self, id: Id) {
         let root = self.root_of(id);
+
         let group: Vec<Id> = self
             .stack
             .iter()
             .copied()
             .filter(|x| *x == root || self.is_ancestor(root, *x))
             .collect();
+
         if self.stack.ends_with(&group) {
             return;
         }
+
         self.stack.retain(|x| !group.contains(x));
         self.stack.extend(group);
         self.stack_dirty = true;
@@ -664,23 +726,29 @@ impl Wm {
     fn move_window_to_output(&mut self, id: Id, to: Id) {
         let Some(new) = self.output(to) else { return };
         let (new_work, new_ws) = (new.work_area(), new.workspace);
+
         let old_work = self
             .window(id)
             .and_then(|w| w.output)
             .and_then(|o| self.output(o))
             .map(|o| o.work_area());
+
         let border = self.cfg.appearance.border_width;
         let Some(w) = self.window_mut(id) else { return };
+
         if w.output == Some(to) {
             return;
         }
+
         if let Some(old) = old_work {
             w.float.x += new_work.x - old.x;
             w.float.y += new_work.y - old.y;
         }
+
         w.float = keep_reachable(w.float, new_work, border);
         w.output = Some(to);
         w.workspace = new_ws;
+
         // River needs a fresh fullscreen request naming the new output.
         w.sent.fullscreen = None;
     }
@@ -690,29 +758,36 @@ impl Wm {
         let Some(fallback) = self.fallback_output() else {
             return;
         };
+
         let orphans: Vec<Id> = self
             .windows
             .iter()
             .filter(|w| w.output.is_none_or(|o| self.output(o).is_none()))
             .map(|w| w.id)
             .collect();
+
         for id in orphans {
             let (work, ws) = {
                 let o = self.output(fallback).unwrap();
                 (o.work_area(), o.workspace)
             };
+
             let border = self.cfg.appearance.border_width;
             let count = self.cfg.general.workspaces;
+
             if let Some(w) = self.window_mut(id) {
                 let had_output = w.output.is_some();
                 w.output = Some(fallback);
+
                 // Keep the workspace number a window had on the lost monitor.
                 if !had_output || w.workspace >= count {
                     w.workspace = ws;
                 }
+
                 if w.placed {
                     w.float = keep_reachable(w.float, work, border);
                 }
+
                 w.sent.fullscreen = None;
             }
         }
@@ -720,9 +795,11 @@ impl Wm {
 
     fn clamp_workspaces(&mut self) {
         let count = self.cfg.general.workspaces;
+
         for o in &mut self.outputs {
             o.workspace = o.workspace.min(count - 1);
         }
+
         for w in &mut self.windows {
             w.workspace = w.workspace.min(count - 1);
         }
@@ -731,6 +808,7 @@ impl Wm {
     fn resolve_workspace(&self, current: u32, dir: Direction) -> u32 {
         let count = self.cfg.general.workspaces;
         let wrap = self.cfg.general.wrap_workspaces;
+
         match dir {
             Direction::Index(i) => i.min(count - 1),
             Direction::Next if current + 1 < count => current + 1,
@@ -742,19 +820,26 @@ impl Wm {
     }
 
     fn neighbour_output(&self, from: Id, dir: Direction) -> Option<Id> {
-        let mut ids: Vec<(i32, i32, Id)> =
-            self.outputs.iter().map(|o| (o.rect.x, o.rect.y, o.id)).collect();
+        let mut ids: Vec<(i32, i32, Id)> = self
+            .outputs
+            .iter()
+            .map(|o| (o.rect.x, o.rect.y, o.id))
+            .collect();
+
         if ids.len() < 2 {
             return None;
         }
+
         ids.sort();
         let pos = ids.iter().position(|(_, _, id)| *id == from)?;
         let n = ids.len();
+
         let next = match dir {
             Direction::Next => (pos + 1) % n,
             Direction::Prev => (pos + n - 1) % n,
             Direction::Index(i) => (i as usize).min(n - 1),
         };
+
         Some(ids[next].2)
     }
 
@@ -766,7 +851,10 @@ impl Wm {
 
     fn run_action(&mut self, action: Action, window: Option<Id>) {
         // Actions on a window apply to the given one, else the focused one.
-        let target = window.or(self.focus).filter(|id| self.window(*id).is_some());
+        let target = window
+            .or(self.focus)
+            .filter(|id| self.window(*id).is_some());
+
         match action {
             Action::None => {}
             Action::Snap(zone) => {
@@ -778,7 +866,16 @@ impl Wm {
             Action::Maximize => {
                 if let Some(id) = target {
                     let maximized = self.window(id).is_some_and(|w| w.mode == Mode::Maximized);
-                    self.set_mode(id, if maximized { Mode::Floating } else { Mode::Maximized });
+
+                    self.set_mode(
+                        id,
+                        if maximized {
+                            Mode::Floating
+                        } else {
+                            Mode::Maximized
+                        },
+                    );
+
                     self.raise(id);
                 }
             }
@@ -787,6 +884,7 @@ impl Wm {
                     if let Some(w) = self.window_mut(id) {
                         w.fullscreen = !w.fullscreen;
                     }
+
                     self.focus_and_raise(id);
                 }
             }
@@ -815,8 +913,10 @@ impl Wm {
                         .and_then(|w| w.output)
                         .and_then(|o| self.output(o))
                         .map_or(0, |o| o.workspace);
+
                     if let Some(w) = self.window_mut(id) {
                         w.sticky = !w.sticky;
+
                         // A window that stops being sticky stays where it is seen.
                         w.workspace = ws;
                     }
@@ -825,15 +925,18 @@ impl Wm {
             Action::Center => {
                 if let Some(id) = target {
                     self.set_mode(id, Mode::Floating);
+
                     let work = self
                         .window(id)
                         .and_then(|w| w.output)
                         .and_then(|o| self.output(o))
                         .map(|o| o.work_area());
+
                     if let (Some(work), Some(w)) = (work, self.window_mut(id)) {
                         w.float.x = work.x + (work.w - w.float.w) / 2;
                         w.float.y = work.y + (work.h - w.float.h) / 2;
                     }
+
                     self.raise(id);
                 }
             }
@@ -841,10 +944,12 @@ impl Wm {
                 if let Some(out) = self.fallback_output() {
                     let current = self.output(out).map_or(0, |o| o.workspace);
                     let next = self.resolve_workspace(current, dir);
+
                     if next != current {
                         if let Some(o) = self.output_mut(out) {
                             o.workspace = next;
                         }
+
                         let top = self.top_visible_on(out);
                         self.set_focus(top);
                         self.active_output = Some(out);
@@ -853,25 +958,34 @@ impl Wm {
             }
             Action::MoveToWorkspace(dir) => {
                 if let Some(id) = target {
-                    let Some(out) = self.window(id).and_then(|w| w.output) else { return };
+                    let Some(out) = self.window(id).and_then(|w| w.output) else {
+                        return;
+                    };
+
                     let current = self.output(out).map_or(0, |o| o.workspace);
                     let next = self.resolve_workspace(current, dir);
+
                     if next != current {
                         if let Some(w) = self.window_mut(id) {
                             w.workspace = next;
                         }
+
                         // Follow the window, as a taskbar-less move would
                         // otherwise make it vanish from view.
                         if let Some(o) = self.output_mut(out) {
                             o.workspace = next;
                         }
+
                         self.focus_and_raise(id);
                     }
                 }
             }
             Action::MoveToOutput(dir) => {
                 if let Some(id) = target {
-                    let Some(from) = self.window(id).and_then(|w| w.output) else { return };
+                    let Some(from) = self.window(id).and_then(|w| w.output) else {
+                        return;
+                    };
+
                     if let Some(to) = self.neighbour_output(from, dir) {
                         self.move_window_to_output(id, to);
                         self.focus_and_raise(id);
@@ -911,10 +1025,12 @@ impl Wm {
 
     fn minimize(&mut self, id: Id) {
         let out = self.window(id).and_then(|w| w.output);
+
         if let Some(w) = self.window_mut(id) {
             w.minimized = true;
             w.fullscreen = false;
         }
+
         if self.focus == Some(id) {
             let next = out.and_then(|o| self.top_visible_on(o));
             self.set_focus(next);
@@ -925,58 +1041,74 @@ impl Wm {
         let Some(w) = self.window_mut(id) else { return };
         w.minimized = false;
         let (out, ws, sticky) = (w.output, w.workspace, w.sticky);
+
         if let Some(o) = out.and_then(|o| self.output_mut(o)) {
             if !sticky {
                 o.workspace = ws;
             }
         }
+
         self.focus_and_raise(id);
     }
 
     fn cycle_focus(&mut self, step: i32) {
-        let Some(out) = self.fallback_output() else { return };
+        let Some(out) = self.fallback_output() else {
+            return;
+        };
+
         let mut ids: Vec<Id> = self
             .windows
             .iter()
             .filter(|w| w.output == Some(out) && self.is_visible(w))
             .map(|w| w.id)
             .collect();
+
         if ids.is_empty() {
             return;
         }
+
         ids.sort_unstable();
         let n = ids.len() as i32;
+
         let next = match self.focus.and_then(|f| ids.iter().position(|id| *id == f)) {
             Some(pos) => (pos as i32 + step).rem_euclid(n) as usize,
             None => 0,
         };
+
         self.focus_and_raise(ids[next]);
     }
 
     pub fn reload_config(&mut self) {
         let (cfg, error) = Config::load();
+
         if let Some(e) = &error {
             log::error!("config: {e}");
         }
+
         let keyboard_changed = cfg.keyboard != self.cfg.keyboard;
         self.cfg = cfg;
         self.config_error = error;
         self.clamp_workspaces();
+
         for seat in &mut self.seats {
             for b in seat.key_bindings.drain(..) {
                 b.destroy();
             }
+
             for b in seat.pointer_bindings.drain(..) {
                 b.destroy();
             }
+
             seat.bindings_built = false;
             seat.bindings_enabled = false;
             seat.theme_sent = false;
         }
+
         if keyboard_changed {
             self.layout = 0;
             self.rebuild_keymap();
         }
+
         self.apply_input_config();
         log::info!("configuration reloaded");
     }
@@ -985,19 +1117,26 @@ impl Wm {
 
     pub fn start_move(&mut self, seat_id: Id, window: Id) {
         let Some(w) = self.window(window) else { return };
+
         if w.fullscreen || !w.placed {
             return;
         }
+
         let start_rect = Rect {
             x: w.sent.pos.map_or(w.float.x, |p| p.0),
             y: w.sent.pos.map_or(w.float.y, |p| p.1),
             w: w.actual.map_or(w.float.w, |a| a.0),
             h: w.actual.map_or(w.float.h, |a| a.1),
         };
-        let Some(seat) = self.seat_mut(seat_id) else { return };
+
+        let Some(seat) = self.seat_mut(seat_id) else {
+            return;
+        };
+
         if seat.op.is_some() {
             return;
         }
+
         seat.op = Some(Op::Move {
             window,
             origin: (start_rect.x, start_rect.y),
@@ -1005,6 +1144,7 @@ impl Wm {
             start_rect,
             target: None,
         });
+
         seat.op_start_pending = true;
         self.focus_and_raise(window);
         self.set_cursor(seat_id, Some(Shape::Grabbing));
@@ -1012,69 +1152,112 @@ impl Wm {
 
     pub fn start_resize(&mut self, seat_id: Id, window: Id, edges: Option<u32>) {
         let Some(w) = self.window(window) else { return };
+
         if w.fullscreen || !w.placed {
             return;
         }
-        let (Some(pos), Some(size)) = (w.sent.pos, w.actual) else { return };
+
+        let (Some(pos), Some(size)) = (w.sent.pos, w.actual) else {
+            return;
+        };
+
         let start = Rect::new(pos.0, pos.1, size.0, size.1);
-        let Some(seat) = self.seats.iter().find(|s| s.id == seat_id) else { return };
+
+        let Some(seat) = self.seats.iter().find(|s| s.id == seat_id) else {
+            return;
+        };
+
         if seat.op.is_some() {
             return;
         }
+
         let edges = edges.filter(|e| *e != 0).unwrap_or_else(|| {
             // Resize from the corner of the window nearest to the pointer.
             let (cx, cy) = start.center();
             let (px, py) = seat.pointer_pos;
+
             (if px < cx { EDGE_LEFT } else { EDGE_RIGHT })
                 | (if py < cy { EDGE_TOP } else { EDGE_BOTTOM })
         });
+
         if let Some(w) = self.window_mut(window) {
             w.mode = Mode::Floating;
             w.float = start;
             w.resize_edges = Some(edges);
         }
+
         if let Some(seat) = self.seat_mut(seat_id) {
-            seat.op = Some(Op::Resize { window, edges, start });
+            seat.op = Some(Op::Resize {
+                window,
+                edges,
+                start,
+            });
+
             seat.op_start_pending = true;
         }
+
         self.focus_and_raise(window);
         self.set_cursor(seat_id, Some(resize_cursor(edges)));
     }
 
     pub fn op_delta(&mut self, seat_id: Id, dx: i32, dy: i32) {
-        let Some(seat) = self.seats.iter().find(|s| s.id == seat_id) else { return };
+        let Some(seat) = self.seats.iter().find(|s| s.id == seat_id) else {
+            return;
+        };
+
         match seat.op {
-            Some(Op::Resize { window, edges, start }) => {
-                let Some(w) = self.window_mut(window) else { return };
+            Some(Op::Resize {
+                window,
+                edges,
+                start,
+            }) => {
+                let Some(w) = self.window_mut(window) else {
+                    return;
+                };
+
                 let mut r = start;
+
                 if edges & EDGE_RIGHT != 0 {
                     r.w = start.w + dx;
                 } else if edges & EDGE_LEFT != 0 {
                     r.w = start.w - dx;
                 }
+
                 if edges & EDGE_BOTTOM != 0 {
                     r.h = start.h + dy;
                 } else if edges & EDGE_TOP != 0 {
                     r.h = start.h - dy;
                 }
+
                 (r.w, r.h) = geom::clamp_size(r.w, r.h, w.hints);
+
                 if edges & EDGE_LEFT != 0 {
                     r.x = start.right() - r.w;
                 }
+
                 if edges & EDGE_TOP != 0 {
                     r.y = start.bottom() - r.h;
                 }
+
                 w.float = r;
             }
-            Some(Op::Move { window, origin, start_ptr, start_rect, .. }) => {
+            Some(Op::Move {
+                window,
+                origin,
+                start_ptr,
+                start_rect,
+                ..
+            }) => {
                 let ptr = (start_ptr.0 + dx, start_ptr.1 + dy);
                 let Some(w) = self.window(window) else { return };
                 let mut origin = origin;
                 let mut pulled_loose = false;
+
                 if w.mode != Mode::Floating {
                     if dx.abs().max(dy.abs()) < UNSNAP_DISTANCE {
                         return;
                     }
+
                     // Pull the window loose at its floating size, keeping the
                     // pointer at the same relative horizontal spot.
                     let fw = w.float.w.max(1);
@@ -1082,12 +1265,15 @@ impl Wm {
                     let frac = (start_ptr.0 - start_rect.x) as f64 / start_rect.w.max(1) as f64;
                     let ox = start_ptr.0 - (frac.clamp(0.0, 1.0) * fw as f64) as i32;
                     let mut oy = start_rect.y;
+
                     if start_ptr.1 >= oy + fh {
                         oy = start_ptr.1 - fh / 2;
                     }
+
                     origin = (ox, oy);
                     pulled_loose = true;
                 }
+
                 // Size used for magnetism: after pulling loose the window is
                 // about to return to its floating size.
                 let size = if pulled_loose {
@@ -1095,31 +1281,44 @@ impl Wm {
                 } else {
                     w.actual.unwrap_or((w.float.w, w.float.h))
                 };
+
                 let target = self.drag_target_at(ptr);
+
                 let preview = target.and_then(|t| {
                     let out = self.output(self.output_at(ptr.0, ptr.1)?)?;
+
                     Some(match t {
                         DragTarget::Maximize => out.work_area(),
                         DragTarget::Zone(z) => self.snapped_rect(out.work_area(), z),
                     })
                 });
+
                 self.preview.want = preview.map(|r| (r, window));
                 let mut pos = (origin.0 + dx, origin.1 + dy);
+
                 if target.is_none() {
                     if let Some(out) = self.output_at(ptr.0, ptr.1).and_then(|o| self.output(o)) {
                         let inner = out.work_area().inset(self.cfg.appearance.border_width);
                         pos = geom::magnet(pos, size, inner, self.cfg.snap.magnet);
                     }
                 }
+
                 if let Some(w) = self.window_mut(window) {
                     if pulled_loose {
                         w.mode = Mode::Floating;
                     }
+
                     w.float.x = pos.0;
                     w.float.y = pos.1;
                 }
+
                 if let Some(seat) = self.seat_mut(seat_id) {
-                    if let Some(Op::Move { origin: o, target: t, .. }) = &mut seat.op {
+                    if let Some(Op::Move {
+                        origin: o,
+                        target: t,
+                        ..
+                    }) = &mut seat.op
+                    {
                         *o = origin;
                         *t = target;
                     }
@@ -1132,14 +1331,21 @@ impl Wm {
     fn drag_target_at(&self, ptr: (i32, i32)) -> Option<DragTarget> {
         let out = self.output(self.output_at(ptr.0, ptr.1)?)?;
         let r = out.rect;
+
         // An edge is open unless another monitor continues right behind it.
-        let blocked = |x: i32, y: i32| self.outputs.iter().any(|o| o.id != out.id && o.rect.contains(x, y));
+        let blocked = |x: i32, y: i32| {
+            self.outputs
+                .iter()
+                .any(|o| o.id != out.id && o.rect.contains(x, y))
+        };
+
         let open = OpenEdges {
             top: !blocked(ptr.0, r.y - 1),
             bottom: !blocked(ptr.0, r.bottom()),
             left: !blocked(r.x - 1, ptr.1),
             right: !blocked(r.right(), ptr.1),
         };
+
         geom::drag_target(
             r,
             ptr.0,
@@ -1153,19 +1359,31 @@ impl Wm {
 
     /// All buttons were released: finish whatever was being dragged.
     pub fn op_release(&mut self, seat_id: Id) {
-        let Some(seat) = self.seat_mut(seat_id) else { return };
+        let Some(seat) = self.seat_mut(seat_id) else {
+            return;
+        };
+
         let Some(op) = seat.op.take() else { return };
         seat.op_end_pending = true;
         let ptr = seat.pointer_pos;
+
         match op {
-            Op::Move { window, target, start_ptr, .. } => {
+            Op::Move {
+                window,
+                target,
+                start_ptr,
+                ..
+            } => {
                 self.preview.want = None;
+
                 // The pointer position event may lag behind the last delta;
                 // the drop monitor is still the one under the pointer.
                 let _ = start_ptr;
+
                 if let Some(out) = self.output_at(ptr.0, ptr.1) {
                     self.move_window_to_output_keep_position(window, out);
                 }
+
                 match target {
                     Some(DragTarget::Zone(z)) => self.set_mode(window, Mode::Snapped(z)),
                     Some(DragTarget::Maximize) => self.set_mode(window, Mode::Maximized),
@@ -1175,6 +1393,7 @@ impl Wm {
             Op::Resize { window, .. } => {
                 if let Some(w) = self.window_mut(window) {
                     w.resize_edges = None;
+
                     // Settle on what the client actually ended up with.
                     if let (Some(pos), Some(size)) = (w.sent.pos, w.actual) {
                         w.float = Rect::new(pos.0, pos.1, size.0, size.1);
@@ -1182,35 +1401,53 @@ impl Wm {
                 }
             }
         }
+
         self.set_cursor(seat_id, Some(Shape::Default));
     }
 
     /// After a drag the window belongs to the monitor it was dropped on, but
     /// its position was chosen by the user and must not be touched.
     fn move_window_to_output_keep_position(&mut self, id: Id, to: Id) {
-        let Some(ws) = self.output(to).map(|o| o.workspace) else { return };
+        let Some(ws) = self.output(to).map(|o| o.workspace) else {
+            return;
+        };
+
         let Some(w) = self.window_mut(id) else { return };
+
         if w.output != Some(to) {
             w.output = Some(to);
             w.workspace = ws;
             w.sent.fullscreen = None;
         }
+
         self.active_output = Some(to);
     }
 
     pub fn set_cursor(&mut self, seat_id: Id, shape: Option<Shape>) {
-        let Some(seat) = self.seats.iter_mut().find(|s| s.id == seat_id) else { return };
+        let Some(seat) = self.seats.iter_mut().find(|s| s.id == seat_id) else {
+            return;
+        };
+
         if seat.cursor == shape {
             return;
         }
+
         seat.cursor = shape;
-        let (Some(shape), Some(name)) = (shape, seat.wl_name) else { return };
-        let Some(entry) = self.wl_seats.iter_mut().find(|e| e.name == name) else { return };
+
+        let (Some(shape), Some(name)) = (shape, seat.wl_name) else {
+            return;
+        };
+
+        let Some(entry) = self.wl_seats.iter_mut().find(|e| e.name == name) else {
+            return;
+        };
+
         if entry.shape_device.is_none() {
             if let (Some(mgr), Some(pointer)) = (&self.cursor_shapes, &entry.pointer) {
                 entry.shape_device = Some(mgr.get_pointer(pointer, &self.qh, ()));
             }
         }
+
         if let Some(dev) = &entry.shape_device {
             // River ignores the serial for the window manager's cursor.
             dev.set_shape(0, shape);
@@ -1219,10 +1456,16 @@ impl Wm {
 
     pub fn pointer_moved(&mut self, seat_id: Id, x: i32, y: i32) {
         let out = self.output_at(x, y);
-        let Some(seat) = self.seat_mut(seat_id) else { return };
+
+        let Some(seat) = self.seat_mut(seat_id) else {
+            return;
+        };
+
         seat.pointer_pos = (x, y);
+
         if seat.pointer_output != out {
             seat.pointer_output = out;
+
             if out.is_some() {
                 self.active_output = out;
             }
@@ -1235,8 +1478,8 @@ impl Wm {
         let Some(wm) = self.wm.clone() else { return };
         self.ensure_layer_objects();
         self.adopt_orphans();
-
         let actions = std::mem::take(&mut self.pending_actions);
+
         for (action, window) in actions {
             self.run_action(action, window);
         }
@@ -1244,6 +1487,7 @@ impl Wm {
         // Focus must point at something the user can see.
         if !self.focus.is_some_and(|id| self.visible_id(id)) {
             let next = self.fallback_output().and_then(|o| self.top_visible_on(o));
+
             if next != self.focus {
                 self.set_focus(next);
             }
@@ -1272,12 +1516,16 @@ impl Wm {
     }
 
     fn ensure_layer_objects(&mut self) {
-        let Some(shell) = self.layer_shell.clone() else { return };
+        let Some(shell) = self.layer_shell.clone() else {
+            return;
+        };
+
         for o in &mut self.outputs {
             if o.layer.is_none() {
                 o.layer = Some(shell.get_output(&o.proxy, &self.qh, o.id));
             }
         }
+
         for s in &mut self.seats {
             if s.layer.is_none() {
                 s.layer = Some(shell.get_seat(&s.proxy, &self.qh, s.id));
@@ -1287,16 +1535,30 @@ impl Wm {
 
     fn manage_seats(&mut self) {
         let modifier = keys::parse_modifier(&self.cfg.mouse.modifier).unwrap_or(keys::MOD_SUPER);
+
         for i in 0..self.seats.len() {
             if !self.seats[i].bindings_built {
                 let seat_id = self.seats[i].id;
                 let seat_proxy = self.seats[i].proxy.clone();
                 let mods = Modifiers::from_bits_truncate(modifier);
+
                 let pointer = vec![
-                    seat_proxy.get_pointer_binding(BTN_LEFT, mods, &self.qh, (seat_id, PointerAction::Move)),
-                    seat_proxy.get_pointer_binding(BTN_RIGHT, mods, &self.qh, (seat_id, PointerAction::Resize)),
+                    seat_proxy.get_pointer_binding(
+                        BTN_LEFT,
+                        mods,
+                        &self.qh,
+                        (seat_id, PointerAction::Move),
+                    ),
+                    seat_proxy.get_pointer_binding(
+                        BTN_RIGHT,
+                        mods,
+                        &self.qh,
+                        (seat_id, PointerAction::Resize),
+                    ),
                 ];
+
                 let mut keys_made = Vec::new();
+
                 if let Some(xkb) = &self.xkb_bindings {
                     for (spec, action) in &self.cfg.bindings {
                         let action = match Action::parse(action) {
@@ -1307,6 +1569,7 @@ impl Wm {
                                 continue;
                             }
                         };
+
                         let parsed = match keys::parse(spec) {
                             Ok(p) => p,
                             Err(e) => {
@@ -1314,6 +1577,7 @@ impl Wm {
                                 continue;
                             }
                         };
+
                         for sym in parsed.keysyms {
                             keys_made.push(xkb.get_xkb_binding(
                                 &seat_proxy,
@@ -1325,45 +1589,62 @@ impl Wm {
                         }
                     }
                 }
+
                 let seat = &mut self.seats[i];
                 seat.pointer_bindings = pointer;
                 seat.key_bindings = keys_made;
+
                 // Without the xkb global yet, try again next sequence.
                 seat.bindings_built = self.xkb_bindings.is_some();
                 seat.bindings_enabled = false;
             }
+
             let focus = self.focus;
-            let focus_proxy = focus.and_then(|id| self.window(id)).map(|w| w.proxy.clone());
+
+            let focus_proxy = focus
+                .and_then(|id| self.window(id))
+                .map(|w| w.proxy.clone());
+
             let theme = self.cfg.general.cursor_theme.clone();
             let cursor_size = self.cfg.general.cursor_size;
             let seat = &mut self.seats[i];
+
             if !seat.bindings_enabled {
                 for b in &seat.pointer_bindings {
                     b.enable();
                 }
+
                 for b in &seat.key_bindings {
                     b.enable();
                 }
+
                 seat.bindings_enabled = true;
             }
+
             if !seat.theme_sent {
                 if !theme.is_empty() {
                     seat.proxy.set_xcursor_theme(theme, cursor_size);
                 }
+
                 seat.theme_sent = true;
             }
+
             if seat.op_start_pending {
                 seat.op_start_pending = false;
+
                 if seat.op.is_some() {
                     seat.proxy.op_start_pointer();
                 }
             }
+
             if seat.op_end_pending {
                 seat.op_end_pending = false;
+
                 if seat.op.is_none() {
                     seat.proxy.op_end();
                 }
             }
+
             // While a layer surface holds exclusive focus river ignores focus
             // requests; keep it pending so it is sent once that ends.
             if seat.layer_focus != LayerFocus::Exclusive && seat.sent_focus != Some(focus) {
@@ -1371,6 +1652,7 @@ impl Wm {
                     Some(p) => seat.proxy.focus_window(p),
                     None => seat.proxy.clear_focus(),
                 }
+
                 seat.sent_focus = Some(focus);
             }
         }
@@ -1378,24 +1660,30 @@ impl Wm {
 
     fn manage_windows(&mut self) {
         let border = self.cfg.appearance.border_width;
+
         for i in 0..self.windows.len() {
             let target = self.target_rect(&self.windows[i]);
             let out = self.windows[i].output.and_then(|o| self.output(o));
             let out_proxy = out.map(|o| (o.id, o.proxy.clone()));
+
             let bounds = out.map(|o| {
                 let work = o.work_area().inset(border);
                 (work.w, work.h)
             });
+
             let w = &mut self.windows[i];
 
             if !w.sent.init {
                 // No title bars: ask every client that can to drop its own.
                 w.proxy.use_ssd();
+
                 w.proxy.set_capabilities(
                     Capabilities::Maximize | Capabilities::Fullscreen | Capabilities::Minimize,
                 );
+
                 w.sent.init = true;
             }
+
             if let Some(b) = bounds {
                 if w.sent.bounds != Some(b) {
                     w.proxy.set_dimension_bounds(b.0, b.1);
@@ -1403,7 +1691,12 @@ impl Wm {
                 }
             }
 
-            let want_fullscreen = if w.fullscreen { out_proxy.as_ref().map(|o| o.0) } else { None };
+            let want_fullscreen = if w.fullscreen {
+                out_proxy.as_ref().map(|o| o.0)
+            } else {
+                None
+            };
+
             if want_fullscreen != w.sent.fullscreen {
                 match (&out_proxy, want_fullscreen) {
                     (Some((_, proxy)), Some(_)) => {
@@ -1413,43 +1706,51 @@ impl Wm {
                     _ => {
                         w.proxy.exit_fullscreen();
                         w.proxy.inform_not_fullscreen();
+
                         // Geometry is undefined after leaving fullscreen:
                         // send size and position again.
                         w.sent.proposed = None;
                         w.sent.pos = None;
+
                         if !w.placed {
                             w.actual = None;
                         }
                     }
                 }
+
                 w.sent.fullscreen = want_fullscreen;
             }
 
             let maximized = w.mode == Mode::Maximized;
+
             if maximized != w.sent.maximized {
                 if maximized {
                     w.proxy.inform_maximized();
                 } else {
                     w.proxy.inform_unmaximized();
                 }
+
                 w.sent.maximized = maximized;
             }
 
             // Snapped windows are told they are tiled so client-drawn
             // shadows and rounded corners go away.
             let tiled = if w.mode == Mode::Floating { 0 } else { 15 };
+
             if tiled != w.sent.tiled {
                 w.proxy.set_tiled(edges_from_bits(tiled));
                 w.sent.tiled = tiled;
             }
 
             let resizing = w.resize_edges.is_some();
+
             if resizing != w.sent.resizing {
                 if resizing {
                     w.proxy.inform_resize_start();
                 } else {
                     w.proxy.inform_resize_end();
                 }
+
                 w.sent.resizing = resizing;
             }
 
@@ -1460,6 +1761,7 @@ impl Wm {
                 } else {
                     (target.w.max(1), target.h.max(1))
                 };
+
                 if w.sent.proposed != Some(want) {
                     w.proxy.propose_dimensions(want.0, want.1);
                     w.sent.proposed = Some(want);
@@ -1473,26 +1775,28 @@ impl Wm {
     pub fn render(&mut self) {
         let Some(wm) = self.wm.clone() else { return };
         let mut need_manage = self.place_new_windows();
-
         let border = self.cfg.appearance.border_width;
         let focused_color = self.cfg.appearance.border_focused;
         let unfocused_color = self.cfg.appearance.border_unfocused;
+
         for i in 0..self.windows.len() {
             let target = self.target_rect(&self.windows[i]);
             let visible = self.is_visible(&self.windows[i]);
             let focused = self.focus == Some(self.windows[i].id);
             let w = &mut self.windows[i];
-
             let ready = w.actual.is_some() && (w.placed || w.fullscreen);
             let show = visible && ready;
+
             if w.sent.shown != Some(show) {
                 if show {
                     w.proxy.show();
                 } else {
                     w.proxy.hide();
                 }
+
                 w.sent.shown = Some(show);
             }
+
             if !show {
                 continue;
             }
@@ -1500,24 +1804,37 @@ impl Wm {
             if !w.fullscreen {
                 let (aw, ah) = w.actual.unwrap_or((target.w, target.h));
                 let mut pos = (target.x, target.y);
+
                 // While resizing from the left or top, the opposite edge is
                 // the one that must stay put, whatever size the client took.
                 if let Some(edges) = w.resize_edges {
                     if edges & EDGE_LEFT != 0 {
                         pos.0 = target.right() - aw;
                     }
+
                     if edges & EDGE_TOP != 0 {
                         pos.1 = target.bottom() - ah;
                     }
                 }
+
                 if w.sent.pos != Some(pos) {
                     w.node.set_position(pos.0, pos.1);
                     w.sent.pos = Some(pos);
                 }
             }
 
-            let width = if w.fullscreen || w.mode == Mode::Maximized { 0 } else { border };
-            let color = if focused { focused_color } else { unfocused_color };
+            let width = if w.fullscreen || w.mode == Mode::Maximized {
+                0
+            } else {
+                border
+            };
+
+            let color = if focused {
+                focused_color
+            } else {
+                unfocused_color
+            };
+
             if w.sent.border != Some((width, color)) {
                 if width > 0 {
                     let (r, g, b, a) = color.premultiplied_u32();
@@ -1525,26 +1842,31 @@ impl Wm {
                 } else {
                     w.proxy.set_borders(Edges::empty(), 0, 0, 0, 0, 0);
                 }
+
                 w.sent.border = Some((width, color));
             }
         }
 
         if self.stack_dirty {
             self.stack_dirty = false;
+
             for id in self.render_order() {
                 if let Some(w) = self.window(id) {
                     w.node.place_top();
                 }
             }
+
             // The preview has to be put back under its window.
             self.preview.shown = self.preview.shown.map(|(r, _)| (r, 0));
         }
-        self.render_preview();
 
+        self.render_preview();
         wm.render_finish();
+
         if std::mem::take(&mut need_manage) {
             wm.manage_dirty();
         }
+
         self.broadcast_state();
     }
 
@@ -1553,13 +1875,20 @@ impl Wm {
     fn place_new_windows(&mut self) -> bool {
         let border = self.cfg.appearance.border_width;
         let mut need_manage = false;
+
         for i in 0..self.windows.len() {
             let w = &self.windows[i];
+
             if w.placed || w.fullscreen {
                 continue;
             }
+
             let Some((aw, ah)) = w.actual else { continue };
-            let Some(out) = w.output.and_then(|o| self.output(o)) else { continue };
+
+            let Some(out) = w.output.and_then(|o| self.output(o)) else {
+                continue;
+            };
+
             let work = out.work_area();
             let inner = work.inset(border);
 
@@ -1570,6 +1899,7 @@ impl Wm {
                 // return to later.
                 (inner.w * 2 / 3, inner.h * 2 / 3)
             };
+
             // Dialogs open centered on their parent, others on the monitor.
             let anchor = w
                 .parent
@@ -1580,14 +1910,17 @@ impl Wm {
                     let pos = p.sent.pos.unwrap_or((p.float.x, p.float.y));
                     Rect::new(pos.0, pos.1, pw, ph)
                 });
+
             let has_parent = anchor.is_some();
             let anchor = anchor.unwrap_or(work);
+
             let mut rect = Rect::new(
                 anchor.x + (anchor.w - fw) / 2,
                 anchor.y + (anchor.h - fh) / 2,
                 fw,
                 fh,
             );
+
             if !has_parent {
                 // Do not stack new windows exactly on top of existing ones.
                 for _ in 0..16 {
@@ -1599,13 +1932,16 @@ impl Wm {
                             && self.is_visible(o)
                             && (o.float.x, o.float.y) == (rect.x, rect.y)
                     });
+
                     if !taken {
                         break;
                     }
+
                     rect.x += CASCADE_STEP;
                     rect.y += CASCADE_STEP;
                 }
             }
+
             // Fully inside the work area, top-left corner winning.
             rect.x = rect.x.min(inner.right() - rect.w).max(inner.x);
             rect.y = rect.y.min(inner.bottom() - rect.h).max(inner.y);
@@ -1613,10 +1949,12 @@ impl Wm {
             let w = &mut self.windows[i];
             w.float = rect;
             w.placed = true;
+
             if w.mode == Mode::Floating && (fw, fh) != (aw, ah) {
                 need_manage = true;
             }
         }
+
         need_manage
     }
 
@@ -1624,14 +1962,18 @@ impl Wm {
         if self.preview.want == self.preview.shown {
             return;
         }
+
         let color = self.cfg.snap.preview_color;
+
         if self.preview.surface.is_none() {
             let (Some(wm), Some(comp), Some(viewporter)) =
                 (&self.wm, &self.compositor, &self.viewporter)
             else {
                 return;
             };
+
             let surface = comp.create_surface(&self.qh, ());
+
             // Purely decorative: never take pointer input.
             let region = comp.create_region(&self.qh, ());
             surface.set_input_region(Some(&region));
@@ -1642,15 +1984,21 @@ impl Wm {
             self.preview.shell = Some(shell);
             self.preview.surface = Some(surface);
         }
+
         if self.preview.buffer_color != Some(color) {
             if let Some(old) = self.preview.buffer.take() {
                 old.destroy();
             }
-            let Some(spb) = &self.single_pixel else { return };
+
+            let Some(spb) = &self.single_pixel else {
+                return;
+            };
+
             let (r, g, b, a) = color.premultiplied_u32();
             self.preview.buffer = Some(spb.create_u32_rgba_buffer(r, g, b, a, &self.qh, ()));
             self.preview.buffer_color = Some(color);
         }
+
         let (Some(surface), Some(shell), Some(node), Some(viewport), Some(buffer)) = (
             &self.preview.surface,
             &self.preview.shell,
@@ -1660,9 +2008,12 @@ impl Wm {
         ) else {
             return;
         };
+
         match self.preview.want {
             Some((rect, below)) => {
-                let content_changed = self.preview.shown.map(|(r, _)| (r.w, r.h)) != Some((rect.w, rect.h));
+                let content_changed =
+                    self.preview.shown.map(|(r, _)| (r.w, r.h)) != Some((rect.w, rect.h));
+
                 if content_changed {
                     surface.attach(Some(buffer), 0, 0);
                     viewport.set_destination(rect.w.max(1), rect.h.max(1));
@@ -1670,7 +2021,9 @@ impl Wm {
                     shell.sync_next_commit();
                     surface.commit();
                 }
+
                 node.set_position(rect.x, rect.y);
+
                 match self.window(below) {
                     Some(w) => node.place_below(&w.node),
                     None => node.place_top(),
@@ -1682,6 +2035,7 @@ impl Wm {
                 surface.commit();
             }
         }
+
         self.preview.shown = self.preview.want;
     }
 
@@ -1689,6 +2043,7 @@ impl Wm {
 
     pub fn ipc_state(&self) -> ipc::State {
         let active = self.fallback_output();
+
         ipc::State {
             outputs: self
                 .outputs
@@ -1738,6 +2093,7 @@ impl Wm {
 
     pub fn broadcast_state(&mut self) {
         let state = self.ipc_state();
+
         if self.last_state.as_ref() != Some(&state) {
             self.ipc.broadcast(&ipc::Reply::State(state.clone()));
             self.last_state = Some(state);
@@ -1759,6 +2115,7 @@ fn resize_cursor(edges: u32) -> Shape {
     let bottom = edges & EDGE_BOTTOM != 0;
     let left = edges & EDGE_LEFT != 0;
     let right = edges & EDGE_RIGHT != 0;
+
     match (top, bottom, left, right) {
         (true, _, true, _) => Shape::NwResize,
         (true, _, _, true) => Shape::NeResize,
@@ -1777,6 +2134,7 @@ pub fn spawn(cmd: &str) {
     use std::process::{Command, Stdio};
     let mut command = Command::new("/bin/sh");
     command.arg("-c").arg(cmd).stdin(Stdio::null());
+
     // Own session: the child must survive a window manager restart and must
     // not receive signals aimed at it.
     unsafe {
@@ -1785,6 +2143,7 @@ pub fn spawn(cmd: &str) {
             Ok(())
         });
     }
+
     match command.spawn() {
         Ok(mut child) => {
             // Reap it whenever it exits so no zombie is left behind.

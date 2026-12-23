@@ -20,6 +20,7 @@ impl Signal {
     pub fn emit(&self) {
         // Clone first: a handler may connect another handler.
         let handlers = self.handlers.borrow().clone();
+
         for h in handlers {
             h();
         }
@@ -40,14 +41,20 @@ pub struct Debounce {
 
 impl Debounce {
     pub fn new(delay_ms: u64, action: impl Fn() + 'static) -> Rc<Debounce> {
-        Rc::new(Debounce { pending: Cell::new(false), delay: delay_ms, action: Box::new(action) })
+        Rc::new(Debounce {
+            pending: Cell::new(false),
+            delay: delay_ms,
+            action: Box::new(action),
+        })
     }
 
     pub fn trigger(self: &Rc<Self>) {
         if self.pending.replace(true) {
             return;
         }
+
         let this = self.clone();
+
         glib::timeout_add_local_once(Duration::from_millis(self.delay), move || {
             this.pending.set(false);
             (this.action)();
@@ -61,17 +68,21 @@ pub fn launch(cmd: &str) {
     use std::process::{Command, Stdio};
     let mut command = Command::new("/bin/sh");
     command.arg("-c").arg(cmd).stdin(Stdio::null());
+
     unsafe {
         command.pre_exec(|| {
             libc::setsid();
             Ok(())
         });
     }
+
     match command.spawn() {
         Ok(mut child) => {
-            let _ = std::thread::Builder::new().stack_size(64 * 1024).spawn(move || {
-                let _ = child.wait();
-            });
+            let _ = std::thread::Builder::new()
+                .stack_size(64 * 1024)
+                .spawn(move || {
+                    let _ = child.wait();
+                });
         }
         Err(e) => log::error!("cannot run {cmd:?}: {e}"),
     }

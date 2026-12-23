@@ -99,6 +99,7 @@ one the pointer is on if you moved the pointer to another monitor since.
 | Super + Return     | terminal (`alacritty`)         |
 | Super + Shift + Backspace | next keyboard layout    |
 | Super + Shift + R  | reload `config.toml`           |
+| Super + Shift + P  | restart the panel              |
 | Super + Shift + E  | end the session                |
 
 Volume and media keys work out of the box (through `wpctl` and `playerctl`).

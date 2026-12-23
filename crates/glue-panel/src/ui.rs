@@ -18,11 +18,13 @@ impl Menu {
         popover.add_css_class("glue-menu");
         let list = gtk::Box::new(gtk::Orientation::Vertical, 0);
         popover.set_child(Some(&list));
+
         popover.connect_closed(|p| {
             // Unparent once GTK is done with the popdown.
             let p = p.clone();
             gtk::glib::idle_add_local_once(move || p.unparent());
         });
+
         Rc::new(Menu { popover, list })
     }
 
@@ -47,17 +49,21 @@ impl Menu {
             Some(last) if last.is::<gtk::Separator>() => return,
             _ => {}
         }
-        self.list.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+
+        self.list
+            .append(&gtk::Separator::new(gtk::Orientation::Horizontal));
     }
 
     /// A plain entry. The menu closes when it is chosen.
     pub fn item(&self, label: &str, icon: Option<&str>, f: impl Fn() + 'static) -> gtk::Button {
         let button = menu_button(label, icon, None);
         let popover = self.popover.clone();
+
         button.connect_clicked(move |_| {
             popover.popdown();
             f();
         });
+
         self.list.append(&button);
         button
     }
@@ -66,10 +72,12 @@ impl Menu {
     pub fn check(&self, label: &str, active: bool, f: impl Fn() + 'static) -> gtk::Button {
         let button = menu_button(label, None, Some(active));
         let popover = self.popover.clone();
+
         button.connect_clicked(move |_| {
             popover.popdown();
             f();
         });
+
         self.list.append(&button);
         button
     }
@@ -78,8 +86,15 @@ impl Menu {
 /// The row widget used for menu entries.
 pub fn menu_button(label: &str, icon: Option<&str>, check: Option<bool>) -> gtk::Button {
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+
     if let Some(active) = check {
-        let mark = gtk::Image::from_icon_name(pick_icon(&["object-select-symbolic", "checkmark-symbolic", "emblem-ok-symbolic", "dialog-ok"]));
+        let mark = gtk::Image::from_icon_name(pick_icon(&[
+            "object-select-symbolic",
+            "checkmark-symbolic",
+            "emblem-ok-symbolic",
+            "dialog-ok",
+        ]));
+
         mark.set_pixel_size(18);
         mark.set_opacity(if active { 1.0 } else { 0.0 });
         row.append(&mark);
@@ -87,6 +102,7 @@ pub fn menu_button(label: &str, icon: Option<&str>, check: Option<bool>) -> gtk:
         let image = crate::apps::icon_image(icon, 20);
         row.append(&image);
     }
+
     let text = gtk::Label::new(Some(label));
     text.set_xalign(0.0);
     text.set_hexpand(true);
@@ -120,12 +136,20 @@ impl Indicator {
         button.set_child(Some(&row));
         button.add_css_class("flat");
         button.add_css_class("indicator");
-        Indicator { button, icon, label }
+
+        Indicator {
+            button,
+            icon,
+            label,
+        }
     }
 }
 
 /// A popup panel for an applet (wifi, bluetooth) with a title row.
-pub fn applet_popover(parent: &impl IsA<gtk::Widget>, title: &str) -> (gtk::Popover, gtk::Box, gtk::Box) {
+pub fn applet_popover(
+    parent: &impl IsA<gtk::Widget>,
+    title: &str,
+) -> (gtk::Popover, gtk::Box, gtk::Box) {
     let popover = gtk::Popover::new();
     popover.set_parent(parent);
     popover.set_has_arrow(false);
@@ -140,6 +164,7 @@ pub fn applet_popover(parent: &impl IsA<gtk::Widget>, title: &str) -> (gtk::Popo
     head.append(&label);
     outer.append(&head);
     let body = gtk::Box::new(gtk::Orientation::Vertical, 6);
+
     // Wide enough for long network and device names at the panel's font size.
     outer.set_size_request(440, -1);
     outer.append(&body);
@@ -150,9 +175,17 @@ pub fn applet_popover(parent: &impl IsA<gtk::Widget>, title: &str) -> (gtk::Popo
 /// The first of `candidates` that the icon theme has. Icon themes disagree
 /// on names (Adwaita, Breeze, Papirus...), so callers list alternatives.
 pub fn pick_icon(candidates: &[&'static str]) -> &'static str {
-    let Some(display) = gtk::gdk::Display::default() else { return candidates[0] };
+    let Some(display) = gtk::gdk::Display::default() else {
+        return candidates[0];
+    };
+
     let theme = gtk::IconTheme::for_display(&display);
-    candidates.iter().copied().find(|c| theme.has_icon(c)).unwrap_or(candidates[0])
+
+    candidates
+        .iter()
+        .copied()
+        .find(|c| theme.has_icon(c))
+        .unwrap_or(candidates[0])
 }
 
 /// Remove every child of a box.

@@ -154,6 +154,7 @@ its keys to `"none"`.
 | XF86AudioMute, XF86AudioMicMute | `spawn wpctl set-mute ... toggle` |
 | XF86AudioPlay / Pause / Next / Prev / Stop | `spawn playerctl ...` |
 | Super + Shift + r | `reload` |
+| Super + Shift + p | `spawn pkill -x glue-panel` (restart the panel) |
 | Super + Shift + e | `exit` |
 
 ## `[panel]`

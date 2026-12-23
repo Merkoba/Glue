@@ -119,6 +119,7 @@ window.glue-dialog { background: transparent; font-size: @FONT@px; color: @FG@; 
 pub fn css(panel: &Panel) -> String {
     let fg = panel.foreground;
     let accent = panel.accent;
+
     TEMPLATE
         .replace("@BG@", &panel.background.css())
         .replace("@RAISED@", &raised(panel.background))

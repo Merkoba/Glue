@@ -90,6 +90,7 @@ fn security_of(props: &Props) -> Security {
     let wpa = dbus::p_u32(props, "WpaFlags").unwrap_or(0);
     let rsn = dbus::p_u32(props, "RsnFlags").unwrap_or(0);
     let both = wpa | rsn;
+
     if both & KEY_MGMT_8021X != 0 {
         Security::Enterprise
     } else if both & KEY_MGMT_PSK != 0 {
@@ -114,15 +115,18 @@ impl Network {
             changed: Signal::default(),
             debounce: RefCell::new(None),
         });
+
         let weak = Rc::downgrade(&net);
+
         let debounce = Debounce::new(400, move || {
             if let Some(net) = weak.upgrade() {
                 crate::util::spawn(async move { net.refresh().await });
             }
         });
-        *net.debounce.borrow_mut() = Some(debounce.clone());
 
+        *net.debounce.borrow_mut() = Some(debounce.clone());
         let weak = Rc::downgrade(&net);
+
         crate::util::spawn(async move {
             let conn = match Connection::system().await {
                 Ok(c) => c,
@@ -131,9 +135,11 @@ impl Network {
                     return;
                 }
             };
+
             if let Some(net) = weak.upgrade() {
                 *net.conn.borrow_mut() = Some(conn.clone());
             }
+
             // Anything NetworkManager reports as changed triggers a refresh;
             // bursts are collapsed by the debounce.
             for (iface, member) in [
@@ -147,17 +153,33 @@ impl Network {
                     crate::util::spawn(dbus::for_each(stream, move |_| d.trigger()));
                 }
             }
+
             // NetworkManager starting or stopping.
-            if let Ok(stream) = dbus::signals(&conn, Some("org.freedesktop.DBus"), "org.freedesktop.DBus", Some("NameOwnerChanged"), None).await {
+            if let Ok(stream) = dbus::signals(
+                &conn,
+                Some("org.freedesktop.DBus"),
+                "org.freedesktop.DBus",
+                Some("NameOwnerChanged"),
+                None,
+            )
+            .await
+            {
                 let d = debounce.clone();
+
                 crate::util::spawn(dbus::for_each(stream, move |msg| {
-                    if msg.body().deserialize::<(String, String, String)>().is_ok_and(|(n, _, _)| n == NM) {
+                    if msg
+                        .body()
+                        .deserialize::<(String, String, String)>()
+                        .is_ok_and(|(n, _, _)| n == NM)
+                    {
                         d.trigger();
                     }
                 }));
             }
+
             debounce.trigger();
         });
+
         net
     }
 
@@ -184,27 +206,40 @@ impl Network {
     }
 
     pub fn request_scan(self: &Rc<Self>) {
-        let (Some(conn), Some(device)) = (self.conn.borrow().clone(), self.device.borrow().clone()) else {
+        let (Some(conn), Some(device)) = (self.conn.borrow().clone(), self.device.borrow().clone())
+        else {
             return;
         };
+
         crate::util::spawn(async move {
             let options: HashMap<&str, Value> = HashMap::new();
+
             // Fails harmlessly when a scan is already running.
-            let _ = dbus::call::<_, ()>(&conn, NM, &device, WIRELESS, "RequestScan", &(options,)).await;
+            let _ =
+                dbus::call::<_, ()>(&conn, NM, &device, WIRELESS, "RequestScan", &(options,)).await;
         });
     }
 
     async fn refresh(self: Rc<Self>) {
-        let Some(conn) = self.conn.borrow().clone() else { return };
+        let Some(conn) = self.conn.borrow().clone() else {
+            return;
+        };
+
         let mut new = NetState::default();
         let mut wifi_device = None;
 
         if let Ok(nm) = dbus::get_all(&conn, NM, NM_PATH, NM).await {
             new.available = true;
             new.wifi_enabled = dbus::p_bool(&nm, "WirelessEnabled").unwrap_or(false);
-            new.wired = dbus::p_str(&nm, "PrimaryConnectionType").is_some_and(|t| t == "802-3-ethernet");
+
+            new.wired =
+                dbus::p_str(&nm, "PrimaryConnectionType").is_some_and(|t| t == "802-3-ethernet");
+
             for path in dbus::p_paths(&nm, "Devices") {
-                let Ok(dev) = dbus::get_all(&conn, NM, &path, DEVICE).await else { continue };
+                let Ok(dev) = dbus::get_all(&conn, NM, &path, DEVICE).await else {
+                    continue;
+                };
+
                 if dbus::p_u32(&dev, "DeviceType") == Some(2) {
                     new.has_wifi = true;
                     new.device_state = dbus::p_u32(&dev, "State").unwrap_or(0);
@@ -217,23 +252,35 @@ impl Network {
         if let Some(device) = &wifi_device {
             if let Ok(wireless) = dbus::get_all(&conn, NM, device, WIRELESS).await {
                 let active = dbus::p_str(&wireless, "ActiveAccessPoint").filter(|p| p != "/");
+
                 if let Some(active) = &active {
                     if let Ok(ap) = dbus::get_all(&conn, NM, active, AP).await {
-                        new.ssid = dbus::p_bytes(&ap, "Ssid").map(|b| String::from_utf8_lossy(&b).into_owned());
+                        new.ssid = dbus::p_bytes(&ap, "Ssid")
+                            .map(|b| String::from_utf8_lossy(&b).into_owned());
+
                         new.strength = dbus::p_u32(&ap, "Strength").unwrap_or(0);
                     }
                 }
+
                 if self.scanning.get() > 0 {
                     let known = self.known_networks(&conn).await;
                     let mut by_ssid: HashMap<String, AccessPoint> = HashMap::new();
+
                     for path in dbus::p_paths(&wireless, "AccessPoints") {
-                        let Ok(ap) = dbus::get_all(&conn, NM, &path, AP).await else { continue };
-                        let Some(ssid) = dbus::p_bytes(&ap, "Ssid").map(|b| String::from_utf8_lossy(&b).into_owned()) else {
+                        let Ok(ap) = dbus::get_all(&conn, NM, &path, AP).await else {
                             continue;
                         };
+
+                        let Some(ssid) = dbus::p_bytes(&ap, "Ssid")
+                            .map(|b| String::from_utf8_lossy(&b).into_owned())
+                        else {
+                            continue;
+                        };
+
                         if ssid.is_empty() {
                             continue;
                         }
+
                         let entry = AccessPoint {
                             known: known.get(&ssid).cloned(),
                             active: active.as_deref() == Some(path.as_str()),
@@ -242,25 +289,37 @@ impl Network {
                             ssid: ssid.clone(),
                             path,
                         };
+
                         // One row per network name: the connected access
                         // point wins, otherwise the strongest.
                         match by_ssid.get(&ssid) {
-                            Some(old) if old.active || (!entry.active && old.strength >= entry.strength) => {}
+                            Some(old)
+                                if old.active
+                                    || (!entry.active && old.strength >= entry.strength) => {}
                             _ => {
                                 by_ssid.insert(ssid, entry);
                             }
                         }
                     }
+
                     let mut aps: Vec<AccessPoint> = by_ssid.into_values().collect();
+
                     aps.sort_by(|a, b| {
-                        (b.active, b.known.is_some(), b.strength, &a.ssid).cmp(&(a.active, a.known.is_some(), a.strength, &b.ssid))
+                        (b.active, b.known.is_some(), b.strength, &a.ssid).cmp(&(
+                            a.active,
+                            a.known.is_some(),
+                            a.strength,
+                            &b.ssid,
+                        ))
                     });
+
                     new.aps = aps;
                 }
             }
         }
 
         *self.device.borrow_mut() = wifi_device;
+
         if *self.state.borrow() != new {
             *self.state.borrow_mut() = new;
             self.changed.emit();
@@ -270,17 +329,42 @@ impl Network {
     /// SSID -> saved connection profile path.
     async fn known_networks(&self, conn: &Connection) -> HashMap<String, String> {
         let mut known = HashMap::new();
-        let Ok(paths) = dbus::call::<_, Vec<OwnedObjectPath>>(conn, NM, SETTINGS_PATH, SETTINGS, "ListConnections", &()).await else {
+
+        let Ok(paths) = dbus::call::<_, Vec<OwnedObjectPath>>(
+            conn,
+            NM,
+            SETTINGS_PATH,
+            SETTINGS,
+            "ListConnections",
+            &(),
+        )
+        .await
+        else {
             return known;
         };
+
         for path in dbus::paths_to_strings(paths) {
-            let settings = dbus::call::<_, HashMap<String, HashMap<String, OwnedValue>>>(conn, NM, &path, CONNECTION, "GetSettings", &()).await;
+            let settings = dbus::call::<_, HashMap<String, HashMap<String, OwnedValue>>>(
+                conn,
+                NM,
+                &path,
+                CONNECTION,
+                "GetSettings",
+                &(),
+            )
+            .await;
+
             let Ok(settings) = settings else { continue };
-            let Some(wifi) = settings.get("802-11-wireless") else { continue };
+
+            let Some(wifi) = settings.get("802-11-wireless") else {
+                continue;
+            };
+
             if let Some(ssid) = dbus::p_bytes(wifi, "ssid") {
                 known.insert(String::from_utf8_lossy(&ssid).into_owned(), path);
             }
         }
+
         known
     }
 
@@ -290,18 +374,33 @@ impl Network {
                 zbus::Error::MethodError(_, Some(detail), _) => detail.clone(),
                 other => other.to_string(),
             };
+
             log::warn!("network: {what}: {text}");
             *self.message.borrow_mut() = Some(format!("{what}: {text}"));
             self.changed.emit();
         }
+
         self.trigger();
     }
 
     pub fn set_wifi_enabled(self: &Rc<Self>, enabled: bool) {
-        let Some(conn) = self.conn.borrow().clone() else { return };
+        let Some(conn) = self.conn.borrow().clone() else {
+            return;
+        };
+
         let this = self.clone();
+
         crate::util::spawn(async move {
-            let r = dbus::set(&conn, NM, NM_PATH, NM, "WirelessEnabled", Value::Bool(enabled)).await;
+            let r = dbus::set(
+                &conn,
+                NM,
+                NM_PATH,
+                NM,
+                "WirelessEnabled",
+                Value::Bool(enabled),
+            )
+            .await;
+
             this.report("Could not switch Wi-Fi", r);
         });
     }
@@ -309,44 +408,80 @@ impl Network {
     /// Connect to a network. `password` is needed for secured networks
     /// that have no saved profile yet.
     pub fn connect(self: &Rc<Self>, ap: &AccessPoint, password: Option<String>) {
-        let (Some(conn), Some(device)) = (self.conn.borrow().clone(), self.device.borrow().clone()) else {
+        let (Some(conn), Some(device)) = (self.conn.borrow().clone(), self.device.borrow().clone())
+        else {
             return;
         };
+
         *self.message.borrow_mut() = None;
         let this = self.clone();
         let ap = ap.clone();
+
         crate::util::spawn(async move {
-            let (Ok(device_path), Ok(ap_path)) = (ObjectPath::try_from(device.as_str()), ObjectPath::try_from(ap.path.as_str())) else {
+            let (Ok(device_path), Ok(ap_path)) = (
+                ObjectPath::try_from(device.as_str()),
+                ObjectPath::try_from(ap.path.as_str()),
+            ) else {
                 return;
             };
-            let result = if let Some(profile) = ap.known.as_deref().and_then(|p| ObjectPath::try_from(p).ok()) {
-                dbus::call::<_, OwnedObjectPath>(&conn, NM, NM_PATH, NM, "ActivateConnection", &(profile, device_path, ap_path))
-                    .await
-                    .map(|_| ())
+
+            let result = if let Some(profile) = ap
+                .known
+                .as_deref()
+                .and_then(|p| ObjectPath::try_from(p).ok())
+            {
+                dbus::call::<_, OwnedObjectPath>(
+                    &conn,
+                    NM,
+                    NM_PATH,
+                    NM,
+                    "ActivateConnection",
+                    &(profile, device_path, ap_path),
+                )
+                .await
+                .map(|_| ())
             } else {
                 // NetworkManager fills in everything it can derive from the
                 // access point; only the secret has to be supplied.
                 let mut settings: HashMap<&str, HashMap<&str, Value>> = HashMap::new();
+
                 if let Some(password) = password.as_deref() {
-                    let key_mgmt = if ap.security == Security::Sae { "sae" } else { "wpa-psk" };
+                    let key_mgmt = if ap.security == Security::Sae {
+                        "sae"
+                    } else {
+                        "wpa-psk"
+                    };
+
                     let mut security = HashMap::new();
                     security.insert("key-mgmt", Value::from(key_mgmt));
                     security.insert("psk", Value::from(password));
                     settings.insert("802-11-wireless-security", security);
                 }
-                dbus::call::<_, (OwnedObjectPath, OwnedObjectPath)>(&conn, NM, NM_PATH, NM, "AddAndActivateConnection", &(settings, device_path, ap_path))
-                    .await
-                    .map(|_| ())
+
+                dbus::call::<_, (OwnedObjectPath, OwnedObjectPath)>(
+                    &conn,
+                    NM,
+                    NM_PATH,
+                    NM,
+                    "AddAndActivateConnection",
+                    &(settings, device_path, ap_path),
+                )
+                .await
+                .map(|_| ())
             };
+
             this.report(&format!("Could not connect to {}", ap.ssid), result);
         });
     }
 
     pub fn disconnect(self: &Rc<Self>) {
-        let (Some(conn), Some(device)) = (self.conn.borrow().clone(), self.device.borrow().clone()) else {
+        let (Some(conn), Some(device)) = (self.conn.borrow().clone(), self.device.borrow().clone())
+        else {
             return;
         };
+
         let this = self.clone();
+
         crate::util::spawn(async move {
             let r = dbus::call::<_, ()>(&conn, NM, &device, DEVICE, "Disconnect", &()).await;
             this.report("Could not disconnect", r);
@@ -355,8 +490,12 @@ impl Network {
 
     /// Delete the saved profile of a network (and with it its password).
     pub fn forget(self: &Rc<Self>, ap: &AccessPoint) {
-        let (Some(conn), Some(profile)) = (self.conn.borrow().clone(), ap.known.clone()) else { return };
+        let (Some(conn), Some(profile)) = (self.conn.borrow().clone(), ap.known.clone()) else {
+            return;
+        };
+
         let this = self.clone();
+
         crate::util::spawn(async move {
             let r = dbus::call::<_, ()>(&conn, NM, &profile, CONNECTION, "Delete", &()).await;
             this.report("Could not forget the network", r);

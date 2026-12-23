@@ -21,11 +21,19 @@ where
     B: serde::Serialize + DynamicType,
     R: for<'d> serde::Deserialize<'d> + Type,
 {
-    let reply = conn.call_method(Some(dest), path, Some(iface), method, body).await?;
+    let reply = conn
+        .call_method(Some(dest), path, Some(iface), method, body)
+        .await?;
+
     reply.body().deserialize()
 }
 
-pub async fn get_all(conn: &Connection, dest: &str, path: &str, iface: &str) -> zbus::Result<Props> {
+pub async fn get_all(
+    conn: &Connection,
+    dest: &str,
+    path: &str,
+    iface: &str,
+) -> zbus::Result<Props> {
     call(conn, dest, path, PROPERTIES, "GetAll", &(iface,)).await
 }
 
@@ -61,15 +69,19 @@ pub async fn signals(
     let mut rule = zbus::MatchRule::builder()
         .msg_type(zbus::message::Type::Signal)
         .interface(iface.to_string())?;
+
     if let Some(s) = sender {
         rule = rule.sender(s.to_string())?;
     }
+
     if let Some(m) = member {
         rule = rule.member(m.to_string())?;
     }
+
     if let Some(p) = path {
         rule = rule.path(p.to_string())?;
     }
+
     zbus::MessageStream::for_match_rule(rule.build(), conn, Some(64)).await
 }
 
@@ -153,5 +165,6 @@ pub fn unwrap_variant<'a, 'v>(mut value: &'a Value<'v>) -> &'a Value<'v> {
     while let Value::Value(inner) = value {
         value = inner;
     }
+
     value
 }

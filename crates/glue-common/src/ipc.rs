@@ -89,11 +89,19 @@ pub fn socket_path() -> PathBuf {
             return PathBuf::from(p);
         }
     }
+
     let runtime = std::env::var_os("XDG_RUNTIME_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("/tmp"));
+
     let display = std::env::var("WAYLAND_DISPLAY").unwrap_or_else(|_| "wayland-0".into());
+
     // WAYLAND_DISPLAY may be an absolute path; keep only its file name.
-    let display = display.rsplit('/').next().unwrap_or("wayland-0").to_string();
+    let display = display
+        .rsplit('/')
+        .next()
+        .unwrap_or("wayland-0")
+        .to_string();
+
     runtime.join(format!("glue-{display}.sock"))
 }

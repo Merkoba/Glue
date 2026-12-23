@@ -43,7 +43,11 @@ impl log::Log for Logger {
     fn log(&self, record: &log::Record) {
         // Only our own messages; the D-Bus library is chatty at debug level.
         if self.enabled(record.metadata()) && record.target().starts_with("glue") {
-            eprintln!("glue-panel: {}: {}", record.level().as_str().to_lowercase(), record.args());
+            eprintln!(
+                "glue-panel: {}: {}",
+                record.level().as_str().to_lowercase(),
+                record.args()
+            );
         }
     }
 
@@ -64,46 +68,61 @@ fn config_warning(hub: &Rc<Hub>, own_error: Option<String>) -> gtk::Widget {
     ind.button.add_css_class("warning");
     ind.icon.set_icon_name(Some("dialog-warning-symbolic"));
     ind.label.set_text("Config");
+
     let update = {
         let (wm, button) = (hub.wm.clone(), ind.button.clone());
+
         move || {
-            let error = wm.state().config_error.clone().or_else(|| own_error.clone());
+            let error = wm
+                .state()
+                .config_error
+                .clone()
+                .or_else(|| own_error.clone());
+
             button.set_visible(error.is_some());
             button.set_tooltip_text(error.as_deref());
         }
     };
+
     update();
     hub.wm.changed.connect(update);
     ind.button.upcast()
 }
 
-fn build_panel(app: &gtk::Application, hub: &Rc<Hub>, monitor: &gdk::Monitor, config_error: &Option<String>) -> Panel {
+fn build_panel(
+    app: &gtk::Application,
+    hub: &Rc<Hub>,
+    monitor: &gdk::Monitor,
+    config_error: &Option<String>,
+) -> Panel {
     let cfg = &hub.cfg.panel;
     let window = gtk::ApplicationWindow::new(app);
     window.add_css_class("glue-panel");
     window.set_decorated(false);
     window.set_default_size(-1, cfg.height);
     window.set_size_request(-1, cfg.height);
-
     window.init_layer_shell();
     window.set_namespace(Some("glue-panel"));
     window.set_layer(Layer::Top);
     window.set_monitor(Some(monitor));
+
     for edge in [Edge::Left, Edge::Right, Edge::Bottom] {
         window.set_anchor(edge, true);
     }
+
     window.auto_exclusive_zone_enable();
+
     // The panel never takes the keyboard, except while a popup that needs
     // typing is open (see ui::grab_keyboard_while_open).
     window.set_keyboard_mode(KeyboardMode::None);
 
     let connector = monitor.connector().map(|c| c.to_string());
     let taskbar = taskbar::Taskbar::new(hub, connector);
-
     let right = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     right.add_css_class("modules");
     right.append(&config_warning(hub, config_error.clone()));
     let mut tray_view = None;
+
     for module in &cfg.modules {
         match module.as_str() {
             "tray" => {
@@ -125,26 +144,43 @@ fn build_panel(app: &gtk::Application, hub: &Rc<Hub>, monitor: &gdk::Monitor, co
     window.set_child(Some(&bar));
     window.present();
 
-    Panel { window, monitor: monitor.clone(), _taskbar: taskbar, _tray: tray_view }
+    Panel {
+        window,
+        monitor: monitor.clone(),
+        _taskbar: taskbar,
+        _tray: tray_view,
+    }
 }
 
 fn load_css(display: &gdk::Display, cfg: &Config) {
     let provider = gtk::CssProvider::new();
     provider.load_from_string(&style::css(&cfg.panel));
-    gtk::style_context_add_provider_for_display(display, &provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+
+    gtk::style_context_add_provider_for_display(
+        display,
+        &provider,
+        gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+    );
 
     // Optional user tweaks on top: ~/.config/glue/panel.css
     let user_css = glue_common::config::config_path().with_file_name("panel.css");
+
     if user_css.exists() {
         let provider = gtk::CssProvider::new();
         provider.load_from_path(&user_css);
-        gtk::style_context_add_provider_for_display(display, &provider, gtk::STYLE_PROVIDER_PRIORITY_USER);
+
+        gtk::style_context_add_provider_for_display(
+            display,
+            &provider,
+            gtk::STYLE_PROVIDER_PRIORITY_USER,
+        );
     }
 }
 
 fn main() -> glib::ExitCode {
     static LOGGER: Logger = Logger;
     let _ = log::set_logger(&LOGGER);
+
     log::set_max_level(if std::env::var("GLUE_LOG").as_deref() == Ok("debug") {
         log::LevelFilter::Debug
     } else {
@@ -152,6 +188,7 @@ fn main() -> glib::ExitCode {
     });
 
     let (cfg, config_error) = Config::load();
+
     if let Some(e) = &config_error {
         log::error!("config: {e} (using defaults)");
     }
@@ -166,17 +203,20 @@ fn main() -> glib::ExitCode {
             log::error!("no display");
             return;
         };
+
         if !gtk4_layer_shell::is_supported() {
             log::error!("the compositor does not support the layer shell protocol");
             app.quit();
             return;
         }
+
         if let Some(settings) = gtk::Settings::default() {
             // Always dark. Newer GTK has a dedicated setting for it.
             match settings.find_property("gtk-interface-color-scheme") {
                 Some(pspec) => {
                     let dark = glib::EnumClass::with_type(pspec.value_type())
                         .and_then(|class| class.to_value_by_nick("dark"));
+
                     if let Some(dark) = dark {
                         settings.set_property_from_value("gtk-interface-color-scheme", &dark);
                     }
@@ -184,6 +224,7 @@ fn main() -> glib::ExitCode {
                 None => settings.set_gtk_application_prefer_dark_theme(true),
             }
         }
+
         load_css(&display, &cfg);
 
         let hub = Rc::new(Hub {
@@ -200,20 +241,33 @@ fn main() -> glib::ExitCode {
         // One panel per monitor, following monitors as they come and go.
         let panels: Rc<RefCell<Vec<Panel>>> = Rc::new(RefCell::new(Vec::new()));
         let monitors = display.monitors();
+
         let sync = {
-            let (app, hub, panels, monitors, config_error) =
-                (app.clone(), hub.clone(), panels.clone(), monitors.clone(), config_error.clone());
+            let (app, hub, panels, monitors, config_error) = (
+                app.clone(),
+                hub.clone(),
+                panels.clone(),
+                monitors.clone(),
+                config_error.clone(),
+            );
+
             move || {
-                let current: Vec<gdk::Monitor> =
-                    (0..monitors.n_items()).filter_map(|i| monitors.item(i).and_downcast()).collect();
+                let current: Vec<gdk::Monitor> = (0..monitors.n_items())
+                    .filter_map(|i| monitors.item(i).and_downcast())
+                    .collect();
+
                 let mut panels = panels.borrow_mut();
+
                 panels.retain(|p| {
                     let keep = current.contains(&p.monitor);
+
                     if !keep {
                         p.window.destroy();
                     }
+
                     keep
                 });
+
                 for monitor in &current {
                     if !panels.iter().any(|p| p.monitor == *monitor) {
                         panels.push(build_panel(&app, &hub, monitor, &config_error));
@@ -221,6 +275,7 @@ fn main() -> glib::ExitCode {
                 }
             }
         };
+
         sync();
         monitors.connect_items_changed(move |_, _, _, _| sync());
 

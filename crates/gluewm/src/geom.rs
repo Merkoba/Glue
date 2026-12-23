@@ -56,6 +56,7 @@ pub fn zone_rect(area: Rect, zone: SnapZone) -> Rect {
     let bh = area.h - th;
     let mx = area.x + lw;
     let my = area.y + th;
+
     match zone {
         SnapZone::TopLeft => Rect::new(area.x, area.y, lw, th),
         SnapZone::Top => Rect::new(area.x, area.y, area.w, th),
@@ -80,7 +81,12 @@ pub struct OpenEdges {
 
 #[cfg(test)]
 impl OpenEdges {
-    pub const ALL: OpenEdges = OpenEdges { top: true, bottom: true, left: true, right: true };
+    pub const ALL: OpenEdges = OpenEdges {
+        top: true,
+        bottom: true,
+        left: true,
+        right: true,
+    };
 }
 
 /// Result of dragging a window to a screen edge.
@@ -114,6 +120,7 @@ pub fn drag_target(
     let at_right = open.right && px >= screen.right() - edge;
     let at_top = open.top && py < screen.y + edge;
     let at_bottom = open.bottom && py >= screen.bottom() - edge;
+
     if !(at_left || at_right || at_top || at_bottom) {
         return None;
     }
@@ -135,6 +142,7 @@ pub fn drag_target(
         if top_maximizes {
             return Some(DragTarget::Maximize);
         }
+
         SnapZone::Top
     } else if at_bottom {
         SnapZone::Bottom
@@ -143,6 +151,7 @@ pub fn drag_target(
     } else {
         SnapZone::Right
     };
+
     Some(DragTarget::Zone(zone))
 }
 
@@ -152,6 +161,7 @@ pub fn magnet(pos: (i32, i32), size: (i32, i32), area: Rect, strength: i32) -> (
     if strength <= 0 {
         return pos;
     }
+
     let axis = |p: i32, len: i32, lo: i32, hi: i32| {
         if (p - lo).abs() <= strength {
             lo
@@ -161,7 +171,11 @@ pub fn magnet(pos: (i32, i32), size: (i32, i32), area: Rect, strength: i32) -> (
             p
         }
     };
-    (axis(pos.0, size.0, area.x, area.right()), axis(pos.1, size.1, area.y, area.bottom()))
+
+    (
+        axis(pos.0, size.0, area.x, area.right()),
+        axis(pos.1, size.1, area.y, area.bottom()),
+    )
 }
 
 /// Clamp a window size to the client's min/max hints (0 = no hint) and to a
@@ -171,12 +185,15 @@ pub fn clamp_size(w: i32, h: i32, hints: (i32, i32, i32, i32)) -> (i32, i32) {
     let (min_w, min_h, max_w, max_h) = hints;
     let mut w = w.max(min_w.max(FLOOR));
     let mut h = h.max(min_h.max(FLOOR));
+
     if max_w > 0 {
         w = w.min(max_w.max(1));
     }
+
     if max_h > 0 {
         h = h.min(max_h.max(1));
     }
+
     (w.max(1), h.max(1))
 }
 
@@ -204,7 +221,12 @@ mod tests {
             assert_eq!(tl.w + tr.w, area.w);
             assert_eq!(tl.h + bl.h, area.h);
             assert_eq!(zone_rect(area, SnapZone::Left).w, tl.w);
-            assert_eq!(zone_rect(area, SnapZone::Right), Rect::new(tr.x, area.y, tr.w, area.h));
+
+            assert_eq!(
+                zone_rect(area, SnapZone::Right),
+                Rect::new(tr.x, area.y, tr.w, area.h)
+            );
+
             assert_eq!(zone_rect(area, SnapZone::Top).h, tl.h);
             assert_eq!(zone_rect(area, SnapZone::Bottom).y, bl.y);
         }
@@ -227,16 +249,37 @@ mod tests {
         assert_eq!(target(100, 5), Some(DragTarget::Zone(SnapZone::TopLeft)));
         assert_eq!(target(5, 100), Some(DragTarget::Zone(SnapZone::TopLeft)));
         assert_eq!(target(141, 5), Some(DragTarget::Zone(SnapZone::Top)));
-        assert_eq!(target(1919, 1079), Some(DragTarget::Zone(SnapZone::BottomRight)));
-        assert_eq!(target(1800, 1075), Some(DragTarget::Zone(SnapZone::BottomRight)));
-        assert_eq!(target(1915, 100), Some(DragTarget::Zone(SnapZone::TopRight)));
-        assert_eq!(target(3, 1000), Some(DragTarget::Zone(SnapZone::BottomLeft)));
+
+        assert_eq!(
+            target(1919, 1079),
+            Some(DragTarget::Zone(SnapZone::BottomRight))
+        );
+
+        assert_eq!(
+            target(1800, 1075),
+            Some(DragTarget::Zone(SnapZone::BottomRight))
+        );
+
+        assert_eq!(
+            target(1915, 100),
+            Some(DragTarget::Zone(SnapZone::TopRight))
+        );
+
+        assert_eq!(
+            target(3, 1000),
+            Some(DragTarget::Zone(SnapZone::BottomLeft))
+        );
     }
 
     #[test]
     fn closed_edges_do_not_snap() {
-        let open = OpenEdges { right: false, ..OpenEdges::ALL };
+        let open = OpenEdges {
+            right: false,
+            ..OpenEdges::ALL
+        };
+
         assert_eq!(drag_target(SCREEN, 1919, 540, 16, 140, open, false), None);
+
         // The corner is still reachable through the open top edge.
         assert_eq!(
             drag_target(SCREEN, 1919, 0, 16, 140, open, false),
@@ -250,6 +293,7 @@ mod tests {
             drag_target(SCREEN, 960, 0, 16, 140, OpenEdges::ALL, true),
             Some(DragTarget::Maximize)
         );
+
         assert_eq!(
             drag_target(SCREEN, 10, 0, 16, 140, OpenEdges::ALL, true),
             Some(DragTarget::Zone(SnapZone::TopLeft))

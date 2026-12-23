@@ -4,6 +4,7 @@ use xkbcommon::xkb;
 
 // river_seat_v1.modifiers
 pub const MOD_SHIFT: u32 = 1;
+
 pub const MOD_CTRL: u32 = 4;
 pub const MOD_ALT: u32 = 8;
 pub const MOD_SUPER: u32 = 64;
@@ -45,36 +46,49 @@ fn keypad_alias(name: &str) -> Option<&'static str> {
 
 fn keysym(name: &str) -> Option<u32> {
     let exact = xkb::keysym_from_name(name, xkb::KEYSYM_NO_FLAGS);
+
     let sym = if exact.raw() != 0 {
         exact
     } else {
         xkb::keysym_from_name(name, xkb::KEYSYM_CASE_INSENSITIVE)
     };
+
     (sym.raw() != 0).then(|| sym.raw())
 }
 
 pub fn parse(spec: &str) -> Result<KeySpec, String> {
     let mut parts: Vec<&str> = spec.split('+').map(str::trim).collect();
+
     // "Super++" style specs are not supported; the plus key is named "plus".
-    let key = parts.pop().filter(|k| !k.is_empty()).ok_or("missing key name")?;
+    let key = parts
+        .pop()
+        .filter(|k| !k.is_empty())
+        .ok_or("missing key name")?;
+
     let mut modifiers = 0;
+
     for m in parts {
         modifiers |= parse_modifier(m).ok_or_else(|| format!("unknown modifier '{m}'"))?;
     }
+
     // Single letters are matched on their unshifted keysym.
     let lowered;
+
     let key = if key.chars().count() == 1 && key.chars().all(char::is_alphabetic) {
         lowered = key.to_lowercase();
         lowered.as_str()
     } else {
         key
     };
+
     let mut keysyms = vec![keysym(key).ok_or_else(|| format!("unknown key '{key}'"))?];
+
     if let Some(alias) = keypad_alias(key) {
         if let Some(sym) = keysym(alias) {
             keysyms.push(sym);
         }
     }
+
     Ok(KeySpec { modifiers, keysyms })
 }
 

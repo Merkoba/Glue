@@ -122,10 +122,13 @@ pub struct Color {
 impl Color {
     pub fn parse(s: &str) -> Option<Color> {
         let h = s.strip_prefix('#')?;
+
         if !h.is_ascii() || (h.len() != 6 && h.len() != 8) {
             return None;
         }
+
         let byte = |i: usize| u8::from_str_radix(&h[i..i + 2], 16).ok();
+
         Some(Color {
             r: byte(0)?,
             g: byte(2)?,
@@ -138,10 +141,12 @@ impl Color {
     /// river's set_borders and by wp_single_pixel_buffer.
     pub fn premultiplied_u32(self) -> (u32, u32, u32, u32) {
         let a = self.a as u64;
+
         let scale = |c: u8| -> u32 {
             let pre = c as u64 * a; // 0..=255*255
             ((pre * u32::MAX as u64) / (255 * 255)) as u32
         };
+
         let alpha = ((a * u32::MAX as u64) / 255) as u32;
         (scale(self.r), scale(self.g), scale(self.b), alpha)
     }
@@ -161,6 +166,7 @@ impl Color {
 impl<'de> Deserialize<'de> for Color {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         let s = String::deserialize(d)?;
+
         Color::parse(&s).ok_or_else(|| {
             serde::de::Error::custom(format!(
                 "invalid color {s:?}, expected \"#rrggbb\" or \"#rrggbbaa\""
@@ -207,9 +213,14 @@ impl Config {
     pub fn from_user_str(user_toml: &str) -> Result<Config, String> {
         let mut base: toml::Table =
             toml::from_str(DEFAULT_CONFIG).expect("built-in default config is valid");
+
         let user: toml::Table = toml::from_str(user_toml).map_err(|e| e.to_string())?;
         merge(&mut base, user);
-        let mut cfg: Config = base.try_into().map_err(|e: toml::de::Error| e.to_string())?;
+
+        let mut cfg: Config = base
+            .try_into()
+            .map_err(|e: toml::de::Error| e.to_string())?;
+
         cfg.sanitize();
         Ok(cfg)
     }
@@ -219,6 +230,7 @@ impl Config {
     /// a typo must never keep the session from starting.
     pub fn load() -> (Config, Option<String>) {
         let path = config_path();
+
         match std::fs::read_to_string(&path) {
             Ok(text) => match Config::from_user_str(&text) {
                 Ok(cfg) => (cfg, None),
@@ -245,9 +257,11 @@ impl Config {
         self.keyboard.repeat_rate = self.keyboard.repeat_rate.clamp(0, 200);
         self.keyboard.repeat_delay = self.keyboard.repeat_delay.clamp(0, 5000);
         self.input.pointer_speed = self.input.pointer_speed.clamp(-1.0, 1.0);
+
         if self.keyboard.layouts.is_empty() {
             self.keyboard.layouts.push("us".into());
         }
+
         self.panel.height = self.panel.height.clamp(24, 200);
         self.panel.font_size = self.panel.font_size.clamp(8, 64);
         self.panel.icon_size = self.panel.icon_size.clamp(12, 180);
@@ -266,6 +280,7 @@ mod tests {
     fn defaults_parse() {
         let c = Config::defaults();
         assert_eq!(c.general.workspaces, 4);
+
         for (key, action) in &c.bindings {
             assert!(
                 crate::Action::parse(action).is_ok(),
@@ -280,6 +295,7 @@ mod tests {
             "[appearance]\nborder_width = 5\n[bindings]\n\"Super+q\" = \"none\"\n\"Super+x\" = \"close\"\n",
         )
         .unwrap();
+
         assert_eq!(c.appearance.border_width, 5);
         assert_eq!(c.appearance.gap, 0);
         assert_eq!(c.bindings["Super+q"], "none");
@@ -296,8 +312,14 @@ mod tests {
     fn colors() {
         assert_eq!(
             Color::parse("#ff000080"),
-            Some(Color { r: 255, g: 0, b: 0, a: 128 })
+            Some(Color {
+                r: 255,
+                g: 0,
+                b: 0,
+                a: 128
+            })
         );
+
         assert_eq!(Color::parse("ff0000"), None);
         let (r, _, _, a) = Color::parse("#ffffff").unwrap().premultiplied_u32();
         assert_eq!((r, a), (u32::MAX, u32::MAX));

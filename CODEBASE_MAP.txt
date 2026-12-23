@@ -1,0 +1,71 @@
+CODEBASE MAP — routing table. One or two lines per file; see AGENTS.md.
+
+PROCESSES
+  river        compositor; runs glue-session --inner as its init
+  gluewm       window manager (river-window-management client) + IPC server
+  glue-panel   GTK4 layer-shell panel, one per monitor; IPC client
+  gluectl      CLI IPC client
+
+TOP LEVEL
+  Cargo.toml                 workspace members, shared deps, build profiles
+  flake.nix                  nix package + devShell (system libs in buildDeps)
+  session/glue-session       starts river; --inner supervises gluewm and glue-panel, logs
+  session/glue.desktop       display-manager session entry
+  protocols/*.xml            river protocol definitions (bindings generated in gluewm/src/protocol.rs)
+  docs/CONFIG.md             user-facing config reference
+  README.md                  overview, install, usage
+
+crates/glue-common  (shared by all binaries)
+  src/lib.rs                 re-exports
+  src/action.rs              Action / SnapZone / Direction and the action string grammar (parse + tests)
+  src/config.rs              Config types, load + merge of user config over embedded defaults
+  default-config.toml        embedded defaults: general, appearance, snap, mouse, keyboard, input, bindings, panel
+  src/ipc.rs                 Request / Reply / State wire types, socket path
+
+crates/gluewm
+  src/main.rs                startup, logging, autostart, poll loop (Wayland + IPC fds), IPC request handling
+  src/protocol.rs            wayland-scanner bindings for protocols/*.xml
+  src/dispatch.rs            Wayland event handlers; only mutate the model in wm.rs
+  src/wm.rs                  model + policy: windows, outputs, workspaces, focus, actions (run_action),
+                             pointer move/resize/drag-to-snap, config reload, manage/render sequences, spawn
+  src/geom.rs                Rect and snapping/edge math (pure)
+  src/input.rs               xkb keymaps/layouts, key repeat, libinput device settings
+  src/keys.rs                key binding spec parsing ("Super+Shift+Left")
+  src/ipc_server.rs          Unix socket server: clients, subscriptions, replies
+
+crates/gluectl
+  src/main.rs                commands: state, watch, default-config, [-w id] <action ...>
+
+crates/glue-panel
+  src/main.rs                Hub (shared services), per-monitor layer-shell windows, CSS, config warning
+  src/style.rs               stylesheet generated from [panel] config
+  src/wmclient.rs            gluewm connection: state subscription + one-shot actions
+  src/taskbar.rs             pinned apps + windows of the monitor's workspace, window menus
+  src/apps.rs                .desktop index, icons, pinned list, launching
+  src/modules.rs             right-side indicators: keyboard layout, Wi-Fi, Bluetooth, volume (+ popups)
+  src/tray.rs                StatusNotifierItem host (and watcher if none running)
+  src/mpris.rs               MPRIS media players
+  src/network.rs             NetworkManager Wi-Fi (D-Bus)
+  src/bluetooth.rs           BlueZ (D-Bus)
+  src/audio.rs               PulseAudio/PipeWire default sink volume
+  src/dbus.rs                zbus helpers
+  src/ui.rs                  popup menu building blocks
+  src/util.rs                Signal, Debounce, launch, small helpers
+
+IPC  (JSON lines over $XDG_RUNTIME_DIR/glue-$WAYLAND_DISPLAY.sock or $GLUE_SOCKET)
+  types           glue-common/src/ipc.rs
+  server          gluewm/src/ipc_server.rs -> handled in gluewm/src/main.rs
+  subscribe/get   -> Wm::ipc_state / broadcast_state (wm.rs)
+  action          -> Action::parse (action.rs) -> Wm::run_action (wm.rs)
+  clients         glue-panel/src/wmclient.rs, gluectl/src/main.rs
+
+ACTIONS  (grammar: glue-common/src/action.rs; execution: Wm::run_action in gluewm/src/wm.rs)
+  sources         key bindings + mouse bindings ([bindings], [mouse] via wm.rs manage_seats),
+                  gluectl, glue-panel (taskbar.rs window menu/clicks, modules.rs layout button)
+
+FLOWS
+  key/pointer event   river -> dispatch.rs -> wm.rs model -> manage()/render() -> river
+  window list/state   wm.rs -> ipc_server.rs broadcast -> wmclient.rs -> taskbar.rs / modules.rs
+  config              config.rs load in both gluewm and glue-panel; reload action -> Wm::reload_config;
+                      errors surface via State.config_error to the panel warning
+  session             glue-session -> river -> glue-session --inner -> gluewm + glue-panel (restarted on exit)

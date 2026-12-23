@@ -95,15 +95,18 @@ impl Bluetooth {
             changed: Signal::default(),
             debounce: RefCell::new(None),
         });
+
         let weak = Rc::downgrade(&bt);
+
         let debounce = Debounce::new(250, move || {
             if let Some(bt) = weak.upgrade() {
                 crate::util::spawn(async move { bt.refresh().await });
             }
         });
-        *bt.debounce.borrow_mut() = Some(debounce.clone());
 
+        *bt.debounce.borrow_mut() = Some(debounce.clone());
         let weak = Rc::downgrade(&bt);
+
         crate::util::spawn(async move {
             let conn = match Connection::system().await {
                 Ok(c) => c,
@@ -112,33 +115,54 @@ impl Bluetooth {
                     return;
                 }
             };
+
             if let Some(bt) = weak.upgrade() {
                 *bt.conn.borrow_mut() = Some(conn.clone());
             }
+
             for (iface, member) in [
                 ("org.freedesktop.DBus.Properties", "PropertiesChanged"),
                 ("org.freedesktop.DBus.ObjectManager", "InterfacesAdded"),
                 ("org.freedesktop.DBus.ObjectManager", "InterfacesRemoved"),
             ] {
-                if let Ok(stream) = dbus::signals(&conn, Some(BLUEZ), iface, Some(member), None).await {
+                if let Ok(stream) =
+                    dbus::signals(&conn, Some(BLUEZ), iface, Some(member), None).await
+                {
                     let d = debounce.clone();
                     crate::util::spawn(dbus::for_each(stream, move |_| d.trigger()));
                 }
             }
-            if let Ok(stream) = dbus::signals(&conn, Some("org.freedesktop.DBus"), "org.freedesktop.DBus", Some("NameOwnerChanged"), None).await {
+
+            if let Ok(stream) = dbus::signals(
+                &conn,
+                Some("org.freedesktop.DBus"),
+                "org.freedesktop.DBus",
+                Some("NameOwnerChanged"),
+                None,
+            )
+            .await
+            {
                 let d = debounce.clone();
+
                 crate::util::spawn(dbus::for_each(stream, move |msg| {
-                    if msg.body().deserialize::<(String, String, String)>().is_ok_and(|(n, _, _)| n == BLUEZ) {
+                    if msg
+                        .body()
+                        .deserialize::<(String, String, String)>()
+                        .is_ok_and(|(n, _, _)| n == BLUEZ)
+                    {
                         d.trigger();
                     }
                 }));
             }
+
             // Serve a pairing agent; registering it is retried on demand.
             if let Err(e) = conn.object_server().at(AGENT_PATH, Agent).await {
                 log::warn!("bluetooth: cannot export pairing agent: {e}");
             }
+
             debounce.trigger();
         });
+
         bt
     }
 
@@ -157,15 +181,30 @@ impl Bluetooth {
     }
 
     async fn refresh(self: Rc<Self>) {
-        let Some(conn) = self.conn.borrow().clone() else { return };
+        let Some(conn) = self.conn.borrow().clone() else {
+            return;
+        };
+
         let mut new = BtState::default();
         let mut adapter = None;
-        let objects = dbus::call::<_, Managed>(&conn, BLUEZ, "/", "org.freedesktop.DBus.ObjectManager", "GetManagedObjects", &()).await;
+
+        let objects = dbus::call::<_, Managed>(
+            &conn,
+            BLUEZ,
+            "/",
+            "org.freedesktop.DBus.ObjectManager",
+            "GetManagedObjects",
+            &(),
+        )
+        .await;
+
         if let Ok(objects) = objects {
             let mut paths: Vec<&OwnedObjectPath> = objects.keys().collect();
             paths.sort_by(|a, b| a.as_str().cmp(b.as_str()));
+
             for path in paths {
                 let ifaces = &objects[path];
+
                 if let (Some(props), None) = (ifaces.get(ADAPTER), &adapter) {
                     adapter = Some(path.to_string());
                     new.available = true;
@@ -173,23 +212,34 @@ impl Bluetooth {
                     new.discovering = dbus::p_bool(props, "Discovering").unwrap_or(false);
                 }
             }
+
             for (path, ifaces) in &objects {
-                let Some(props) = ifaces.get(DEVICE) else { continue };
-                if adapter.as_deref().is_some_and(|a| !path.as_str().starts_with(a)) {
+                let Some(props) = ifaces.get(DEVICE) else {
+                    continue;
+                };
+
+                if adapter
+                    .as_deref()
+                    .is_some_and(|a| !path.as_str().starts_with(a))
+                {
                     continue;
                 }
+
                 let name = dbus::p_str(props, "Alias").or_else(|| dbus::p_str(props, "Name"));
                 let paired = dbus::p_bool(props, "Paired").unwrap_or(false);
                 let connected = dbus::p_bool(props, "Connected").unwrap_or(false);
                 let has_name = dbus::p_str(props, "Name").is_some();
+
                 // Anonymous beacons that were merely seen are not listed.
                 if !paired && !connected && !has_name {
                     continue;
                 }
+
                 let rssi = match props.get("RSSI").map(|v| &**v) {
                     Some(Value::I16(v)) => Some(*v as i32),
                     _ => None,
                 };
+
                 new.devices.push(BtDevice {
                     path: path.to_string(),
                     name: name.unwrap_or_else(|| "Unknown device".into()),
@@ -199,11 +249,19 @@ impl Bluetooth {
                     rssi,
                 });
             }
+
             new.devices.sort_by(|a, b| {
-                (b.connected, b.paired, b.rssi.unwrap_or(-200), &a.name).cmp(&(a.connected, a.paired, a.rssi.unwrap_or(-200), &b.name))
+                (b.connected, b.paired, b.rssi.unwrap_or(-200), &a.name).cmp(&(
+                    a.connected,
+                    a.paired,
+                    a.rssi.unwrap_or(-200),
+                    &b.name,
+                ))
             });
         }
+
         *self.adapter.borrow_mut() = adapter;
+
         if *self.state.borrow() != new {
             *self.state.borrow_mut() = new;
             self.changed.emit();
@@ -216,18 +274,24 @@ impl Bluetooth {
                 zbus::Error::MethodError(_, Some(detail), _) => detail.clone(),
                 other => other.to_string(),
             };
+
             log::warn!("bluetooth: {what}: {text}");
             *self.message.borrow_mut() = Some(format!("{what}: {text}"));
         }
+
         self.changed.emit();
         self.trigger();
     }
 
     pub fn set_powered(self: &Rc<Self>, on: bool) {
-        let (Some(conn), Some(adapter)) = (self.conn.borrow().clone(), self.adapter.borrow().clone()) else {
+        let (Some(conn), Some(adapter)) =
+            (self.conn.borrow().clone(), self.adapter.borrow().clone())
+        else {
             return;
         };
+
         let this = self.clone();
+
         crate::util::spawn(async move {
             let r = dbus::set(&conn, BLUEZ, &adapter, ADAPTER, "Powered", Value::Bool(on)).await;
             this.report("Could not switch Bluetooth", r);
@@ -238,25 +302,32 @@ impl Bluetooth {
     pub fn begin_discovery(self: &Rc<Self>) {
         *self.message.borrow_mut() = None;
         self.discovery_users.set(self.discovery_users.get() + 1);
+
         if self.discovery_users.get() == 1 {
             self.discovery("StartDiscovery");
         }
     }
 
     pub fn end_discovery(self: &Rc<Self>) {
-        self.discovery_users.set(self.discovery_users.get().saturating_sub(1));
+        self.discovery_users
+            .set(self.discovery_users.get().saturating_sub(1));
+
         if self.discovery_users.get() == 0 {
             self.discovery("StopDiscovery");
         }
     }
 
     fn discovery(self: &Rc<Self>, method: &'static str) {
-        let (Some(conn), Some(adapter)) = (self.conn.borrow().clone(), self.adapter.borrow().clone()) else {
+        let (Some(conn), Some(adapter)) =
+            (self.conn.borrow().clone(), self.adapter.borrow().clone())
+        else {
             return;
         };
+
         if !self.state.borrow().powered {
             return;
         }
+
         crate::util::spawn(async move {
             // Errors here ("already in progress", "not ready") are harmless.
             let _ = dbus::call::<_, ()>(&conn, BLUEZ, &adapter, ADAPTER, method, &()).await;
@@ -265,51 +336,86 @@ impl Bluetooth {
 
     /// Connect a device (pairing it first if needed), or disconnect it.
     pub fn toggle(self: &Rc<Self>, device: &BtDevice) {
-        let Some(conn) = self.conn.borrow().clone() else { return };
+        let Some(conn) = self.conn.borrow().clone() else {
+            return;
+        };
+
         if self.is_busy(&device.path) {
             return;
         }
+
         *self.message.borrow_mut() = None;
         self.busy.borrow_mut().push(device.path.clone());
         self.changed.emit();
         let this = self.clone();
         let device = device.clone();
+
         crate::util::spawn(async move {
             let path = device.path.as_str();
+
             let result = async {
                 if device.connected {
-                    return dbus::call::<_, ()>(&conn, BLUEZ, path, DEVICE, "Disconnect", &()).await;
+                    return dbus::call::<_, ()>(&conn, BLUEZ, path, DEVICE, "Disconnect", &())
+                        .await;
                 }
+
                 if !device.paired {
                     if let Ok(agent) = ObjectPath::try_from(AGENT_PATH) {
                         // "AlreadyExists" on later calls is fine.
-                        let _ = dbus::call::<_, ()>(&conn, BLUEZ, "/org/bluez", "org.bluez.AgentManager1", "RegisterAgent", &(agent, "DisplayYesNo")).await;
+                        let _ = dbus::call::<_, ()>(
+                            &conn,
+                            BLUEZ,
+                            "/org/bluez",
+                            "org.bluez.AgentManager1",
+                            "RegisterAgent",
+                            &(agent, "DisplayYesNo"),
+                        )
+                        .await;
                     }
+
                     dbus::call::<_, ()>(&conn, BLUEZ, path, DEVICE, "Pair", &()).await?;
+
                     // Trusted devices may reconnect on their own later.
-                    let _ = dbus::set(&conn, BLUEZ, path, DEVICE, "Trusted", Value::Bool(true)).await;
+                    let _ =
+                        dbus::set(&conn, BLUEZ, path, DEVICE, "Trusted", Value::Bool(true)).await;
                 }
+
                 dbus::call::<_, ()>(&conn, BLUEZ, path, DEVICE, "Connect", &()).await
             }
             .await;
+
             this.busy.borrow_mut().retain(|p| p != path);
-            let what = if device.connected { "Could not disconnect" } else { "Could not connect to" };
+
+            let what = if device.connected {
+                "Could not disconnect"
+            } else {
+                "Could not connect to"
+            };
+
             this.report(&format!("{what} {}", device.name), result);
         });
     }
 
     /// Unpair a device and remove it from the list.
     pub fn forget(self: &Rc<Self>, device: &BtDevice) {
-        let (Some(conn), Some(adapter)) = (self.conn.borrow().clone(), self.adapter.borrow().clone()) else {
+        let (Some(conn), Some(adapter)) =
+            (self.conn.borrow().clone(), self.adapter.borrow().clone())
+        else {
             return;
         };
+
         let this = self.clone();
         let device = device.clone();
+
         crate::util::spawn(async move {
             let r = match ObjectPath::try_from(device.path.as_str()) {
-                Ok(path) => dbus::call::<_, ()>(&conn, BLUEZ, &adapter, ADAPTER, "RemoveDevice", &(path,)).await,
+                Ok(path) => {
+                    dbus::call::<_, ()>(&conn, BLUEZ, &adapter, ADAPTER, "RemoveDevice", &(path,))
+                        .await
+                }
                 Err(e) => Err(e.into()),
             };
+
             this.report(&format!("Could not forget {}", device.name), r);
         });
     }

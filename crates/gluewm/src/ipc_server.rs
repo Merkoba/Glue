@@ -8,6 +8,7 @@ use std::path::PathBuf;
 
 /// A client that falls this far behind is dropped rather than buffered forever.
 const MAX_BACKLOG: usize = 4 << 20;
+
 const MAX_LINE: usize = 64 << 10;
 
 struct Client {
@@ -31,6 +32,7 @@ impl Client {
             self.dead = true;
             return;
         }
+
         self.outbuf.extend_from_slice(line);
         self.flush();
     }
@@ -58,8 +60,14 @@ impl Client {
 
 /// What a client asked for, handed to the window manager.
 pub enum Incoming {
-    Get { client: usize },
-    Action { client: usize, action: String, window: Option<u64> },
+    Get {
+        client: usize,
+    },
+    Action {
+        client: usize,
+        action: String,
+        window: Option<u64>,
+    },
 }
 
 pub struct IpcServer {
@@ -71,6 +79,7 @@ pub struct IpcServer {
 impl IpcServer {
     pub fn bind() -> std::io::Result<IpcServer> {
         let path = ipc::socket_path();
+
         // A leftover socket from a crashed instance would make bind() fail.
         // If something still answers on it, another gluewm is alive.
         if UnixStream::connect(&path).is_ok() {
@@ -79,10 +88,16 @@ impl IpcServer {
                 format!("another gluewm is already listening on {}", path.display()),
             ));
         }
+
         let _ = std::fs::remove_file(&path);
         let listener = UnixListener::bind(&path)?;
         listener.set_nonblocking(true)?;
-        Ok(IpcServer { listener, path, clients: Vec::new() })
+
+        Ok(IpcServer {
+            listener,
+            path,
+            clients: Vec::new(),
+        })
     }
 
     pub fn listener_fd(&self) -> RawFd {
@@ -95,7 +110,8 @@ impl IpcServer {
             .iter()
             .enumerate()
             .filter_map(|(i, c)| {
-                c.as_ref().map(|c| (i, c.stream.as_raw_fd(), !c.outbuf.is_empty()))
+                c.as_ref()
+                    .map(|c| (i, c.stream.as_raw_fd(), !c.outbuf.is_empty()))
             })
             .collect()
     }
@@ -107,6 +123,7 @@ impl IpcServer {
                     if stream.set_nonblocking(true).is_err() {
                         continue;
                     }
+
                     let client = Client {
                         stream,
                         inbuf: Vec::new(),
@@ -114,6 +131,7 @@ impl IpcServer {
                         subscribed: false,
                         dead: false,
                     };
+
                     match self.clients.iter().position(Option::is_none) {
                         Some(slot) => self.clients[slot] = Some(client),
                         None => self.clients.push(Some(client)),
@@ -129,10 +147,13 @@ impl IpcServer {
     /// is handled here and reported as a `Get` so the client gets a state.
     pub fn read_client(&mut self, slot: usize) -> Vec<Incoming> {
         let mut out = Vec::new();
+
         let Some(Some(client)) = self.clients.get_mut(slot) else {
             return out;
         };
+
         let mut buf = [0u8; 4096];
+
         loop {
             match client.stream.read(&mut buf) {
                 Ok(0) => {
@@ -148,27 +169,36 @@ impl IpcServer {
                 }
             }
         }
+
         while let Some(pos) = client.inbuf.iter().position(|&b| b == b'\n') {
             let line: Vec<u8> = client.inbuf.drain(..=pos).collect();
             let line = &line[..line.len() - 1];
+
             if line.iter().all(u8::is_ascii_whitespace) {
                 continue;
             }
+
             match serde_json::from_slice::<Request>(line) {
                 Ok(Request::Subscribe) => {
                     client.subscribed = true;
                     out.push(Incoming::Get { client: slot });
                 }
                 Ok(Request::Get) => out.push(Incoming::Get { client: slot }),
-                Ok(Request::Action { action, window }) => {
-                    out.push(Incoming::Action { client: slot, action, window })
-                }
-                Err(e) => client.queue(&Reply::Error { message: format!("bad request: {e}") }),
+                Ok(Request::Action { action, window }) => out.push(Incoming::Action {
+                    client: slot,
+                    action,
+                    window,
+                }),
+                Err(e) => client.queue(&Reply::Error {
+                    message: format!("bad request: {e}"),
+                }),
             }
         }
+
         if client.inbuf.len() > MAX_LINE {
             client.dead = true;
         }
+
         self.reap(slot);
         out
     }
@@ -177,6 +207,7 @@ impl IpcServer {
         if let Some(Some(client)) = self.clients.get_mut(slot) {
             client.flush();
         }
+
         self.reap(slot);
     }
 
@@ -190,6 +221,7 @@ impl IpcServer {
         if let Some(Some(client)) = self.clients.get_mut(slot) {
             client.queue(reply);
         }
+
         self.reap(slot);
     }
 
@@ -198,13 +230,16 @@ impl IpcServer {
         let Ok(mut line) = serde_json::to_vec(reply) else {
             return;
         };
+
         line.push(b'\n');
+
         for slot in 0..self.clients.len() {
             if let Some(client) = &mut self.clients[slot] {
                 if client.subscribed {
                     client.queue_raw(&line);
                 }
             }
+
             self.reap(slot);
         }
     }
