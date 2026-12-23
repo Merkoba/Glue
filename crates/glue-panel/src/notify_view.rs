@@ -2,10 +2,10 @@
 //! corner of the focused monitor, and the history shown in the clock's popup.
 
 use crate::notify::{Icon, Note, Notifications};
-use crate::wmclient::{connector_of, WmClient};
+use crate::wmclient::{focused_monitor, WmClient};
 use crate::{clock, ui, Hub};
+use gtk::glib;
 use gtk::prelude::*;
-use gtk::{gdk, glib};
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -164,17 +164,6 @@ fn close_button(tooltip: &str) -> gtk::Button {
     button.set_valign(gtk::Align::Start);
     button.set_tooltip_text(Some(tooltip));
     button
-}
-
-/// The gdk monitor of the output gluewm's keyboard actions go to.
-fn focused_monitor(wm: &WmClient) -> Option<gdk::Monitor> {
-    let state = wm.state();
-    let name = state.outputs.iter().find(|o| o.active)?.name.clone()?;
-    let monitors = gdk::Display::default()?.monitors();
-
-    (0..monitors.n_items())
-        .filter_map(|i| monitors.item(i).and_downcast::<gdk::Monitor>())
-        .find(|m| connector_of(m).as_deref() == Some(name.as_str()))
 }
 
 /// The popups: one layer surface holding a card per notification.

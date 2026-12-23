@@ -35,6 +35,17 @@ pub fn output_of<'a>(state: &'a State, connector: &Option<String>) -> Option<&'a
         .or_else(|| state.outputs.first())
 }
 
+/// The gdk monitor of the output gluewm's keyboard actions go to.
+pub fn focused_monitor(wm: &WmClient) -> Option<gdk::Monitor> {
+    let state = wm.state();
+    let name = state.outputs.iter().find(|o| o.active)?.name.clone()?;
+    let monitors = gdk::Display::default()?.monitors();
+
+    (0..monitors.n_items())
+        .filter_map(|i| monitors.item(i).and_downcast::<gdk::Monitor>())
+        .find(|m| connector_of(m).as_deref() == Some(name.as_str()))
+}
+
 /// Forward every state gluewm announces, and `None` whenever the connection
 /// to it is lost, reconnecting for as long as the receiver exists.
 fn subscription_thread(tx: async_channel::Sender<Option<State>>) {

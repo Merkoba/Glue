@@ -240,6 +240,30 @@ the panel leaves notifications to it, says so in the clock's popup, and takes
 over by itself when that service exits. Like
 the rest of the panel, this section is read when the panel starts.
 
+## `[polkit]`
+
+glue-panel is the session's polkit authentication agent: when a program needs
+administrator rights (`pkexec`, disk and network tools, package managers,
+...), the panel asks for the password in a dialog in the middle of the
+focused monitor.
+
+| Key       | Default | Meaning |
+|-----------|---------|---------|
+| `enabled` | `true`  | Ask for passwords. Set to `false` to use another agent (polkit-gnome, lxqt-policykit, ...), which you then start yourself, for example from `autostart`. |
+
+The dialog takes the keyboard while it is up; **Enter** sends the password
+and **Escape** cancels. After a wrong password it asks again. When polkit
+accepts more than one user (several administrators), a list chooses whose
+password is asked for, starting with your own. Requests that arrive while a
+dialog is up wait for their turn.
+
+The password is checked by polkit's own helper (`polkit-agent-helper-1`),
+through its systemd socket where there is one and by starting the setuid
+program otherwise; the panel only passes on what is typed. If another agent
+is already registered for the session when the panel starts, that one keeps
+the job. Like the rest of the panel, this section is read when the panel
+starts.
+
 ## `[desktop]`
 
 | Key              | Default     | Meaning |
@@ -259,7 +283,7 @@ a wallpaper needs no panel restart.
 there wins. Useful selectors: `window.glue-panel`, `button.task`,
 `button.task.active`, `button.indicator`, `button.indicator.volume`,
 `button.indicator.clock`, `.clock-time`, `.clock-date`, `button.tray-item`, `popover.glue-menu`, `popover.glue-applet`,
-`window.glue-desktop`, `window.glue-notify`, `.notify-card`, `.notify-card.critical`, `.notify-summary`,
+`window.glue-desktop`, `window.glue-dialog`, `.dialog-box`, `window.glue-notify`, `.notify-card`, `.notify-card.critical`, `.notify-summary`,
 `.notify-body`, `.notify-row`.
 
 ---

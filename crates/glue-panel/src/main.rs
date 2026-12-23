@@ -12,6 +12,8 @@ mod network;
 mod notify;
 mod notify_view;
 mod osd;
+mod polkit;
+mod polkit_view;
 mod style;
 mod sysmon;
 mod taskbar;
@@ -345,6 +347,10 @@ fn main() -> glib::ExitCode {
 
         if cfg.notifications.enabled {
             notify_view::Popups::start(app, &hub);
+        }
+
+        if cfg.polkit.enabled {
+            polkit_view::Prompts::start(app, &hub);
         }
 
         // One panel per monitor, following monitors as they come and go.

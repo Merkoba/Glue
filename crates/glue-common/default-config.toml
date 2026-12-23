@@ -257,6 +257,13 @@ width = 400
 # with the do-not-disturb switch. The history is lost when the panel exits.
 history = 50
 
+[polkit]
+# Ask for the password when a program needs administrator rights (pkexec,
+# disk and network tools, ...): the panel is the session's polkit
+# authentication agent. Turn this off to use another agent, such as
+# polkit-gnome or lxqt-policykit, which you then start yourself (autostart).
+enabled = true
+
 [desktop]
 # Wallpaper image (PNG, JPEG, WebP, SVG, ...), shown on every monitor.
 # "~/" is your home directory. "default" is the wallpaper that comes with

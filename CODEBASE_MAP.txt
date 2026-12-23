@@ -4,7 +4,7 @@ PROCESSES
   river        compositor; runs glue-session --inner as its init
   gluewm       window manager (river-window-management client) + IPC server
   glue-panel   GTK4 layer-shell panel and desktop background, one each per monitor; IPC client;
-               notification service
+               notification service; polkit authentication agent
   gluectl      CLI IPC client
 
 TOP LEVEL
@@ -23,7 +23,7 @@ crates/glue-common  (shared by all binaries)
   src/action.rs              Action / SnapZone / Direction and the action string grammar (parse + tests)
   src/config.rs              Config types, load + merge of user config over embedded defaults
   default-config.toml        embedded defaults: general, appearance, snap, mouse, keyboard, input, bindings, panel,
-                             notifications, desktop
+                             notifications, polkit, desktop
   src/ipc.rs                 Request / Reply / State wire types, line encoding, socket path
   src/process.rs             detached shell commands (spawn action, autostart, panel launches), process name
   src/logging.rs             stderr logger, level from GLUE_LOG
@@ -56,7 +56,7 @@ crates/glue-panel
   src/desktop.rs             background layer surface per monitor: per-workspace wallpaper / desktop color,
                              live reload of [desktop]
   src/osd.rs                 workspace switch indicator (overlay layer surface per monitor)
-  src/wmclient.rs            gluewm connection: state subscription + one-shot actions, monitor -> output lookup
+  src/wmclient.rs            gluewm connection: state subscription + one-shot actions, monitor <-> output lookup
   src/taskbar.rs             pinned apps + windows of the monitor's workspace, window menus, drag to reorder pins
   src/apps.rs                .desktop index, icons, pinned list (pin, unpin, reorder), launching
   src/modules.rs             right-side indicators: keyboard layout, Wi-Fi, Bluetooth, volume (+ popups)
@@ -66,6 +66,9 @@ crates/glue-panel
                              do-not-disturb, body markup
   src/notify_view.rs         notification popups (overlay layer surface on the focused monitor) and the
                              history list widget
+  src/polkit.rs              polkit authentication agent (system D-Bus): registration, requests, conversation
+                             with polkit's helper that checks the password
+  src/polkit_view.rs         the agent's password dialog (overlay layer surface on the focused monitor)
   src/sysmon.rs              system monitor modules (cpu, ram, temp, net-up, net-down): shared sampler of
                              /proc and /sys, text labels
   src/tray.rs                StatusNotifierItem host (and watcher if none running)
@@ -100,4 +103,6 @@ FLOWS
                       (or a gluewm reconnect) -> glue-panel main.rs re-reads [desktop] -> desktop.rs
   notifications       applications -> D-Bus Notify -> notify.rs -> notify_view.rs popups / clock.rs history;
                       clicks -> notify.rs -> ActionInvoked / NotificationClosed signals
+  authentication      program -> polkitd -> D-Bus BeginAuthentication -> polkit.rs -> polkit_view.rs dialog ->
+                      polkit.rs Helper -> polkit-agent-helper-1 (socket or setuid), which answers polkitd
   session             glue-session -> river -> glue-session --inner -> gluewm + glue-panel (restarted on exit)

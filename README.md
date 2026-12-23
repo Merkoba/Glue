@@ -154,6 +154,11 @@ Volume and media keys work out of the box (through `wpctl` and `playerctl`).
   next to a do-not-disturb switch (critical notifications still pop up).
   See `[notifications]` in the config; `enabled = false` leaves the job to
   mako, dunst or another daemon.
+- **Password prompts** – the panel is the session's polkit authentication
+  agent, so `pkexec` and programs that need administrator rights get a
+  password dialog with no other agent installed. It needs polkit itself,
+  which practically every distribution has running. See `[polkit]` in the
+  config; `enabled = false` leaves the job to another agent.
 - **Volume** – `Vol: 88%`. Scroll over it to change, click to mute. When it is
   the last module, scrolling anywhere in the bottom-right corner (right of its
   left edge) changes the volume too. Uses the PulseAudio API, which PipeWire
@@ -166,6 +171,12 @@ Volume and media keys work out of the box (through `wpctl` and `playerctl`).
 At run time: [river] 0.4 or newer, and for the full experience `rofi`,
 `swaylock`, `jabo` (screenshots), `wpctl` (WirePlumber), `playerctl`, NetworkManager and BlueZ. An icon theme
 with symbolic icons (Adwaita, Breeze, Papirus, ...) should be installed.
+
+Password prompts need polkit running as a system service, with its
+`polkit-agent-helper-1` (setuid, or started through its systemd socket).
+Most distributions set that up already; it cannot come from the glue
+package, since the helper needs root. Without polkit the panel logs a
+warning and everything else works.
 
 To build: Rust 1.85 or newer, pkg-config, and the development files of
 wayland, libxkbcommon, GTK 4, gtk4-layer-shell and libpulse.
@@ -201,7 +212,16 @@ let glue = inputs.glue.packages.${pkgs.system}.default; in
   services.displayManager.sessionPackages = [ glue ];
   # swaylock needs a PAM service to check the password.
   security.pam.services.swaylock = { };
+  # The panel's password prompts need the polkit daemon and its helper.
+  security.polkit.enable = true;
 }
+```
+
+To see the password dialog, run this in a terminal of the session (the
+syntax is for bash; in fish the shell's process is `$fish_pid`):
+
+```sh
+pkcheck --action-id org.freedesktop.policykit.exec --process $$ --allow-user-interaction
 ```
 
 ### Other distributions

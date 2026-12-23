@@ -22,6 +22,7 @@ pub struct Config {
     pub bindings: BTreeMap<String, String>,
     pub panel: Panel,
     pub notifications: Notifications,
+    pub polkit: Polkit,
     pub desktop: Desktop,
 }
 
@@ -138,6 +139,13 @@ pub struct Notifications {
     pub width: i32,
     /// Notifications kept in the history of the clock popup.
     pub history: u32,
+}
+
+/// Password prompts for privileged actions (polkit), shown by glue-panel.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Polkit {
+    pub enabled: bool,
 }
 
 /// A corner of a monitor.
@@ -490,6 +498,13 @@ mod tests {
         assert_eq!(c.notifications.max_visible, 1);
         assert_eq!(c.notifications.width, 240);
         assert!(Config::from_user_str("[notifications]\nposition = \"middle\"\n").is_err());
+    }
+
+    #[test]
+    fn polkit() {
+        assert!(Config::defaults().polkit.enabled);
+        let c = Config::from_user_str("[polkit]\nenabled = false\n").unwrap();
+        assert!(!c.polkit.enabled);
     }
 
     #[test]
