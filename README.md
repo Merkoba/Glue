@@ -43,8 +43,9 @@ screen edge:
 | near a corner       | that quarter        |
 
 A translucent rectangle shows where the window will land before you let go.
-A corner counts when the pointer touches an edge within 140 px of the corner,
-so you can slide into it along either edge. Dragging a snapped or maximized
+A corner counts when the pointer touches an edge within 240 px of the corner,
+so you can slide into it along either edge. While moving, window edges
+stick lightly to the screen edges and the panel. Dragging a snapped or maximized
 window pulls it loose at its previous floating size.
 
 The numpad does the same from the keyboard, laid out like the screen:
@@ -66,6 +67,7 @@ NumLock on or off.
 | Super + left drag            | move window                              |
 | Super + right drag           | resize from the nearest corner           |
 | Super + Q, Alt + F4          | close                                    |
+| Super + Backspace            | maximize / restore                       |
 | Super + F                    | fullscreen                               |
 | Super + M                    | minimize (click its panel icon to return)|
 | Super + A                    | keep above other windows                 |
@@ -93,9 +95,9 @@ one the pointer is on if you moved the pointer to another monitor since.
 
 | Keys               | Action                         |
 |--------------------|--------------------------------|
-| Super + Space      | launcher (`rofi -show drun`)   |
+| Super + Space      | launcher (`rofi -show drun -show-icons`) |
 | Super + Return     | terminal (`alacritty`)         |
-| Super + Backspace  | next keyboard layout           |
+| Super + Shift + Backspace | next keyboard layout    |
 | Super + Shift + R  | reload `config.toml`           |
 | Super + Shift + E  | end the session                |
 
@@ -111,7 +113,7 @@ Volume and media keys work out of the box (through `wpctl` and `playerctl`).
   as music players and browsers), the application's own actions from its
   desktop file, pin/unpin, *keep above others*, *show on all workspaces*,
   move to workspace, maximize, minimize, close.
-- **Pinned applications** stay on the panel when closed and start with a click.
+- **Pinned applications** stay on the panel when closed and start with a double click.
 - **Tray** – StatusNotifier items with their menus.
 - **Keyboard layout** – click to switch (`us` / `lat` by default).
 - **Wi-Fi** – click for the list of networks; click one to connect or

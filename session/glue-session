@@ -20,7 +20,8 @@ if [ "$1" = "--inner" ]; then
     # ...) know about the session.
     if command -v dbus-update-activation-environment >/dev/null 2>&1; then
         dbus-update-activation-environment --systemd \
-            WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE >/dev/null 2>&1
+            WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE \
+            QT_QPA_PLATFORMTHEME QT_QUICK_CONTROLS_STYLE >/dev/null 2>&1
     fi
 
     supervise() {
@@ -48,6 +49,13 @@ fi
 export XDG_CURRENT_DESKTOP=glue
 export XDG_SESSION_TYPE=wayland
 export XDG_SESSION_DESKTOP=glue
+
+# Qt and KDE applications (Dolphin, Kate, ...) only follow the color scheme,
+# icons and fonts from ~/.config/kdeglobals (e.g. Breeze Dark) when the KDE
+# platform theme is loaded. Outside Plasma, Qt otherwise falls back to its
+# plain light look.
+export QT_QPA_PLATFORMTHEME="${QT_QPA_PLATFORMTHEME:-kde}"
+export QT_QUICK_CONTROLS_STYLE="${QT_QUICK_CONTROLS_STYLE:-org.kde.desktop}"
 
 mkdir -p "$logdir"
 # Keep the previous session's logs around, one generation.

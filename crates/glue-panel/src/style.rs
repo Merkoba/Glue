@@ -31,11 +31,16 @@ button.task, button.indicator, button.tray-item { min-height: 0; min-width: 0; }
 tooltip, tooltip label { font-size: @FONT@px; }
 
 /* Taskbar */
-.taskbar { margin-left: 4px; }
-button.task { padding: 0; margin: 4px 2px; border-radius: 9px; }
-button.task:hover { background-color: @FG_08@; }
-button.task.active { background-color: @ACCENT_22@; }
-button.task.active:hover { background-color: @ACCENT_30@; }
+/* The button fills the whole panel height with no gaps between items, so
+   the screen corner and edges are clickable; the pill is the inner body. */
+button.task { padding: 0; margin: 0; border-radius: 0; }
+button.task, button.task:hover, button.task:active, button.task:checked { background: none; }
+.task-body { margin: 4px 2px; border-radius: 9px; }
+button.task:first-child { min-width: @ITEM_FIRST@px; }
+button.task:first-child .task-body { margin-left: 6px; }
+button.task:hover .task-body { background-color: @FG_08@; }
+button.task.active .task-body { background-color: @ACCENT_22@; }
+button.task.active:hover .task-body { background-color: @ACCENT_30@; }
 button.task.minimized image.task-icon { opacity: 0.45; }
 .task-line { min-height: 3px; min-width: 0; border-radius: 2px; margin-bottom: 1px; }
 button.task.running .task-line { min-width: 12px; background-color: @FG_35@; }
@@ -128,4 +133,5 @@ pub fn css(panel: &Panel) -> String {
         .replace("@FONT_BIG@", &(panel.font_size + 3).to_string())
         .replace("@FONT_SMALL@", &(panel.font_size - 2).max(8).to_string())
         .replace("@FONT@", &panel.font_size.to_string())
+        .replace("@ITEM_FIRST@", &(panel.item_width + 4).to_string())
 }

@@ -35,9 +35,12 @@ gap = 0
 edge_threshold = 16
 # Corners: if the pointer is at an edge AND within this distance (px) of a
 # corner, the window snaps to that quarter instead of a half.
-corner_size = 140
+corner_size = 240
 # Fill color of the preview rectangle shown while dragging into a snap zone.
 preview_color = "#4c9df340"
+# Window edges "stick" to the screen edges and the panel when a moved
+# window gets within this many pixels of them. 0 disables it.
+magnet = 12
 # Dragging to the top edge gives the top half. Set to true to maximize
 # instead (the Windows / KDE behaviour).
 top_maximizes = false
@@ -132,11 +135,13 @@ pointer_speed = 0.0
 "Alt+Shift+Tab" = "focus-prev"
 
 # Programs.
-"Super+space" = "spawn rofi -show drun"
+"Super+space" = "spawn rofi -show drun -show-icons"
 "Super+Return" = "spawn alacritty"
 
+"Super+BackSpace" = "maximize"
+
 # Keyboard layout.
-"Super+BackSpace" = "next-layout"
+"Super+Shift+BackSpace" = "next-layout"
 
 # Volume and media keys.
 "XF86AudioRaiseVolume" = "spawn wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+"
@@ -155,15 +160,15 @@ pointer_speed = 0.0
 
 [panel]
 # Panel height in pixels.
-height = 56
+height = 48
 # Base font size in pixels for all panel text.
-font_size = 17
+font_size = 16
 # Taskbar: icon size and the width of each item (wider than the icon,
 # like an icon-only task manager with some breathing room).
-icon_size = 36
-item_width = 76
+icon_size = 32
+item_width = 66
 # Tray icon size in pixels.
-tray_icon_size = 24
+tray_icon_size = 22
 # Apps pinned to the taskbar, as desktop-file ids without ".desktop"
 # (e.g. "firefox", "org.kde.dolphin"). Pinning from the taskbar's
 # right-click menu is stored separately in ~/.local/state/glue/pinned

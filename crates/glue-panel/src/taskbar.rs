@@ -6,8 +6,9 @@ use crate::ui::Menu;
 use crate::Hub;
 use glue_common::ipc::{State, WindowState};
 use gtk::prelude::*;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Key {
@@ -165,7 +166,12 @@ impl Taskbar {
         line.set_halign(gtk::Align::Center);
         line.set_valign(gtk::Align::End);
 
+        // The button itself spans the full panel height and has no margins,
+        // so every pixel of the taskbar (including the screen corner for the
+        // first item) is clickable. The visible pill is drawn on this inner
+        // body instead.
         let overlay = gtk::Overlay::new();
+        overlay.add_css_class("task-body");
         overlay.set_child(Some(&image));
         overlay.add_overlay(&line);
         overlay.add_overlay(&badge);
@@ -177,30 +183,47 @@ impl Taskbar {
         button.add_css_class(if matches!(key, Key::Window(_)) { "running" } else { "launcher" });
         button.set_size_request(cfg.item_width, -1);
 
+        // Windows react to a single click. Pinned launchers need a double
+        // click, so a stray click never starts an application.
         let weak = Rc::downgrade(self);
         let k = key.clone();
+        let last_click: Cell<Option<Instant>> = Cell::new(None);
         button.connect_clicked(move |_| {
-            if let Some(bar) = weak.upgrade() {
-                bar.primary(&k);
+            let Some(bar) = weak.upgrade() else { return };
+            if matches!(k, Key::Launcher(_)) {
+                let now = Instant::now();
+                let limit = gtk::Settings::default().map_or(400, |s| s.gtk_double_click_time()).max(1) as u64;
+                let double = last_click.get().is_some_and(|t| now.duration_since(t) <= Duration::from_millis(limit));
+                last_click.set(if double { None } else { Some(now) });
+                if !double {
+                    return;
+                }
             }
+            bar.primary(&k);
         });
 
         // Middle click starts another instance, right click opens the menu.
+        // Both act on release: a popup opened while the button is still held
+        // gets the pointer grab mid-press and briefly highlights whatever
+        // entry ends up under the pointer.
         let extra = gtk::GestureClick::new();
         extra.set_button(0);
+        extra.connect_pressed(|gesture, _, _, _| {
+            if matches!(gesture.current_button(), 2 | 3) {
+                gesture.set_state(gtk::EventSequenceState::Claimed);
+            }
+        });
         let weak = Rc::downgrade(self);
         let k = key.clone();
-        extra.connect_pressed(move |gesture, _, _, _| {
+        extra.connect_released(move |gesture, _, _, _| {
             let Some(bar) = weak.upgrade() else { return };
             match gesture.current_button() {
                 2 => {
-                    gesture.set_state(gtk::EventSequenceState::Claimed);
                     if let Some(app) = bar.app_for(&k) {
                         app.launch();
                     }
                 }
                 3 => {
-                    gesture.set_state(gtk::EventSequenceState::Claimed);
                     if let Some(widget) = gesture.widget() {
                         bar.context_menu(&k, &widget);
                     }

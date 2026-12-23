@@ -146,6 +146,24 @@ pub fn drag_target(
     Some(DragTarget::Zone(zone))
 }
 
+/// Pull a window at `pos` with `size` flush against the edges of `area`
+/// when one of its edges is within `strength` px of the matching edge.
+pub fn magnet(pos: (i32, i32), size: (i32, i32), area: Rect, strength: i32) -> (i32, i32) {
+    if strength <= 0 {
+        return pos;
+    }
+    let axis = |p: i32, len: i32, lo: i32, hi: i32| {
+        if (p - lo).abs() <= strength {
+            lo
+        } else if (p + len - hi).abs() <= strength {
+            hi - len
+        } else {
+            p
+        }
+    };
+    (axis(pos.0, size.0, area.x, area.right()), axis(pos.1, size.1, area.y, area.bottom()))
+}
+
 /// Clamp a window size to the client's min/max hints (0 = no hint) and to a
 /// sane lower bound so a window can never be resized into nothing.
 pub fn clamp_size(w: i32, h: i32, hints: (i32, i32, i32, i32)) -> (i32, i32) {
@@ -236,6 +254,16 @@ mod tests {
             drag_target(SCREEN, 10, 0, 16, 140, OpenEdges::ALL, true),
             Some(DragTarget::Zone(SnapZone::TopLeft))
         );
+    }
+
+    #[test]
+    fn magnetism() {
+        let area = Rect::new(0, 0, 1920, 1032);
+        assert_eq!(magnet((8, 500), (400, 300), area, 12), (0, 500));
+        assert_eq!(magnet((40, 500), (400, 300), area, 12), (40, 500));
+        assert_eq!(magnet((1515, 725), (400, 300), area, 12), (1520, 732));
+        assert_eq!(magnet((-10, -5), (400, 300), area, 12), (0, 0));
+        assert_eq!(magnet((8, 8), (400, 300), area, 0), (8, 8));
     }
 
     #[test]

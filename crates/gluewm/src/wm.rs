@@ -1088,6 +1088,13 @@ impl Wm {
                     origin = (ox, oy);
                     pulled_loose = true;
                 }
+                // Size used for magnetism: after pulling loose the window is
+                // about to return to its floating size.
+                let size = if pulled_loose {
+                    (w.float.w, w.float.h)
+                } else {
+                    w.actual.unwrap_or((w.float.w, w.float.h))
+                };
                 let target = self.drag_target_at(ptr);
                 let preview = target.and_then(|t| {
                     let out = self.output(self.output_at(ptr.0, ptr.1)?)?;
@@ -1097,12 +1104,19 @@ impl Wm {
                     })
                 });
                 self.preview.want = preview.map(|r| (r, window));
+                let mut pos = (origin.0 + dx, origin.1 + dy);
+                if target.is_none() {
+                    if let Some(out) = self.output_at(ptr.0, ptr.1).and_then(|o| self.output(o)) {
+                        let inner = out.work_area().inset(self.cfg.appearance.border_width);
+                        pos = geom::magnet(pos, size, inner, self.cfg.snap.magnet);
+                    }
+                }
                 if let Some(w) = self.window_mut(window) {
                     if pulled_loose {
                         w.mode = Mode::Floating;
                     }
-                    w.float.x = origin.0 + dx;
-                    w.float.y = origin.1 + dy;
+                    w.float.x = pos.0;
+                    w.float.y = pos.1;
                 }
                 if let Some(seat) = self.seat_mut(seat_id) {
                     if let Some(Op::Move { origin: o, target: t, .. }) = &mut seat.op {

@@ -49,8 +49,9 @@ Colors are written `"#rrggbb"` or `"#rrggbbaa"` (the last pair is opacity).
 | Key              | Default       | Meaning |
 |------------------|---------------|---------|
 | `edge_threshold` | `16`          | How close (px) the pointer must get to a screen edge during a drag to snap. |
-| `corner_size`    | `140`         | How far (px) from a screen corner, along either edge, still means "corner" (quarter) rather than "half". |
+| `corner_size`    | `240`         | How far (px) from a screen corner, along either edge, still means "corner" (quarter) rather than "half". |
 | `preview_color`  | `"#4c9df340"` | Fill of the rectangle previewing where the window will land. |
+| `magnet`         | `12`          | While moving a window, its edges stick to the screen edges and the panel when within this many px. `0` turns it off. |
 | `top_maximizes`  | `false`       | `true`: dragging to the top edge maximizes instead of snapping to the top half. |
 
 Edges shared with a neighbouring monitor do not snap, so windows can be
@@ -145,9 +146,10 @@ its keys to `"none"`.
 | Super + a | `toggle-above` |
 | Super + s | `toggle-sticky` |
 | Alt + Tab / Alt + Shift + Tab | `focus-next` / `focus-prev` |
-| Super + space | `spawn rofi -show drun` |
+| Super + space | `spawn rofi -show drun -show-icons` |
 | Super + Return | `spawn alacritty` |
-| Super + BackSpace | `next-layout` |
+| Super + BackSpace | `maximize` |
+| Super + Shift + BackSpace | `next-layout` |
 | XF86AudioRaiseVolume / LowerVolume | `spawn wpctl set-volume ... 5%+` / `5%-` |
 | XF86AudioMute, XF86AudioMicMute | `spawn wpctl set-mute ... toggle` |
 | XF86AudioPlay / Pause / Next / Prev / Stop | `spawn playerctl ...` |
@@ -158,11 +160,11 @@ its keys to `"none"`.
 
 | Key              | Default | Meaning |
 |------------------|---------|---------|
-| `height`         | `56`    | Panel height in pixels. |
-| `font_size`      | `17`    | Text size in pixels for the panel and its popups. |
-| `icon_size`      | `36`    | Taskbar icon size. |
-| `item_width`     | `76`    | Width of each taskbar item (wider than the icon for easier clicking). |
-| `tray_icon_size` | `24`    | Tray icon size. |
+| `height`         | `48`    | Panel height in pixels. |
+| `font_size`      | `16`    | Text size in pixels for the panel and its popups. |
+| `icon_size`      | `32`    | Taskbar icon size. |
+| `item_width`     | `66`    | Width of each taskbar item (wider than the icon for easier clicking). |
+| `tray_icon_size` | `22`    | Tray icon size. |
 | `pinned`         | `[]`    | Desktop file ids (file name without `.desktop`, e.g. `"firefox"`, `"org.kde.dolphin"`) pinned to the taskbar. Once you pin or unpin from the panel, the list is kept in `~/.local/state/glue/pinned` and that file takes precedence; delete it to go back to this setting. |
 | `volume_step`    | `5`     | Percent per mouse-wheel notch on the volume indicator. |
 | `volume_max`     | `100`   | Highest volume the wheel goes to, in percent (up to 200 to allow amplification). |

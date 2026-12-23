@@ -48,6 +48,7 @@ pub struct Snap {
     pub edge_threshold: i32,
     pub corner_size: i32,
     pub preview_color: Color,
+    pub magnet: i32,
     pub top_maximizes: bool,
 }
 
@@ -240,6 +241,7 @@ impl Config {
         self.appearance.gap = self.appearance.gap.clamp(0, 256);
         self.snap.edge_threshold = self.snap.edge_threshold.clamp(1, 400);
         self.snap.corner_size = self.snap.corner_size.clamp(1, 2000);
+        self.snap.magnet = self.snap.magnet.clamp(0, 200);
         self.keyboard.repeat_rate = self.keyboard.repeat_rate.clamp(0, 200);
         self.keyboard.repeat_delay = self.keyboard.repeat_delay.clamp(0, 5000);
         self.input.pointer_speed = self.input.pointer_speed.clamp(-1.0, 1.0);
