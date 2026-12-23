@@ -244,7 +244,19 @@ fn desktop_reloader(hub: &Rc<Hub>) -> impl Fn() + 'static {
     }
 }
 
+/// Name the process after the program. A packaged binary can be installed
+/// under another file name behind a wrapper (Nix: `.glue-panel-wrapped`),
+/// and the default binding that restarts the panel (`pkill -x glue-panel`)
+/// goes by this name.
+fn set_process_name() {
+    // SAFETY: PR_SET_NAME reads a NUL-terminated string, which this is.
+    unsafe {
+        libc::prctl(libc::PR_SET_NAME, c"glue-panel".as_ptr());
+    }
+}
+
 fn main() -> glib::ExitCode {
+    set_process_name();
     static LOGGER: Logger = Logger;
     let _ = log::set_logger(&LOGGER);
 

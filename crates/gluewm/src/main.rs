@@ -234,7 +234,18 @@ fn run() -> Result<(), String> {
     Ok(())
 }
 
+/// Name the process after the program. A packaged binary can be installed
+/// under another file name behind a wrapper (Nix: `.gluewm-wrapped`), and
+/// `pkill -x gluewm` goes by this name.
+fn set_process_name() {
+    // SAFETY: PR_SET_NAME reads a NUL-terminated string, which this is.
+    unsafe {
+        libc::prctl(libc::PR_SET_NAME, c"gluewm".as_ptr());
+    }
+}
+
 fn main() -> ExitCode {
+    set_process_name();
     init_logging();
 
     match run() {
