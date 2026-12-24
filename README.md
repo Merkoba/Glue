@@ -357,29 +357,49 @@ debug logging. After rebuilding, `pkill glue-panel` or `pkill gluewm` makes
 the session restart that part with the new binary.
 
 To get a "glue" entry in your display manager, add the flake as an input of
-your system configuration and register the package as a session:
+your system configuration and enable its module:
 
 ```nix
 # flake.nix:  inputs.glue.url = "path:/path/to/gluewm";   (or a git URL)
+{ inputs, ... }:
+{
+  imports = [ inputs.glue.nixosModules.default ];
+  programs.glue.enable = true;
+  # Optional: unlock with a touch of a security key (security.pam.u2f set
+  # up, with `cue` for the hint on the lock screen).
+  # programs.glue.securityKeyUnlock = true;
+}
+```
+
+That installs the package (and `playerctl`, for the media keys), registers
+the session and `glue-session.target`, adds the lock screen's PAM service,
+and enables polkit, the portal backends of the session and screen sharing.
+Screen sharing (OBS, browsers) goes through xdg-desktop-portal-wlr, set to
+share the first monitor without asking; to pick a monitor instead, set
+`xdg.portal.wlr.settings.screencast.chooser_type` (and a picker: slurp,
+wofi, rofi, ...), or turn the portal off with
+`programs.glue.screenSharing = false`. `programs.glue.package` takes another
+build of glue.
+
+<details>
+<summary>The same without the module</summary>
+
+```nix
 { inputs, pkgs, ... }:
-let glue = inputs.glue.packages.${pkgs.system}.default; in
+let glue = inputs.glue.packages.${pkgs.stdenv.hostPlatform.system}.default; in
 {
   environment.systemPackages = [ glue pkgs.playerctl ];
   services.displayManager.sessionPackages = [ glue ];
   # glue-lock needs a PAM service to check the password.
   security.pam.services.glue-lock = { };
-  # Optional: unlock with a touch of a security key (security.pam.u2f set
-  # up, with `cue` for the hint on the lock screen). Key only: no password
-  # module in this one.
+  # Optional: unlock with a security key. Key only: no password module.
   # security.pam.services.glue-lock-key = { u2f.enable = true; unixAuth = false; };
   # The panel's password prompts need the polkit daemon and its helper.
   security.polkit.enable = true;
   # Portal backends of the session (glue-portals.conf), wallet included.
   xdg.portal.configPackages = [ glue ];
-  # Screen sharing (OBS, browsers) goes through xdg-desktop-portal-wlr. It
-  # asks which monitor to share with a picker (slurp, wofi, rofi, ...) and
-  # shares nothing when none is in its PATH; "none" shares the first monitor
-  # without asking.
+  xdg.portal.extraPortals = [ pkgs.xdg-desktop-portal-gtk ];
+  # Screen sharing, sharing the first monitor without asking.
   xdg.portal.wlr.enable = true;
   xdg.portal.wlr.settings.screencast.chooser_type = "none";
   # glue-session.target, which brings up graphical-session.target (the
@@ -387,6 +407,8 @@ let glue = inputs.glue.packages.${pkgs.system}.default; in
   systemd.packages = [ glue ];
 }
 ```
+
+</details>
 
 To see the password dialog, run this in a terminal of the session (the
 syntax is for bash; in fish the shell's process is `$fish_pid`):

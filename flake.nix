@@ -130,6 +130,9 @@
         default = glue;
       });
 
+      # `programs.glue.enable` for a NixOS configuration.
+      nixosModules.default = import ./nix/module.nix self;
+
       # `cargo test` of the workspace, on a dependency build of its own.
       checks = forAll (pkgs: { tests = (rust pkgs).tests; });
 
