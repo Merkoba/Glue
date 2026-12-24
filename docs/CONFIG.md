@@ -472,6 +472,15 @@ used, then the one of `login`; without any of them glue-lock logs an error
 and does not lock. A wrong password takes a moment to be turned down, which
 is PAM's delay against guessing.
 
+A security key can unlock the screen with a touch, nothing typed, where the
+PAM service `glue-lock-key` (`/etc/pam.d/glue-lock-key`) is set up: pam_u2f
+and nothing that asks for a password (`session/glue-lock-key.pam` is an
+example). It is checked next to the password, from the moment a key is
+pressed or the pointer moves until half a minute after the last of that.
+With `cue` among the options of pam_u2f, the line under the ring says when
+to touch the key. Rules that ask for a password after all are given up on,
+with a warning in the log.
+
 The lock screen uses the colors and the text size of `[panel]`; the ring is
 drawn in them too (`foreground` at rest, `accent` for keys and the check),
 and is not reached by CSS.

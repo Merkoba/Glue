@@ -1,0 +1,10 @@
+# Optional second PAM service of glue-lock: lets a security key unlock the
+# screen with a touch, nothing typed. Install it as /etc/pam.d/glue-lock-key
+# once pam_u2f is set up for your user (pamu2fcfg). It is asked for while
+# somebody is at the lock screen, next to the password, which stays with the
+# service glue-lock.
+#
+# Only modules that ask for nothing to be typed belong here: no pam_unix, no
+# include of login or system-auth. And no `nouserok`, which lets in whoever
+# has no key registered.
+auth required pam_u2f.so cue

@@ -27,6 +27,8 @@ pub struct View {
     status: gtk::Label,
     /// Characters in the entry before its last change.
     length: Cell<u16>,
+    /// Where the pointer was last seen on this monitor.
+    pointer: Cell<Option<(f64, f64)>>,
     /// Set while the entry is emptied to hand the password over, which is
     /// not the user erasing it.
     handing_over: Cell<bool>,
@@ -152,6 +154,7 @@ impl View {
             ring,
             status,
             length: Cell::new(0),
+            pointer: Cell::new(None),
             handing_over: Cell::new(false),
             shared: shared.clone(),
             _media: media,
@@ -174,8 +177,13 @@ impl View {
         // never reaches the widget that would open it.
         let guard = gtk::EventControllerLegacy::new();
         guard.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let weak = Rc::downgrade(self);
 
-        guard.connect_event(|_, event| {
+        guard.connect_event(move |_, event| {
+            if let Some(view) = weak.upgrade() {
+                view.note_activity(event);
+            }
+
             if opens_popup(event) {
                 glib::Propagation::Stop
             } else {
@@ -249,6 +257,28 @@ impl View {
         });
     }
 
+    /// Tell the unlocking when an event shows that somebody is there: it
+    /// asks for the security key only then.
+    fn note_activity(&self, event: &gdk::Event) {
+        let there = match event.event_type() {
+            gdk::EventType::KeyPress | gdk::EventType::ButtonPress | gdk::EventType::TouchBegin => {
+                true
+            }
+            // The pointer is also reported where it already lies when the
+            // lock screen comes up under it: only a change is a movement.
+            gdk::EventType::MotionNotify => {
+                let now = event.position();
+                let before = self.pointer.replace(now);
+                before.is_some() && now.is_some() && before != now
+            }
+            _ => false,
+        };
+
+        if there {
+            self.shared.auth.activity();
+        }
+    }
+
     /// Hand what was typed to be checked, and take it out of the field.
     fn submit(&self) {
         // The copy of the text made here is freed without being wiped; the
@@ -292,11 +322,13 @@ impl View {
             .is_some_and(|keyboard| keyboard.is_caps_locked())
     }
 
-    /// Show where unlocking stands: checking, failed, or nothing to say.
+    /// Show where unlocking stands: checking, failed, waiting for the key,
+    /// or nothing to say.
     fn update_status(&self) {
         let auth = &self.shared.auth;
         let checking = auth.checking();
         let failure = auth.message();
+        let hint = auth.hint();
         let failed = !checking && !failure.is_empty();
 
         // A check shows on the ring, and needs no words.
@@ -307,7 +339,7 @@ impl View {
         } else if self.caps_lock() {
             "Caps Lock is on"
         } else {
-            ""
+            hint.as_str()
         };
 
         self.status.set_text(text);

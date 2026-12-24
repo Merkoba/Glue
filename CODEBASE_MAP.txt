@@ -20,6 +20,7 @@ TOP LEVEL
   session/glue-session.target  systemd user target binding graphical-session.target; started by glue-session
   session/org.glue.Calendar.desktop  application entry of glue-calendar (launcher, taskbar)
   session/glue-lock.pam      PAM service of glue-lock, for distributions that install it by hand
+  session/glue-lock-key.pam  optional PAM service of glue-lock for unlocking with a security key (example)
   scripts/dev-session        build this checkout and start a session with it (dev testing)
   img/wallpaper.jpg          default wallpaper, compiled into glue-panel and glue-lock (glue-common wallpaper.rs)
   img/org.glue.Calendar.svg  icon of glue-calendar, installed into the hicolor icon theme under its application id
@@ -131,8 +132,10 @@ crates/glue-calendar
 crates/glue-lock
   src/main.rs                startup, --preview, CSS (generated + user's lock.css), session lock: lock, a view per
                              monitor, unlock
-  src/pam.rs                 libpam bindings: PAM service lookup, password check (blocking), wiped password
-  src/auth.rs                unlock state shared by the views: check on a worker thread, failure message
+  src/pam.rs                 libpam bindings: PAM service lookup, password check and security key check
+                             (blocking), wiped password
+  src/auth.rs                unlock state shared by the views: checks on worker threads, failure message,
+                             asking for the security key while somebody is there
   src/view.rs                lock surface of one monitor: hidden password entry, status line, popup guard
   src/ring.rs                the ring that answers typing: key arcs, check spinner, wrong-password flash and shake
   src/media.rs               media card: shown player with previous / play / next, volume slider and mute
@@ -191,7 +194,8 @@ FLOWS
   calendar            clock.rs date and time / `spawn glue-calendar` binding / launcher -> glue-calendar (a second
                       start activates the first over the session bus); reads [calendar] and [panel] colors
   lock                `spawn glue-lock` binding -> glue-lock -> river (ext-session-lock) -> view.rs per monitor;
-                      password -> auth.rs -> pam.rs -> unlock; media.rs -> glue-services mpris.rs / audio.rs;
+                      password -> auth.rs -> pam.rs -> unlock; key press / pointer -> auth.rs -> pam.rs
+                      (service glue-lock-key) -> unlock; media.rs -> glue-services mpris.rs / audio.rs;
                       Sleep button -> sleep.rs -> glue-services power.rs -> logind (suspend)
   lock on sleep       logind PrepareForSleep -> glue-panel sleep.rs -> glue-lock, which says on its stdout when
                       the session is locked (process.rs LOCKED_NOTE) -> sleep.rs lets logind go on

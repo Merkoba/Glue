@@ -13,3 +13,4 @@ gtk4-session-lock = "0.5"
 serde_json.workspace = true
 log.workspace = true
 libc.workspace = true
+async-channel = { workspace = true }

@@ -286,6 +286,14 @@ The password is checked by PAM, by the rules of the service `glue-lock`
 `swaylock` or of `login`. With none of them glue-lock does not lock at all,
 rather than lock a screen that nobody could unlock.
 
+A **security key** (a YubiKey, anything pam_u2f takes) can unlock the screen
+too, with a touch and nothing typed. That is a second PAM service,
+`glue-lock-key`, which is optional (see [Installing](#installing)). The key
+is asked for once somebody is at the lock screen (a key pressed, the pointer
+moved) and for half a minute after they last did something, so it does not
+blink at an empty room; the line under the ring then says to touch it. The
+password works all the while, each of the two checked by its own rules.
+
 It is the compositor that keeps the session locked, not glue-lock: should
 the lock screen ever die, the screen stays locked. To get back in, log in on
 a TTY (Ctrl + Alt + F3) and start another one on the session's display,
@@ -315,6 +323,8 @@ warning and everything else works.
 
 The lock screen checks the password with PAM and wants a service of its
 own, `/etc/pam.d/glue-lock` (below for NixOS and for other distributions).
+Unlocking with a security key takes a second one, `/etc/pam.d/glue-lock-key`,
+and pam_u2f set up for your user.
 
 To build: Rust 1.93 or newer, pkg-config, and the development files of
 wayland, libxkbcommon, GTK 4, gtk4-layer-shell (1.2 or newer, for its
@@ -358,6 +368,10 @@ let glue = inputs.glue.packages.${pkgs.system}.default; in
   services.displayManager.sessionPackages = [ glue ];
   # glue-lock needs a PAM service to check the password.
   security.pam.services.glue-lock = { };
+  # Optional: unlock with a touch of a security key (security.pam.u2f set
+  # up, with `cue` for the hint on the lock screen). Key only: no password
+  # module in this one.
+  # security.pam.services.glue-lock-key = { u2f.enable = true; unixAuth = false; };
   # The panel's password prompts need the polkit daemon and its helper.
   security.polkit.enable = true;
   # Portal backends of the session (glue-portals.conf), wallet included.
@@ -383,6 +397,8 @@ sudo install -Dm755 target/release/gluewm target/release/glue-panel \
     target/release/gluectl target/release/glue-calendar target/release/glue-lock \
     session/glue-session -t /usr/local/bin
 sudo install -Dm644 session/glue-lock.pam /etc/pam.d/glue-lock
+# Optional, to unlock with a security key (read the file first):
+# sudo install -Dm644 session/glue-lock-key.pam /etc/pam.d/glue-lock-key
 sudo install -Dm644 session/org.glue.Calendar.desktop -t /usr/local/share/applications
 sudo install -Dm644 img/org.glue.Calendar.svg -t /usr/local/share/icons/hicolor/scalable/apps
 sudo install -Dm644 session/glue.desktop -t /usr/local/share/wayland-sessions
@@ -514,7 +530,7 @@ crates/gluectl       command line client
 crates/glue-calendar the calendar
 crates/glue-lock     the lock screen
 protocols/           river's Wayland protocol definitions (MIT licensed, from river)
-session/             glue-session launcher, display manager entry, PAM service of the lock screen
+session/             glue-session launcher, display manager entry, PAM services of the lock screen
 docs/CONFIG.md       configuration reference
 ```
 

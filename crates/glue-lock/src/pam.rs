@@ -1,6 +1,9 @@
-//! Checking the user's password with PAM. libpam is called directly: the
-//! handful of functions and structures needed are declared here.
+//! Checking who the user is with PAM: by the password, and where it is set
+//! up by something that needs no typing (a security key). libpam is called
+//! directly: the handful of functions and structures needed are declared
+//! here.
 
+use std::cell::Cell;
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::path::Path;
 use std::ptr;
@@ -26,6 +29,10 @@ const PAM_REFRESH_CRED: c_int = 0x10;
 /// where glue was installed by its older instructions), then the one every
 /// system has.
 const SERVICES: [&CStr; 3] = [c"glue-lock", c"swaylock", c"login"];
+
+/// PAM service of the check that needs no typing: a security key to touch,
+/// say. Optional; its rules must hold nothing that asks for a password.
+const KEY_SERVICE: &CStr = c"glue-lock-key";
 
 /// Where the rules of a service may be.
 const SERVICE_DIRS: [&str; 3] = ["/etc/pam.d", "/usr/lib/pam.d", "/usr/etc/pam.d"];
@@ -113,13 +120,21 @@ impl Drop for Secret {
 /// rules by those of `other`, which refuse everybody, and nobody could
 /// unlock again.
 pub fn service() -> Option<&'static CStr> {
-    SERVICES.into_iter().find(|service| {
-        let name = service.to_str().unwrap_or_default();
+    SERVICES.into_iter().find(|service| has_rules(service))
+}
 
-        SERVICE_DIRS
-            .iter()
-            .any(|dir| Path::new(dir).join(name).is_file())
-    })
+/// The PAM service of the check that needs no typing, where it is set up.
+pub fn key_service() -> Option<&'static CStr> {
+    has_rules(KEY_SERVICE).then_some(KEY_SERVICE)
+}
+
+/// Whether there are rules for a PAM service.
+fn has_rules(service: &CStr) -> bool {
+    let name = service.to_str().unwrap_or_default();
+
+    SERVICE_DIRS
+        .iter()
+        .any(|dir| Path::new(dir).join(name).is_file())
 }
 
 /// Login name of the user running the program.
@@ -138,9 +153,21 @@ pub fn user_name() -> Option<CString> {
     }
 }
 
-/// The conversation of [`check`]: every prompt is answered with the
-/// password `data` points at, like the other screen lockers do; anything
-/// else a module has to say goes to the log.
+/// What the conversation of one check works with; the `data` of
+/// [`converse`] points at it.
+struct Talk<'a> {
+    /// The answer to every prompt. Without one, a prompt ends the check.
+    password: Option<&'a Secret>,
+    /// Told what a module has to say to the user. Called on the thread of
+    /// the check, from inside libpam: it must not panic.
+    say: &'a dyn Fn(&str),
+    /// Set when a module asked for something there was no answer to.
+    unanswered: Cell<bool>,
+}
+
+/// The conversation of a check: every prompt is answered with the password
+/// of the [`Talk`] `data` points at, like the other screen lockers do;
+/// anything else a module has to say goes to the log and to the talk.
 extern "C" fn converse(
     count: c_int,
     messages: *mut *const Message,
@@ -156,12 +183,27 @@ extern "C" fn converse(
     let count = count as usize;
 
     // SAFETY: PAM passes `count` pointers to messages that are valid for
-    // the duration of the call, and `data` is the NUL-terminated password
-    // given to pam_start(), which outlives the PAM transaction. The answers
-    // are allocated with calloc() and strdup() because PAM frees them with
-    // free(); calloc() leaves the answers to the other messages null, as
-    // PAM expects.
+    // the duration of the call, and `data` is the `Talk` given to
+    // pam_start(), which outlives the PAM transaction, as does the
+    // NUL-terminated password it borrows. The answers are allocated with
+    // calloc() and strdup() because PAM frees them with free(); calloc()
+    // leaves the answers to the other messages null, as PAM expects.
     unsafe {
+        let talk = &*(data as *const Talk);
+
+        let prompted = (0..count).any(|i| {
+            let message = *messages.add(i);
+            !message.is_null()
+                && matches!((*message).style, PAM_PROMPT_ECHO_OFF | PAM_PROMPT_ECHO_ON)
+        });
+
+        // Nothing to answer with: the conversation fails, rather than hand
+        // the module an empty answer to take for a wrong password.
+        if prompted && talk.password.is_none() {
+            talk.unanswered.set(true);
+            return PAM_CONV_ERR;
+        }
+
         let answers = libc::calloc(count, std::mem::size_of::<Response>()) as *mut Response;
 
         if answers.is_null() {
@@ -175,15 +217,16 @@ extern "C" fn converse(
                 continue;
             }
 
-            match (*message).style {
+            match ((*message).style, talk.password) {
                 // A failed strdup() leaves the answer null, which the
                 // module takes as no password: the attempt fails.
-                PAM_PROMPT_ECHO_OFF | PAM_PROMPT_ECHO_ON => {
-                    (*answers.add(i)).text = libc::strdup(data as *const c_char);
+                (PAM_PROMPT_ECHO_OFF | PAM_PROMPT_ECHO_ON, Some(password)) => {
+                    (*answers.add(i)).text = libc::strdup(password.0.as_ptr() as *const c_char);
                 }
                 _ if !(*message).text.is_null() => {
-                    let text = CStr::from_ptr((*message).text);
-                    log::info!("pam: {}", text.to_string_lossy());
+                    let text = CStr::from_ptr((*message).text).to_string_lossy();
+                    log::info!("pam: {text}");
+                    (talk.say)(&text);
                 }
                 _ => {}
             }
@@ -195,13 +238,12 @@ extern "C" fn converse(
     PAM_SUCCESS
 }
 
-/// Check `password` for `user` by the rules of `service`. An `Err` carries
-/// what to tell the user. This blocks, for seconds after a wrong password
-/// (PAM's delay against guessing), so it belongs on a thread of its own.
-pub fn check(service: &CStr, user: &CStr, password: &Secret) -> Result<(), String> {
+/// Run one PAM transaction: whether `user` is who they say, by the rules of
+/// `service`. An `Err` carries PAM's result and what it means in words.
+fn authenticate(service: &CStr, user: &CStr, talk: &Talk) -> Result<(), (c_int, String)> {
     let conversation = Conversation {
         converse,
-        data: password.0.as_ptr() as *mut c_void,
+        data: talk as *const Talk as *mut c_void,
     };
 
     let mut handle: *mut Handle = ptr::null_mut();
@@ -211,13 +253,13 @@ pub fn check(service: &CStr, user: &CStr, password: &Secret) -> Result<(), Strin
     let started = unsafe { pam_start(service.as_ptr(), user.as_ptr(), &conversation, &mut handle) };
 
     if started != PAM_SUCCESS || handle.is_null() {
-        return Err(format!("PAM cannot start (error {started})"));
+        return Err((started, format!("PAM cannot start (error {started})")));
     }
 
     // SAFETY: `handle` is the transaction pam_start() just made; it is
-    // ended exactly once, here. `password`, which the conversation reads,
-    // is borrowed for the whole of it. pam_strerror() returns a static
-    // text or null.
+    // ended exactly once, here. `talk`, which the conversation reads, is
+    // borrowed for the whole of it. pam_strerror() returns a static text
+    // or null.
     unsafe {
         let result = pam_authenticate(handle, 0);
 
@@ -230,14 +272,13 @@ pub fn check(service: &CStr, user: &CStr, password: &Secret) -> Result<(), Strin
 
                 Ok(())
             }
-            PAM_AUTH_ERR => Err("Wrong password".to_string()),
             other => {
                 let text = pam_strerror(handle, other);
 
                 Err(if text.is_null() {
-                    format!("PAM error {other}")
+                    (other, format!("PAM error {other}"))
                 } else {
-                    CStr::from_ptr(text).to_string_lossy().into_owned()
+                    (other, CStr::from_ptr(text).to_string_lossy().into_owned())
                 })
             }
         };
@@ -245,4 +286,52 @@ pub fn check(service: &CStr, user: &CStr, password: &Secret) -> Result<(), Strin
         pam_end(handle, result);
         outcome
     }
+}
+
+/// Check `password` for `user` by the rules of `service`. An `Err` carries
+/// what to tell the user. This blocks, for seconds after a wrong password
+/// (PAM's delay against guessing), so it belongs on a thread of its own.
+pub fn check(service: &CStr, user: &CStr, password: &Secret) -> Result<(), String> {
+    let talk = Talk {
+        password: Some(password),
+        say: &|_| {},
+        unanswered: Cell::new(false),
+    };
+
+    authenticate(service, user, &talk).map_err(|(result, text)| match result {
+        PAM_AUTH_ERR => "Wrong password".to_string(),
+        _ => text,
+    })
+}
+
+/// Why a check without typing did not let the user in.
+pub enum KeyFailure {
+    /// Not this time: no key plugged in, or nobody touched it.
+    Refused,
+    /// The rules of the service asked for something to be typed, which
+    /// they must not: trying again would count as one failed login after
+    /// another.
+    Prompted,
+}
+
+/// Check that `user` is there by the rules of `service`, which ask for
+/// nothing to be typed: a security key to touch, say. `say` is told what
+/// the module wants of the user, on the calling thread. This blocks for as
+/// long as the module waits for the user, so it belongs on a thread of its
+/// own.
+pub fn check_key(service: &CStr, user: &CStr, say: &dyn Fn(&str)) -> Result<(), KeyFailure> {
+    let talk = Talk {
+        password: None,
+        say,
+        unanswered: Cell::new(false),
+    };
+
+    authenticate(service, user, &talk).map_err(|(_, text)| {
+        if talk.unanswered.get() {
+            return KeyFailure::Prompted;
+        }
+
+        log::debug!("key check: {text}");
+        KeyFailure::Refused
+    })
 }

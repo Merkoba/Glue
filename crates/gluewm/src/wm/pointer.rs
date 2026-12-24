@@ -8,16 +8,15 @@ use wayland_protocols::wp::cursor_shape::v1::client::wp_cursor_shape_device_v1::
 /// Pointer travel before dragging a snapped window pulls it loose.
 const UNSNAP_DISTANCE: i32 = 12;
 
-/// Largest reach of a corner along each side, for a resize started by a
-/// pointer binding.
-const RESIZE_CORNER: f64 = 128.0;
-
 /// Edges a resize started with the pointer at `pos` over a window at `rect`
 /// drags, when no grip says which.
 ///
-/// A box at each corner, a quarter of the window but no more than
-/// `RESIZE_CORNER`, resizes diagonally. Everywhere else resizes the one side
-/// the pointer is nearest to, relative to the window's size.
+/// The window is a 3x3 grid of thirds: a corner cell resizes diagonally, the
+/// cell in the middle of a side resizes that side, and the centre cell
+/// resizes the side the pointer is nearest to, relative to the window's size.
+/// The cells scale with the window and have no pixel limit, because a pointer
+/// binding is pressed without aiming: a small corner makes most presses a
+/// side resize where a diagonal one was meant.
 fn edges_near(rect: Rect, pos: (i32, i32)) -> u32 {
     let (w, h) = (f64::from(rect.w.max(1)), f64::from(rect.h.max(1)));
     let (x, y) = (f64::from(pos.0 - rect.x), f64::from(pos.1 - rect.y));
@@ -28,12 +27,16 @@ fn edges_near(rect: Rect, pos: (i32, i32)) -> u32 {
     let near_x = x.min(w - x);
     let near_y = y.min(h - y);
 
-    if near_x < (w / 4.0).min(RESIZE_CORNER) && near_y < (h / 4.0).min(RESIZE_CORNER) {
-        horizontal | vertical
-    } else if near_x / w < near_y / h {
-        horizontal
-    } else {
-        vertical
+    // Whether the pointer is in an outer third on each axis.
+    let outer_x = near_x < w / 3.0;
+    let outer_y = near_y < h / 3.0;
+
+    match (outer_x, outer_y) {
+        (true, true) => horizontal | vertical,
+        (true, false) => horizontal,
+        (false, true) => vertical,
+        (false, false) if near_x / w < near_y / h => horizontal,
+        (false, false) => vertical,
     }
 }
 

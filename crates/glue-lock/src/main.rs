@@ -1,6 +1,7 @@
 //! glue-lock: the lock screen of glue. Locks the session through the
 //! compositor (ext-session-lock), shows one lock surface per monitor and
-//! unlocks when PAM accepts the password.
+//! unlocks when PAM accepts the password, or a security key where that is
+//! set up.
 //!
 //! The compositor is what keeps the session locked: if this program dies,
 //! the screen stays locked. So everything that can fail is done before the
@@ -223,8 +224,10 @@ fn main() -> glib::ExitCode {
         return glib::ExitCode::FAILURE;
     };
 
+    let key_service = pam::key_service();
     log::debug!("checking passwords with the PAM service {service:?}");
-    let auth = auth::Auth::new(service, user);
+    log::debug!("checking a key with the PAM service {key_service:?}");
+    let auth = auth::Auth::new(service, key_service, user);
 
     // Not unique: a second lock screen is turned away by the compositor,
     // and this way locking does not depend on the session bus.
