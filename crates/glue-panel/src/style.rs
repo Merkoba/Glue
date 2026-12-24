@@ -116,6 +116,9 @@ popover.glue-menu separator, popover.glue-applet separator {
 }
 .media-row { padding: 2px 8px 6px 8px; }
 popover.glue-menu button.media-button { min-width: 56px; min-height: 46px; padding: 0; border-radius: 8px; }
+.media-volume { padding: 0 16px 8px 16px; }
+popover.glue-menu scale trough { background-color: @FG_12@; }
+popover.glue-menu scale highlight { background-color: @ACCENT@; }
 .workspace-row { padding: 4px 8px 4px 14px; }
 popover.glue-menu button.workspace-button { min-width: 42px; min-height: 40px; padding: 0; border-radius: 8px; }
 popover.glue-menu button.workspace-button.current { background-color: @ACCENT_30@; opacity: 1; }

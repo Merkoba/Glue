@@ -16,6 +16,8 @@ use std::time::Duration;
 const SINK: &str = "@DEFAULT_SINK@";
 
 pub struct Audio {
+    /// Name the program is known by to the audio server.
+    name: String,
     mainloop: Mainloop,
     context: RefCell<Option<Context>>,
     /// Percent of normal volume, `None` while no audio server is reachable.
@@ -26,10 +28,12 @@ pub struct Audio {
 }
 
 impl Audio {
-    pub fn new() -> Option<Rc<Audio>> {
+    /// Connect to the audio server as the program called `name`.
+    pub fn new(name: &str) -> Option<Rc<Audio>> {
         let mainloop = Mainloop::new(None)?;
 
         let audio = Rc::new(Audio {
+            name: name.to_string(),
             mainloop,
             context: RefCell::new(None),
             volume: Cell::new(None),
@@ -63,7 +67,7 @@ impl Audio {
     }
 
     fn connect(self: &Rc<Self>) {
-        let Some(mut context) = Context::new(&self.mainloop, "glue-panel") else {
+        let Some(mut context) = Context::new(&self.mainloop, &self.name) else {
             return;
         };
 

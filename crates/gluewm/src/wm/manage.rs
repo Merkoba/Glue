@@ -56,6 +56,7 @@ impl Wm {
         }
 
         self.manage_seats();
+        self.remember_modes();
         self.manage_windows();
         wm.manage_finish();
         self.sequence = Some((started, Instant::now()));

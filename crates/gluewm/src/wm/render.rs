@@ -98,7 +98,14 @@ impl Wm {
                 }
             }
 
-            let width = if w.fullscreen || w.mode == Mode::Maximized {
+            // A floating window that draws its own decoration has its own
+            // shadow and usually rounded corners, which river's rectangular
+            // border cannot follow: the desktop would show through between
+            // the two at every corner. Snapped, it is told it is tiled and
+            // squares itself, so the border fits again.
+            let own_frame = !w.wants_titlebar && w.mode == Mode::Floating;
+
+            let width = if w.fullscreen || w.mode == Mode::Maximized || own_frame {
                 0
             } else {
                 border

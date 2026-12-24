@@ -1,0 +1,8 @@
+//! What glue's GTK programs (glue-panel, glue-lock) share to talk to the
+//! session around them: thin D-Bus helpers, the MPRIS media players and the
+//! volume of the default output. Everything here runs on the GTK main loop.
+
+pub mod audio;
+pub mod dbus;
+pub mod mpris;
+pub mod util;

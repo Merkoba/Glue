@@ -1,18 +1,15 @@
 //! glue-panel: the dark bottom panel of glue.
 
 mod apps;
-mod audio;
 mod bluetooth;
 mod clipboard;
 mod clipboard_view;
 mod clipboard_watch;
 mod clock;
-mod dbus;
 mod desktop;
 mod launcher;
 mod launcher_view;
 mod modules;
-mod mpris;
 mod network;
 mod notify;
 mod notify_view;
@@ -29,6 +26,7 @@ mod util;
 mod wmclient;
 
 use glue_common::{logging, process, Config};
+use glue_services::{audio, dbus, mpris};
 use gtk::prelude::*;
 use gtk::{gdk, gio, glib};
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
@@ -344,7 +342,7 @@ fn main() -> glib::ExitCode {
             apps: apps::Apps::new(&cfg.panel.pinned, &cfg.launcher.terminal),
             mpris: mpris::Mpris::new(),
             tray: tray::Tray::new(),
-            audio: audio::Audio::new(),
+            audio: audio::Audio::new("glue-panel"),
             net: network::Network::new(),
             bt: bluetooth::Bluetooth::new(),
             notify: notify::Notifications::new(&cfg.notifications),

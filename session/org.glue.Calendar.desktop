@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Calendar
+GenericName=Calendar
+Comment=Months, moon phases and a note for every day
+Exec=glue-calendar
+Icon=x-office-calendar
+Categories=Office;Calendar;
+Keywords=date;day;week;month;moon;notes;
+StartupWMClass=org.glue.Calendar

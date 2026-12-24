@@ -20,7 +20,8 @@ font_size = 19
 - Apply changes: `gluectl reload` or **Super + Shift + R** for the window
   manager and the desktop (`[desktop]`: wallpapers, color). Panel settings
   (`[panel]`, `[launcher]`, `[clipboard]`) need a panel restart: `pkill glue-panel` (the session starts
-  it again).
+  it again). `[calendar]` is read when the calendar starts, `[lock]` every
+  time the screen is locked.
 
 Colors are written `"#rrggbb"` or `"#rrggbbaa"` (the last pair is opacity).
 
@@ -32,6 +33,7 @@ Colors are written `"#rrggbb"` or `"#rrggbbaa"` (the last pair is opacity).
 |-------------------|---------|---------|
 | `workspaces`      | `4`     | Workspaces per monitor (1–32). Every monitor switches independently. |
 | `wrap_workspaces` | `false` | Going past the last workspace wraps around to the first, and back. |
+| `remember_windows` | `true` | New windows open maximized or snapped if the last window of the same application was left that way. Dialogs are not affected. |
 | `autostart`       | `[]`    | Shell commands run once per session, e.g. `["nm-applet", "mako"]`. Not run again when gluewm restarts. |
 | `cursor_theme`    | `""`    | XCursor theme name. Empty leaves river's default. |
 | `cursor_size`     | `24`    | Cursor size, used together with `cursor_theme`. |
@@ -40,7 +42,7 @@ Colors are written `"#rrggbb"` or `"#rrggbbaa"` (the last pair is opacity).
 
 | Key                | Default     | Meaning |
 |--------------------|-------------|---------|
-| `border_width`     | `2`         | Border around windows in pixels; `0` disables borders. Maximized and fullscreen windows never have one. |
+| `border_width`     | `2`         | Border around windows in pixels; `0` disables borders. Maximized and fullscreen windows never have one, nor do floating windows that draw their own title bar. |
 | `border_focused`   | `"#4c9df3"` | Border color of the focused window. |
 | `border_unfocused` | `"#3b3f47"` | Border color of all other windows. |
 | `gap`              | `0`         | Space in pixels around snapped windows (between them and around the screen edge). |
@@ -171,7 +173,7 @@ its keys to `"none"`.
 | XF86AudioRaiseVolume / LowerVolume | `spawn wpctl set-volume ... 1%+` / `1%-` |
 | XF86AudioMute, XF86AudioMicMute | `spawn wpctl set-mute ... toggle` |
 | XF86AudioPlay / Pause / Next / Prev / Stop | `spawn playerctl ...` |
-| Super + l | `spawn swaylock -f -c 000000` (lock the screen; any ext-session-lock client works: swaylock, hyprlock, gtklock, ...) |
+| Super + l | `spawn glue-lock` (lock the screen, see [`[lock]`](#lock); any other ext-session-lock client works too: `spawn swaylock -f -c 000000`, hyprlock, gtklock, ...) |
 | Super + Shift + r | `reload` |
 | Super + Shift + p | `spawn pkill -x glue-panel` (restart the panel) |
 | Super + Shift + e | `exit` |
@@ -358,7 +360,7 @@ starts.
 
 | Key              | Default     | Meaning |
 |------------------|-------------|---------|
-| `wallpaper`      | `"default"` | Image file shown on every monitor (PNG, JPEG, WebP, SVG, ... whatever gdk-pixbuf can load). `~/` is your home directory. `"default"` is the wallpaper that comes with glue (built into glue-panel). Empty shows the plain `color`. |
+| `wallpaper`      | `"default"` | Image file shown on every monitor (PNG, JPEG, WebP, SVG, ... whatever gdk-pixbuf can load). `~/` is your home directory. `"default"` is the wallpaper that comes with glue (built into glue-panel and glue-lock). Empty shows the plain `color`. |
 | `wallpaper_<N>`  | not set     | Wallpaper of workspace N only, e.g. `wallpaper_3 = "~/Pictures/forest.jpg"`; the other workspaces keep `wallpaper`. `""` gives that workspace the plain `color`. |
 | `wallpaper_mode` | `"fill"`    | `fill`: cover the monitor, cropping what does not fit. `fit`: show the whole image, with bars in `color`. `stretch`: distort it to the monitor's shape. |
 | `color`          | `"#101216"` | Desktop color without a wallpaper, and behind one that leaves bars. |
@@ -376,6 +378,90 @@ there wins. Useful selectors: `window.glue-panel`, `button.task`,
 `window.glue-desktop`, `window.glue-dialog`, `.dialog-box`, `window.glue-picker` (the dimmed backdrop of the launcher and of the clipboard history; `window.glue-launcher` and `window.glue-clipboard` for one of them), `.picker-box`, `.picker-entry`, `.picker-row`, `.picker-footer`, `.launcher-name`, `.launcher-about`, `.clip-text`, `.clip-title`, `.clip-about`, `window.glue-notify`, `.notify-card`, `.notify-card.critical`, `.notify-summary`,
 `.notify-body`, `.notify-row`.
 
+## `[calendar]`
+
+`glue-calendar` is a program of its own: a window with the month of the
+selected day, what there is to know about that day, and a note for every
+day. The clock's popup has an entry that starts it, the launcher lists it,
+and a binding can start it too:
+
+```toml
+[bindings]
+"Super+c" = "spawn glue-calendar"
+```
+
+The keys of such a binding are shown next to the entry in the clock's popup.
+Starting the calendar while it is up brings its window to the front.
+
+| Key            | Default                  | Meaning |
+|----------------|--------------------------|---------|
+| `first_day`    | `"monday"`               | The day the weeks start with: `"monday"` to `"sunday"`. |
+| `weekend`      | `["saturday", "sunday"]` | The days shown as the weekend. |
+| `week_numbers` | `true`                   | Show the number of each week (ISO 8601) in front of it. With weeks that do not start on Monday it is the number of the week most of the row is in. |
+| `hemisphere`   | `"north"`                | `"north"` or `"south"`: the names of the seasons, and the side the moon is lit on. |
+
+| Key | What it does |
+|-----|--------------|
+| Left / Right, Up / Down | The day before or after; a week back or on. |
+| Page Up / Page Down | A month back or on; with Shift, a year. The mouse wheel over the months does the same. |
+| Home | Today. |
+| Enter | Write the note of the day. A click in the box does the same, and a click on a day while writing moves on to that day's note. |
+| Escape | From the note back to the days; from the days, close the window. |
+
+The names of months and weekdays follow the locale; the rest is English.
+The moon's phase, the signs and the season are computed for the time zone
+of the system, to within a few minutes.
+
+Notes are kept in `~/.local/share/glue/calendar-notes.json` (one text per
+day, readable by you only) and written as you type. A note emptied of its
+text is removed. If the file cannot be read, the calendar says so and does
+not let notes be written, so that the file is not replaced.
+
+The calendar uses the colors and the text size of `[panel]`, around months
+that are always light sheets with dark text.
+`~/.config/glue/calendar.css` is loaded after its built-in style. Useful
+selectors: `window.glue-calendar`, `.cal-title`, `button.cal-nav`, `.month`,
+`.month.small`, `.weekday-name`, `button.cal-arrow`, `button.cal-today`, `.info`, `button.day`, `button.day.today`, `button.day.selected`,
+`button.day.weekend`, `button.day.noted`, `button.day.other-month`,
+`.week-number`, `.info-name`, `.info-value`, `.moon-disc`, `.notes-frame`,
+`textview.notes`.
+
+## `[lock]`
+
+`glue-lock` is a program of its own: the lock screen, started by the
+**Super + L** binding (`spawn glue-lock`). It locks the session through the
+compositor, shows the time and the date over the wallpaper, and unlocks when
+the password typed into its field is right. This section is read every time
+the screen is locked.
+
+| Key         | Default        | Meaning |
+|-------------|----------------|---------|
+| `wallpaper` | `true`         | Show the wallpaper of `[desktop]` behind it all, blurred and dimmed: the one of the workspace each monitor is on. `false` gives the plain `background` color of `[panel]`, and so does a workspace without a wallpaper. |
+| `media`     | `true`         | Show a card with what is playing (title and artist, **previous / play / next**) and the volume of the default output (slider, mute button). `false` leaves it out, which also keeps titles off a locked screen. The slider goes up to `volume_max` of `[panel]`. |
+| `clock`     | `"%H:%M"`      | How the time is written, in the notation of `strftime(3)`: `"%-I:%M %p"` gives `2:05 PM`. |
+| `date`      | `"%A, %-d %B"` | How the date under it is written (`Thursday, 24 December`, in the language of the locale). `""` leaves the date out. |
+
+| Key | What it does |
+|-----|--------------|
+| Enter | Check the password. |
+| Escape | Empty the password field. |
+
+`glue-lock --preview` shows the lock screen in an ordinary window, without
+locking anything; the right password closes it.
+
+The password is checked by PAM with the service `glue-lock`
+(`/etc/pam.d/glue-lock`). Without that service the one of `swaylock` is
+used, then the one of `login`; without any of them glue-lock logs an error
+and does not lock. A wrong password takes a moment to be turned down, which
+is PAM's delay against guessing.
+
+The lock screen uses the colors and the text size of `[panel]`.
+`~/.config/glue/lock.css` is loaded after its built-in style. Useful
+selectors: `window.glue-lock`, `.lock-clock`, `.lock-date`,
+`entry.lock-entry`, `.lock-status`, `.lock-status.error`, `.lock-media`,
+`.lock-track-title`, `.lock-track-artist`, `button.lock-button`,
+`button.lock-button.play`, `scale.lock-slider`, `.lock-volume-value`.
+
 ---
 
 ## Files
@@ -384,6 +470,9 @@ there wins. Useful selectors: `window.glue-panel`, `button.task`,
 |------|---------|
 | `~/.config/glue/config.toml` | Your settings. |
 | `~/.config/glue/panel.css` | Optional extra panel CSS. |
+| `~/.config/glue/calendar.css` | Optional extra calendar CSS. |
+| `~/.config/glue/lock.css` | Optional extra lock screen CSS. |
+| `~/.local/share/glue/calendar-notes.json` | The notes of the days, written by the calendar. |
 | `~/.local/state/glue/pinned` | Pinned applications, written by the panel. |
 | `~/.local/state/glue/launcher-usage` | How often each application was started from the launcher, written by the panel. |
 | `~/.local/state/glue/clipboard.json` | The clipboard history, written by the panel. |

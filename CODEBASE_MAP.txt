@@ -6,6 +6,8 @@ PROCESSES
   glue-panel   GTK4 layer-shell panel and desktop background, one each per monitor; IPC client;
                application launcher; clipboard history; notification service; polkit authentication agent
   gluectl      CLI IPC client
+  glue-calendar  calendar window (plain GTK4 application, single instance); no IPC, started as a command
+  glue-lock    lock screen (ext-session-lock client, one lock surface per monitor); PAM; started as a command
 
 TOP LEVEL
   Cargo.toml                 workspace members, shared deps, build profiles
@@ -14,8 +16,10 @@ TOP LEVEL
   session/glue.desktop       display-manager session entry
   session/glue-portals.conf  xdg-desktop-portal backends for the session (wallet as the Secret portal)
   session/glue-session.target  systemd user target binding graphical-session.target; started by glue-session
+  session/org.glue.Calendar.desktop  application entry of glue-calendar (launcher, taskbar icon)
+  session/glue-lock.pam      PAM service of glue-lock, for distributions that install it by hand
   scripts/dev-session        build this checkout and start a session with it (dev testing)
-  img/wallpaper.jpg          default wallpaper, compiled into glue-panel (desktop.rs)
+  img/wallpaper.jpg          default wallpaper, compiled into glue-panel and glue-lock (glue-common wallpaper.rs)
   protocols/*.xml            river protocol definitions (bindings generated in gluewm/src/protocol.rs)
   docs/CONFIG.md             user-facing config reference
   README.md                  overview, install, usage
@@ -25,10 +29,11 @@ crates/glue-common  (shared by all binaries)
   src/action.rs              Action / SnapZone / Direction and the action string grammar (parse + tests)
   src/config.rs              Config types, load + merge of user config over embedded defaults
   default-config.toml        embedded defaults: general, appearance, snap, mouse, keyboard, input, bindings, panel,
-                             launcher, clipboard, notifications, polkit, desktop
+                             launcher, clipboard, notifications, polkit, desktop, calendar, lock
   src/ipc.rs                 Request / Reply / State wire types, line encoding, socket path
   src/process.rs             detached shell commands (spawn action, autostart, panel launches), process name
   src/logging.rs             stderr logger, level from GLUE_LOG
+  src/wallpaper.rs           the built-in wallpaper, and what a [desktop] wallpaper name stands for
 
 crates/gluewm
   src/main.rs                startup, autostart, poll loop (Wayland + IPC fds), IPC request handling
@@ -40,6 +45,7 @@ crates/gluewm
   src/wm/actions.rs          run_action and the actions themselves, workspace/output navigation, config reload
   src/wm/pointer.rs          pointer move/resize/drag-to-snap, cursor shape
   src/wm/manage.rs           manage sequence: queued actions, focus, key/pointer bindings, window state
+  src/wm/remember.rs         window modes remembered per application (state dir): restore on open, save on change
   src/wm/render.rs           render sequence: first placement, positions, borders, title bars, stacking,
                              snap preview
   src/deco.rs                title bars and resize grips: decoration surfaces, drawing (cairo/pango), buttons,
@@ -51,6 +57,12 @@ crates/gluewm
 
 crates/gluectl
   src/main.rs                commands: state, watch, layout, default-config, [-w id] <action ...>
+
+crates/glue-services  (shared by the GTK programs that talk to the session: glue-panel, glue-lock)
+  src/dbus.rs                zbus helpers, bookkeeping for services that only run while an applet is open
+  src/mpris.rs               MPRIS media players
+  src/audio.rs               PulseAudio/PipeWire default sink volume
+  src/util.rs                Signal, running a future on the main loop
 
 crates/glue-panel
   src/main.rs                Hub (shared services), per-monitor layer-shell windows, CSS, config warning
@@ -74,7 +86,7 @@ crates/glue-panel
   src/modules.rs             right-side indicators: keyboard layout, Wi-Fi, Bluetooth, volume (+ popups),
                              show desktop bar
   src/clock.rs               clock module: icon on the panel, "more" popup with live date and time, shortcuts
-                             (clipboard history), hosts the notification history
+                             (calendar, clipboard history), hosts the notification history
   src/notify.rs              org.freedesktop.Notifications server (D-Bus), popups that are up, history,
                              do-not-disturb, body markup
   src/notify_view.rs         notification popups (overlay layer surface on the focused monitor) and the
@@ -85,13 +97,32 @@ crates/glue-panel
   src/sysmon.rs              system monitor modules (cpu, ram, temp, net-up, net-down): shared sampler of
                              /proc and /sys, text labels
   src/tray.rs                StatusNotifierItem host (and watcher if none running)
-  src/mpris.rs               MPRIS media players
   src/network.rs             NetworkManager Wi-Fi (D-Bus)
   src/bluetooth.rs           BlueZ (D-Bus)
-  src/audio.rs               PulseAudio/PipeWire default sink volume
-  src/dbus.rs                zbus helpers, bookkeeping for services that only run while an applet is open
   src/ui.rs                  popup, menu and layer surface building blocks
-  src/util.rs                Signal, Debounce, small helpers
+  src/util.rs                Debounce, small helpers (Signal and spawn come from glue-services)
+
+crates/glue-calendar
+  src/main.rs                startup, single instance, CSS (generated + user's calendar.css)
+  src/style.rs               stylesheet generated from [panel] colors and font size
+  src/window.rs              the window: layout, selected day, keys and wheel, info rows, moon drawing,
+                             note editor and its saving
+  src/month.rs               month grid widget: days, week numbers, marks (today, selected, weekend, noted)
+  src/date.rs                dates and their arithmetic: days, weekdays, ISO weeks (pure)
+  src/astro.rs               sun and moon positions: moon phase, zodiac signs, season, next phases and
+                             equinoxes/solstices (pure)
+  src/local.rs               local clock and locale: today, day boundaries in UT, month and weekday names
+  src/notes.rs               notes per day: storage (data dir)
+
+crates/glue-lock
+  src/main.rs                startup, --preview, CSS (generated + user's lock.css), session lock: lock, a view per
+                             monitor, unlock
+  src/pam.rs                 libpam bindings: PAM service lookup, password check (blocking), wiped password
+  src/auth.rs                unlock state shared by the views: check on a worker thread, failure message
+  src/view.rs                lock surface of one monitor: clock, date, password field, status line, popup guard
+  src/media.rs               media card: shown player with previous / play / next, volume slider and mute
+  src/backdrop.rs            blurred, dimmed wallpaper of the workspace a monitor is on (asks gluewm once)
+  src/style.rs               stylesheet generated from [panel] colors and font size
 
 IPC  (JSON lines over $XDG_RUNTIME_DIR/glue-$WAYLAND_DISPLAY.sock or $GLUE_SOCKET)
   types           glue-common/src/ipc.rs
@@ -101,7 +132,7 @@ IPC  (JSON lines over $XDG_RUNTIME_DIR/glue-$WAYLAND_DISPLAY.sock or $GLUE_SOCKE
   action          -> Action::parse (action.rs) -> Wm::run_action (wm/actions.rs)
   launcher        reply pushed to subscribers when the `launcher` action runs -> glue-panel wmclient.rs
   clipboard       reply pushed to subscribers when the `clipboard` action runs -> glue-panel wmclient.rs
-  clients         glue-panel/src/wmclient.rs, gluectl/src/main.rs
+  clients         glue-panel/src/wmclient.rs, gluectl/src/main.rs, glue-lock/src/backdrop.rs (one `get`)
 
 ACTIONS  (grammar: glue-common/src/action.rs; execution: Wm::run_action in gluewm/src/wm/actions.rs)
   sources         key bindings + mouse bindings ([bindings], [mouse] via wm/manage.rs manage_seats),
@@ -128,4 +159,8 @@ FLOWS
                       a pick -> clipboard.rs -> clipboard_watch.rs -> river
   authentication      program -> polkitd -> D-Bus BeginAuthentication -> polkit.rs -> polkit_view.rs dialog ->
                       polkit.rs Helper -> polkit-agent-helper-1 (socket or setuid), which answers polkitd
+  calendar            clock.rs shortcut / `spawn glue-calendar` binding / launcher -> glue-calendar (a second
+                      start activates the first over the session bus); reads [calendar] and [panel] colors
+  lock                `spawn glue-lock` binding -> glue-lock -> river (ext-session-lock) -> view.rs per monitor;
+                      password -> auth.rs -> pam.rs -> unlock; media.rs -> glue-services mpris.rs / audio.rs
   session             glue-session -> river -> glue-session --inner -> gluewm + glue-panel (restarted on exit)

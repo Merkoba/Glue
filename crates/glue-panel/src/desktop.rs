@@ -8,12 +8,12 @@ use crate::ui;
 use crate::util::Signal;
 use crate::wmclient::{connector_of, output_of, WmClient};
 use glue_common::config::{Desktop, WallpaperMode};
+use glue_common::wallpaper::{self, Source};
 use gtk::gdk;
 use gtk::prelude::*;
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
-use std::path::PathBuf;
 use std::rc::Rc;
 
 /// The decoded `[desktop]` settings.
@@ -36,46 +36,21 @@ pub struct Backdrop {
     pub changed: Signal,
 }
 
-/// The wallpaper shipped with glue, compiled in so that it needs no data
-/// directory and is there however the panel was installed.
-static BUILTIN_WALLPAPER: &[u8] = include_bytes!("../../../img/wallpaper.jpg");
-
-/// Name that selects [`BUILTIN_WALLPAPER`] in place of a file.
-const BUILTIN_NAME: &str = "default";
-
-/// Decode the built-in wallpaper.
-fn builtin_texture() -> Option<gdk::Texture> {
-    let bytes = gtk::glib::Bytes::from_static(BUILTIN_WALLPAPER);
-
-    match gdk::Texture::from_bytes(&bytes) {
-        Ok(texture) => Some(texture),
-        Err(e) => {
-            log::error!("cannot load the built-in wallpaper: {e}");
-            None
-        }
-    }
-}
-
-/// Decode an image file, or the built-in wallpaper for `default`. `~/` is
-/// the home directory.
+/// Decode the wallpaper a name of the `[desktop]` section stands for; `None`
+/// for the plain color, and when the image cannot be loaded.
 fn load_texture(file: &str) -> Option<gdk::Texture> {
-    if file.is_empty() {
-        return None;
-    }
-
-    if file == BUILTIN_NAME {
-        return builtin_texture();
-    }
-
-    let path = match file.strip_prefix("~/") {
-        Some(rest) => glue_common::config::home_dir().join(rest),
-        None => PathBuf::from(file),
+    let loaded = match wallpaper::source(file) {
+        Source::None => return None,
+        Source::Builtin => {
+            gdk::Texture::from_bytes(&gtk::glib::Bytes::from_static(wallpaper::BUILTIN))
+        }
+        Source::File(path) => gdk::Texture::from_filename(&path),
     };
 
-    match gdk::Texture::from_filename(&path) {
+    match loaded {
         Ok(texture) => Some(texture),
         Err(e) => {
-            log::error!("cannot load wallpaper {}: {e}", path.display());
+            log::error!("cannot load wallpaper {file:?}: {e}");
             None
         }
     }

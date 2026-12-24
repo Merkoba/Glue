@@ -9,6 +9,11 @@ A fast, opinionated floating desktop for Wayland.
   tray, keyboard layout, Wi-Fi, Bluetooth, clock and volume. It also draws
   the wallpaper.
 - **gluectl** – command line control and scripting.
+- **glue-calendar** – a calendar window: months, what there is to know
+  about a day (week, moon phase, zodiac signs, season) and a note for
+  every day.
+- **glue-lock** – the lock screen: the time, a password field, and buttons
+  for what is playing and the volume.
 
 No animations, no clock, no start menu. Applications that draw their own
 header keep it; the others get a plain title bar (drag to move, double-click
@@ -52,6 +57,10 @@ so you can slide into it along either edge. While moving or resizing, window
 edges stick lightly to the screen edges and the panel. Dragging a snapped or maximized
 window pulls it loose at its previous floating size.
 
+Maximized and snapped are remembered per application: a new window opens the
+way the last window of that application was left (`remember_windows` in
+`[general]` turns this off).
+
 The numpad does the same from the keyboard, laid out like the screen:
 
 ```
@@ -79,7 +88,8 @@ NumLock on or off.
 | Alt + Tab, Alt + Shift + Tab | cycle through windows, last used first   |
 
 Windows have a thin border, accent colored on the focused one. Maximized and
-fullscreen windows have none. Focus follows clicks.
+fullscreen windows have none, and neither do floating windows that draw their
+own title bar and shadow. Focus follows clicks.
 
 ### Workspaces
 
@@ -106,7 +116,7 @@ one the pointer is on if you moved the pointer to another monitor since.
 | Ctrl + Shift + Print | screenshot of a monitor (`jabo monitor`) |
 | Ctrl + `           | clipboard history              |
 | Super + Shift + Backspace | next keyboard layout    |
-| Super + L          | lock the screen (`swaylock`)   |
+| Super + L          | lock the screen (`glue-lock`)  |
 | Super + Shift + R  | reload `config.toml`           |
 | Super + Shift + P  | restart the panel              |
 | Super + Shift + E  | end the session                |
@@ -120,7 +130,8 @@ Volume and media keys work out of the box (through `wpctl` and `playerctl`).
   click to open another instance. A small speaker marks applications that are
   playing audio.
 - **Right click on a taskbar icon** – media controls (for MPRIS players such
-  as music players and browsers), the application's own actions from its
+  as music players and browsers) with a slider for the player's own volume
+  when it has one, the application's own actions from its
   desktop file, pin/unpin, *keep above others*, *show on all workspaces*,
   move to workspace, maximize, minimize, close.
 - **Show desktop** – the thin bar at the right end of the panel, down to the
@@ -151,8 +162,8 @@ Volume and media keys work out of the box (through `wpctl` and `playerctl`).
   show the connection state.
 - **Clock** – an icon that shows no time on the panel. Click it for the date
   and the time, down to the second (`26th October 2026`, `1:32:33 pm`), and
-  for what has no place of its own on the panel: a shortcut to the clipboard
-  history, and the notification history.
+  for what has no place of its own on the panel: shortcuts to the calendar
+  and to the clipboard history, and the notification history.
 - **Launcher** – **Super + Space** puts a search field in the middle of the
   focused monitor: type a few letters of an application's name (or of what
   it is, like "browser"), pick with Up/Down and start it with Enter. Escape
@@ -183,12 +194,67 @@ Volume and media keys work out of the box (through `wpctl` and `playerctl`).
   left edge) changes the volume too. Uses the PulseAudio API, which PipeWire
   provides.
 
+### The calendar
+
+`glue-calendar` opens from the **Calendar** entry of the clock's popup, from
+the launcher, or from a binding of your own (`"Super+c" = "spawn glue-calendar"`).
+Starting it again brings the window that is up to the front.
+
+- The month of the selected day, with the month before and the month after
+  below it. Today has a ring, weekends are green, days with a note have a dot.
+  Month and weekday names follow your locale.
+- **Arrow keys** move by day and week, **Page Up / Page Down** by month
+  (with **Shift** by year), **Home** goes to today; the mouse wheel over
+  the months turns them, and a click picks a day.
+- For the selected day: the day of the year and the days left in it, the
+  ISO week, the distance from today, the moon (drawn, with its phase and how
+  much of it is lit), the next new and full moon, the zodiac signs the sun
+  and the moon are in, the season, and the next equinox or solstice. All of
+  it is computed for your time zone; times are good to a few minutes, so a
+  phase that falls right at midnight can show on the neighbouring day.
+- **Notes**: click a day and type in the box (or press **Enter**; **Escape**
+  goes back to the days, and closes the window from there). Notes are saved
+  as you type, in `~/.local/share/glue/calendar-notes.json`. Emptying a
+  note removes it.
+
+See `[calendar]` in the config for the first day of the week, the weekend
+days, the week numbers and the hemisphere.
+
+### The lock screen
+
+**Super + L** locks the session with `glue-lock`: the wallpaper of the
+desktop, blurred and dimmed, with the time and the date over it and a field
+for your password. Type it and press **Enter**; **Escape** empties the field.
+
+- At the bottom is what is playing, with **previous / play / next**, and the
+  **volume** of the default output (drag the slider or turn the wheel over
+  it; the speaker mutes). Music can be paused, skipped and turned down
+  without unlocking. Any player that speaks MPRIS shows up there, the same
+  ones the taskbar has media buttons for.
+- Every monitor shows the lock screen, and the password can be typed on any.
+- `glue-lock --preview` shows it in an ordinary window and locks nothing: to
+  look at it, and to see that it takes your password before you rely on it.
+
+The password is checked by PAM, by the rules of the service `glue-lock`
+(see [Installing](#installing)); where that one is not set up, by those of
+`swaylock` or of `login`. With none of them glue-lock does not lock at all,
+rather than lock a screen that nobody could unlock.
+
+It is the compositor that keeps the session locked, not glue-lock: should
+the lock screen ever die, the screen stays locked. To get back in, log in on
+a TTY (Ctrl + Alt + F3) and start another one on the session's display,
+`WAYLAND_DISPLAY=wayland-1 glue-lock` (the name is that of the `wayland-N`
+socket in `$XDG_RUNTIME_DIR`), then unlock as usual.
+
+See `[lock]` in the config to leave out the wallpaper or the media buttons
+and for how the time and the date are written.
+
 ## Installing
 
 ### Requirements
 
 At run time: [river] 0.4 or newer, and for the full experience
-`swaylock`, `jabo` (screenshots), `curl` (titles of copied links), `wpctl` (WirePlumber), `playerctl`, NetworkManager and BlueZ. An icon theme
+`jabo` (screenshots), `curl` (titles of copied links), `wpctl` (WirePlumber), `playerctl`, NetworkManager and BlueZ. An icon theme
 with symbolic icons (Adwaita, Breeze, Papirus, ...) should be installed.
 
 Password prompts need polkit running as a system service, with its
@@ -197,15 +263,19 @@ Most distributions set that up already; it cannot come from the glue
 package, since the helper needs root. Without polkit the panel logs a
 warning and everything else works.
 
-To build: Rust 1.85 or newer, pkg-config, and the development files of
-wayland, libxkbcommon, GTK 4, gtk4-layer-shell and libpulse.
+The lock screen checks the password with PAM and wants a service of its
+own, `/etc/pam.d/glue-lock` (below for NixOS and for other distributions).
+
+To build: Rust 1.93 or newer, pkg-config, and the development files of
+wayland, libxkbcommon, GTK 4, gtk4-layer-shell (1.2 or newer, for its
+session lock library), libpulse and PAM.
 
 ### NixOS / Nix
 
 The repository is a flake.
 
 ```sh
-nix build            # builds ./result with gluewm, glue-panel, gluectl, glue-session
+nix build            # builds ./result with gluewm, glue-panel, gluectl, glue-calendar, glue-lock, glue-session
 nix develop          # shell with everything needed for `cargo build`
 ```
 
@@ -227,10 +297,10 @@ your system configuration and register the package as a session:
 { inputs, pkgs, ... }:
 let glue = inputs.glue.packages.${pkgs.system}.default; in
 {
-  environment.systemPackages = [ glue pkgs.playerctl pkgs.swaylock ];
+  environment.systemPackages = [ glue pkgs.playerctl ];
   services.displayManager.sessionPackages = [ glue ];
-  # swaylock needs a PAM service to check the password.
-  security.pam.services.swaylock = { };
+  # glue-lock needs a PAM service to check the password.
+  security.pam.services.glue-lock = { };
   # The panel's password prompts need the polkit daemon and its helper.
   security.polkit.enable = true;
   # Portal backends of the session (glue-portals.conf), wallet included.
@@ -253,7 +323,10 @@ pkcheck --action-id org.freedesktop.policykit.exec --process $$ --allow-user-int
 ```sh
 cargo build --release
 sudo install -Dm755 target/release/gluewm target/release/glue-panel \
-    target/release/gluectl session/glue-session -t /usr/local/bin
+    target/release/gluectl target/release/glue-calendar target/release/glue-lock \
+    session/glue-session -t /usr/local/bin
+sudo install -Dm644 session/glue-lock.pam /etc/pam.d/glue-lock
+sudo install -Dm644 session/org.glue.Calendar.desktop -t /usr/local/share/applications
 sudo install -Dm644 session/glue.desktop -t /usr/local/share/wayland-sessions
 sudo install -Dm644 session/glue-portals.conf -t /etc/xdg/xdg-desktop-portal
 sudo install -Dm644 session/glue-session.target -t /usr/local/lib/systemd/user
@@ -365,6 +438,8 @@ object per line) is what the panel uses; see
 - Wi-Fi supports open, WPA2 and WPA3 personal networks. Enterprise (802.1X)
   networks must be created once with `nmtui` or `nm-connection-editor`;
   afterwards they connect from the panel like any saved network.
+- The screen is only locked when you ask for it (Super + L). Locking after
+  some idle time takes a tool such as `swayidle` that runs `glue-lock`.
 - Window positions are not remembered across a restart of gluewm itself;
   windows are re-centered in that case.
 
@@ -373,10 +448,13 @@ object per line) is what the panel uses; see
 ```
 crates/glue-common   configuration (with the embedded defaults), action grammar, IPC types
 crates/gluewm        the window manager
+crates/glue-services what the GTK programs share: D-Bus helpers, media players, volume
 crates/glue-panel    the panel
 crates/gluectl       command line client
+crates/glue-calendar the calendar
+crates/glue-lock     the lock screen
 protocols/           river's Wayland protocol definitions (MIT licensed, from river)
-session/             glue-session launcher and display manager entry
+session/             glue-session launcher, display manager entry, PAM service of the lock screen
 docs/CONFIG.md       configuration reference
 ```
 

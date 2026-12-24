@@ -26,6 +26,8 @@ pub struct Player {
     pub can_next: bool,
     pub can_previous: bool,
     pub can_control: bool,
+    /// The player's own volume, 0.0 to 1.0; `None` when it has none.
+    pub volume: Option<f64>,
 }
 
 impl Player {
@@ -66,6 +68,10 @@ fn apply_player_props(player: &mut Player, props: &Props) {
 
     if let Some(b) = dbus::p_bool(props, "CanControl") {
         player.can_control = b;
+    }
+
+    if let Some(v) = dbus::p_f64(props, "Volume") {
+        player.volume = Some(v);
     }
 
     if let Some(Value::Dict(meta)) = props.get("Metadata").map(|v| dbus::unwrap_variant(v)) {
@@ -173,6 +179,11 @@ impl Mpris {
                         return;
                     }
 
+                    // Nothing that is shown follows a player's own volume,
+                    // so a change of only that (every step of a slider
+                    // drag) is stored without telling the listeners.
+                    let shown = changed.keys().any(|k| k != "Volume");
+
                     let mut touched = false;
 
                     for p in this
@@ -185,7 +196,7 @@ impl Mpris {
                         touched = true;
                     }
 
-                    if touched {
+                    if touched && shown {
                         this.changed.emit();
                     }
                 }));
@@ -235,6 +246,11 @@ impl Mpris {
         if self.players.borrow().len() != before {
             self.changed.emit();
         }
+    }
+
+    /// All players that are there, in the order they appeared.
+    pub fn players(&self) -> Vec<Player> {
+        self.players.borrow().clone()
     }
 
     /// The player belonging to an application, if it has one.
@@ -289,6 +305,40 @@ impl Mpris {
             if let Err(e) = dbus::call::<_, ()>(&conn, &bus, PATH, PLAYER_IFACE, method, &()).await
             {
                 log::warn!("mpris: {method} on {bus} failed: {e}");
+            }
+        });
+    }
+
+    /// Set a player's own volume, 0.0 to 1.0.
+    pub fn set_volume(&self, bus: &str, volume: f64) {
+        let Some(conn) = self.conn.borrow().clone() else {
+            return;
+        };
+
+        // Kept here too: not every player announces the change.
+        for p in self
+            .players
+            .borrow_mut()
+            .iter_mut()
+            .filter(|p| p.bus == bus)
+        {
+            p.volume = Some(volume);
+        }
+
+        let bus = bus.to_string();
+
+        crate::util::spawn(async move {
+            let set = dbus::set(
+                &conn,
+                &bus,
+                PATH,
+                PLAYER_IFACE,
+                "Volume",
+                Value::F64(volume),
+            );
+
+            if let Err(e) = set.await {
+                log::warn!("mpris: setting the volume of {bus} failed: {e}");
             }
         });
     }

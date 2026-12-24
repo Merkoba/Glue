@@ -1,9 +1,10 @@
 //! Building blocks for the panel's popups: menus with big, easy targets.
 
-use gtk::gdk;
 use gtk::prelude::*;
+use gtk::{gdk, gio, glib};
 use gtk4_layer_shell::{Layer, LayerShell};
 use std::rc::Rc;
+use std::time::Duration;
 
 /// A popup that opens upwards from a panel widget.
 pub fn popover(parent: &impl IsA<gtk::Widget>, class: &str) -> gtk::Popover {
@@ -16,14 +17,43 @@ pub fn popover(parent: &impl IsA<gtk::Widget>, class: &str) -> gtk::Popover {
     popover
 }
 
+/// Action group and action a panel button keeps its right click under, for
+/// `pass_click` to find.
+const PASS_GROUP: &str = "pass";
+const PASS_SECONDARY: &str = "secondary";
+
+/// How often a passed right click is checked for its release, and how many
+/// times before giving up on it.
+const RELEASE_POLL: Duration = Duration::from_millis(15);
+const RELEASE_POLLS: u32 = 400;
+
+/// Run `f` when a right click that closed a popup landed on `button`. The
+/// button's own gesture never sees such a click (see `pass_click`).
+pub fn on_passed_secondary(button: &gtk::Button, f: impl Fn(&gtk::Button) + 'static) {
+    // Weak: the action lives on the button.
+    let weak = button.downgrade();
+    let action = gio::SimpleAction::new(PASS_SECONDARY, None);
+
+    action.connect_activate(move |_, _| {
+        if let Some(button) = weak.upgrade() {
+            f(&button);
+        }
+    });
+
+    let group = gio::SimpleActionGroup::new();
+    group.add_action(&action);
+    button.insert_action_group(PASS_GROUP, Some(&group));
+}
+
 /// Hand the click that closed `popover` on to the panel button it landed on,
 /// so that clicking another indicator while a popup is open opens that one
-/// instead of only closing this one.
+/// instead of only closing this one. A right click is handed on as well, to
+/// the buttons that take one (`on_passed_secondary`).
 ///
 /// A press outside of a popup closes it and goes no further: GDK swallows it
 /// before any widget sees it. This runs while that press is being handled,
-/// so the pointer still reports the left button as held, which is what tells
-/// such a close apart from every other one.
+/// so the pointer still reports the button as held, which is what tells such
+/// a close apart from every other one.
 fn pass_click(popover: &gtk::Popover) {
     let Some(owner) = popover.parent() else {
         return;
@@ -33,16 +63,27 @@ fn pass_click(popover: &gtk::Popover) {
         return;
     };
 
+    let Some(surface) = native.surface() else {
+        return;
+    };
+
     let pointer = WidgetExt::display(&owner)
         .default_seat()
         .and_then(|seat| seat.pointer());
 
-    // `None` when the pointer is not over the panel itself.
-    let Some((x, y, held)) = pointer.and_then(|p| native.surface()?.device_position(&p)) else {
+    let Some(pointer) = pointer else {
         return;
     };
 
-    if !held.contains(gdk::ModifierType::BUTTON1_MASK) {
+    // `None` when the pointer is not over the panel itself.
+    let Some((x, y, held)) = surface.device_position(&pointer) else {
+        return;
+    };
+
+    let left = held.contains(gdk::ModifierType::BUTTON1_MASK);
+    let right = held.contains(gdk::ModifierType::BUTTON3_MASK);
+
+    if !left && !right {
         return;
     }
 
@@ -58,8 +99,43 @@ fn pass_click(popover: &gtk::Popover) {
         return;
     };
 
-    // Once GTK is done with the popdown.
-    gtk::glib::idle_add_local_once(move || button.emit_clicked());
+    if left {
+        // Once GTK is done with the popdown.
+        glib::idle_add_local_once(move || button.emit_clicked());
+    } else {
+        pass_secondary(button, surface, pointer);
+    }
+}
+
+/// Run the right click of `button` once the right button is let go, which
+/// is when its own gesture acts too: a menu opened while the button is still
+/// held gets the pointer grab mid-press.
+fn pass_secondary(button: gtk::Button, surface: gdk::Surface, pointer: gdk::Device) {
+    let mut polls = 0;
+
+    // The release is swallowed along with the press, so no gesture reports
+    // it; watch the pointer's button state instead.
+    glib::timeout_add_local(RELEASE_POLL, move || {
+        polls += 1;
+
+        // The pointer left the panel with the button still down.
+        let Some((.., held)) = surface.device_position(&pointer) else {
+            return glib::ControlFlow::Break;
+        };
+
+        if held.contains(gdk::ModifierType::BUTTON3_MASK) {
+            return if polls < RELEASE_POLLS {
+                glib::ControlFlow::Continue
+            } else {
+                glib::ControlFlow::Break
+            };
+        }
+
+        // Fails on buttons that take no right click, which is fine.
+        let _ = button.activate_action(&format!("{PASS_GROUP}.{PASS_SECONDARY}"), None);
+
+        glib::ControlFlow::Break
+    });
 }
 
 /// Turn a window into an undecorated layer surface. `name` is both its CSS
@@ -93,7 +169,7 @@ impl Menu {
         popover.connect_closed(|p| {
             // Unparent once GTK is done with the popdown.
             let p = p.clone();
-            gtk::glib::idle_add_local_once(move || p.unparent());
+            glib::idle_add_local_once(move || p.unparent());
         });
 
         Rc::new(Menu { popover, list })

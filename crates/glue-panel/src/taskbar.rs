@@ -331,6 +331,16 @@ impl Taskbar {
 
         button.add_controller(extra);
 
+        // A right click that closed another popup never reaches the gesture.
+        let weak = Rc::downgrade(self);
+        let k = key.clone();
+
+        ui::on_passed_secondary(&button, move |button| {
+            if let Some(bar) = weak.upgrade() {
+                bar.context_menu(&k, button.upcast_ref());
+            }
+        });
+
         Item {
             key,
             button,
@@ -513,6 +523,48 @@ impl Taskbar {
         }
     }
 
+    /// The slider of a media player's own volume (not the system's), for its
+    /// menu. `volume` is where it stands now, 0.0 to 1.0.
+    fn player_volume(&self, bus: &str, volume: f64) -> gtk::Box {
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+        row.add_css_class("media-volume");
+
+        let icon = gtk::Image::from_icon_name(ui::pick_icon(&[
+            "audio-volume-high-symbolic",
+            "audio-volume-high",
+        ]));
+
+        icon.set_pixel_size(18);
+        row.append(&icon);
+        let scale = gtk::Scale::with_range(gtk::Orientation::Horizontal, 0.0, 100.0, 1.0);
+        scale.set_increments(1.0, 5.0);
+        scale.set_draw_value(false);
+        scale.set_hexpand(true);
+        scale.set_size_request(180, -1);
+        scale.set_tooltip_text(Some("Player volume"));
+
+        // Set before the handler is connected, so that opening the menu does
+        // not write the volume back to the player.
+        let percent = (volume * 100.0).round().clamp(0.0, 100.0);
+        scale.set_value(percent);
+
+        let mpris = self.hub.mpris.clone();
+        let bus = bus.to_string();
+        let sent = Cell::new(percent);
+
+        scale.connect_value_changed(move |scale| {
+            // A drag reports many positions within one percent.
+            let percent = scale.value().round();
+
+            if sent.replace(percent) != percent {
+                mpris.set_volume(&bus, percent / 100.0);
+            }
+        });
+
+        row.append(&scale);
+        row
+    }
+
     fn context_menu(self: &Rc<Self>, key: &Key, parent: &gtk::Widget) {
         let hub = &self.hub;
         let menu = Menu::new(parent);
@@ -576,6 +628,11 @@ impl Taskbar {
                 }
 
                 menu.list.append(&row);
+
+                if let Some(volume) = player.volume.filter(|_| player.can_control) {
+                    menu.list.append(&self.player_volume(&player.bus, volume));
+                }
+
                 menu.separator();
             }
         }

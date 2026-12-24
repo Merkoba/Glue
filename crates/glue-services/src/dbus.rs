@@ -249,6 +249,13 @@ pub fn p_bool(props: &Props, key: &str) -> Option<bool> {
     }
 }
 
+pub fn p_f64(props: &Props, key: &str) -> Option<f64> {
+    match &**props.get(key)? {
+        Value::F64(v) => Some(*v),
+        _ => None,
+    }
+}
+
 pub fn p_u32(props: &Props, key: &str) -> Option<u32> {
     v_u32(props.get(key)?)
 }

@@ -26,6 +26,8 @@ pub struct Config {
     pub notifications: Notifications,
     pub polkit: Polkit,
     pub desktop: Desktop,
+    pub calendar: Calendar,
+    pub lock: Lock,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -33,6 +35,7 @@ pub struct Config {
 pub struct General {
     pub workspaces: u32,
     pub wrap_workspaces: bool,
+    pub remember_windows: bool,
     pub autostart: Vec<String>,
     pub cursor_theme: String,
     pub cursor_size: u32,
@@ -276,6 +279,62 @@ impl TryFrom<RawDesktop> for Desktop {
     }
 }
 
+/// The calendar, a program of its own (glue-calendar).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Calendar {
+    /// The day the weeks start with.
+    pub first_day: Weekday,
+    /// The days shown as the weekend.
+    pub weekend: Vec<Weekday>,
+    /// Show the number of each week next to it.
+    pub week_numbers: bool,
+    /// Decides the names of the seasons and the side the moon is lit on.
+    pub hemisphere: Hemisphere,
+}
+
+/// The lock screen, a program of its own (glue-lock).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Lock {
+    /// Show the desktop's wallpaper, blurred and dimmed, behind the clock.
+    pub wallpaper: bool,
+    /// Show what is playing, with its buttons, and the volume.
+    pub media: bool,
+    /// How the time is written, in the notation of `strftime`.
+    pub clock: String,
+    /// How the date under it is written; empty leaves the date out.
+    pub date: String,
+}
+
+/// A day of the week.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Weekday {
+    Monday,
+    Tuesday,
+    Wednesday,
+    Thursday,
+    Friday,
+    Saturday,
+    Sunday,
+}
+
+impl Weekday {
+    /// Its place in a week that starts on Monday, from 0.
+    pub fn index(self) -> u32 {
+        self as u32
+    }
+}
+
+/// A half of the Earth.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Hemisphere {
+    North,
+    South,
+}
+
 /// How a wallpaper that does not match the monitor's shape is fitted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -361,6 +420,12 @@ pub fn config_path() -> PathBuf {
 /// `$XDG_STATE_HOME/glue`, usually `~/.local/state/glue`.
 pub fn state_dir() -> PathBuf {
     xdg_dir("XDG_STATE_HOME", ".local/state").join("glue")
+}
+
+/// `$XDG_DATA_HOME/glue`, usually `~/.local/share/glue`: what the user wrote
+/// and would not want to lose, unlike the state directory.
+pub fn data_dir() -> PathBuf {
+    xdg_dir("XDG_DATA_HOME", ".local/share").join("glue")
 }
 
 /// The user's home directory; `/` when `$HOME` is not set.
@@ -570,6 +635,34 @@ mod tests {
         assert!(Config::defaults().polkit.enabled);
         let c = Config::from_user_str("[polkit]\nenabled = false\n").unwrap();
         assert!(!c.polkit.enabled);
+    }
+
+    #[test]
+    fn calendar() {
+        let c = Config::defaults();
+        assert_eq!(c.calendar.first_day, Weekday::Monday);
+        assert_eq!(c.calendar.weekend, [Weekday::Saturday, Weekday::Sunday]);
+
+        let c = Config::from_user_str(
+            "[calendar]\nfirst_day = \"sunday\"\nweekend = [\"friday\"]\nhemisphere = \"south\"\n",
+        )
+        .unwrap();
+
+        assert_eq!(c.calendar.first_day.index(), 6);
+        assert_eq!(c.calendar.weekend, [Weekday::Friday]);
+        assert_eq!(c.calendar.hemisphere, Hemisphere::South);
+        assert!(Config::from_user_str("[calendar]\nfirst_day = \"someday\"\n").is_err());
+    }
+
+    #[test]
+    fn lock() {
+        let c = Config::defaults();
+        assert_eq!(c.bindings["Super+l"], "spawn glue-lock");
+        assert!(c.lock.wallpaper && c.lock.media);
+        let c = Config::from_user_str("[lock]\nmedia = false\nclock = \"%I:%M\"\n").unwrap();
+        assert!(!c.lock.media);
+        assert_eq!(c.lock.clock, "%I:%M");
+        assert!(Config::from_user_str("[lock]\nblur = 3\n").is_err());
     }
 
     #[test]

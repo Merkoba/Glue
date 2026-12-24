@@ -107,6 +107,9 @@ pub struct Window {
     /// returns to when it is unsnapped or unmaximized.
     pub float: Rect,
     pub mode: Mode,
+    /// The mode last looked up or saved for the window's application;
+    /// `None` until it was looked up (see `remember.rs`).
+    pub remembered_mode: Option<Mode>,
     pub fullscreen: bool,
     pub minimized: bool,
     pub above: bool,
@@ -138,6 +141,7 @@ impl Window {
             workspace: 0,
             float: Rect::default(),
             mode: Mode::Floating,
+            remembered_mode: None,
             fullscreen: false,
             minimized: false,
             above: false,

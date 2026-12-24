@@ -1,6 +1,7 @@
 # glue default configuration
 #
-# This file is compiled into gluewm and glue-panel: it IS the defaults.
+# This file is compiled into gluewm, glue-panel, glue-calendar and glue-lock:
+# it IS the defaults.
 # Your own file at ~/.config/glue/config.toml only needs the keys you want
 # to change; everything else falls back to what is written here.
 #
@@ -13,6 +14,9 @@
 workspaces = 4
 # Going past the last workspace wraps to the first, and vice versa.
 wrap_workspaces = false
+# New windows open maximized or snapped if the last window of the same
+# application was left that way.
+remember_windows = true
 # Programs started once per session, after the window manager is up.
 # (glue-panel itself is started by glue-session, not from here.)
 autostart = []
@@ -21,8 +25,9 @@ cursor_theme = ""
 cursor_size = 24
 
 [appearance]
-# Border around every window, in pixels. Maximized and fullscreen windows
-# never get a border. 0 disables borders.
+# Border around windows, in pixels. Maximized and fullscreen windows never
+# get a border, nor do floating windows that draw their own title bar.
+# 0 disables borders.
 border_width = 2
 # Colors are "#rrggbb" or "#rrggbbaa".
 border_focused = "#4c9df3"
@@ -178,8 +183,9 @@ pointer_speed = 0.0
 "XF86AudioStop" = "spawn playerctl stop"
 
 # Session.
-# Lock the screen (any ext-session-lock client works: swaylock, hyprlock, gtklock, ...).
-"Super+l" = "spawn swaylock -f -c 000000"
+# Lock the screen with glue-lock (see [lock]). Any other ext-session-lock
+# client works too: "spawn swaylock -f -c 000000", hyprlock, gtklock, ...
+"Super+l" = "spawn glue-lock"
 
 "Super+Shift+r" = "reload"
 # Restart the panel (glue-session starts it again right away).
@@ -214,7 +220,8 @@ mixer_command = "pwvucontrol"
 # hide them. Available: cpu, ram, temp, net-down, net-up, tray, layout,
 # wifi, bluetooth, clock, volume.
 # The clock shows no time on the panel; click it for the date and time,
-# a shortcut to the clipboard history, and the notification history.
+# shortcuts to the calendar and the clipboard history, and the notification
+# history.
 # cpu, ram, temp, net-down and net-up are the system monitors: CPU and
 # memory use in percent, CPU temperature in degrees Celsius, and the
 # download and upload rate in Mbps of the connection in use (the Wi-Fi or
@@ -329,3 +336,36 @@ wallpaper = "default"
 wallpaper_mode = "fill"
 # Desktop color without a wallpaper, and behind one that leaves bars.
 color = "#101216"
+
+[calendar]
+# glue-calendar, a program of its own: the clock's popup has an entry that
+# starts it, and so does a binding with the action "spawn glue-calendar".
+# It shows the months around a day, what there is to know about that day
+# (week, moon, signs, season), and keeps a note for every day. This section
+# is read when the calendar starts.
+# The day the weeks start with: "monday" to "sunday".
+first_day = "monday"
+# The days shown as the weekend.
+weekend = ["saturday", "sunday"]
+# Show the number of each week (ISO 8601) in front of it.
+week_numbers = true
+# "north" or "south": decides the names of the seasons and the side the
+# moon is lit on.
+hemisphere = "north"
+
+[lock]
+# glue-lock, a program of its own: the lock screen behind Super+L. It shows
+# the time and the date, asks for your password, and lets you pause, skip
+# and turn down what is playing without unlocking. This section is read
+# every time the screen is locked. `glue-lock --preview` shows the lock
+# screen in a window, without locking anything.
+# Show the wallpaper of the desktop behind it all, blurred and dimmed.
+# false gives the plain background color of the panel.
+wallpaper = true
+# Show what is playing, with previous / play / next buttons, and the volume
+# of the default output. Turn this off to keep titles off a locked screen.
+media = true
+# How the time and the date are written, in the notation of strftime(3):
+# "%H:%M" is 14:05, "%-I:%M %p" is 2:05 PM. An empty date leaves it out.
+clock = "%H:%M"
+date = "%A, %-d %B"

@@ -1,0 +1,5 @@
+# PAM service of glue-lock, the lock screen of glue: install it as
+# /etc/pam.d/glue-lock. It checks the password the way a login does; where
+# your distribution has no `login` service to include, name the one its other
+# services include (system-auth, common-auth, ...).
+auth include login

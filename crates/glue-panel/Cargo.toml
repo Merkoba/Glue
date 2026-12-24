@@ -7,15 +7,14 @@ description = "Dark bottom panel for glue: taskbar, tray, volume, wifi, bluetoot
 
 [dependencies]
 glue-common = { path = "../glue-common" }
-gtk = { package = "gtk4", version = "0.11", features = ["v4_12"] }
+glue-services = { path = "../glue-services" }
+gtk = { workspace = true }
 gtk4-layer-shell = "0.9"
-zbus = "5"
+zbus = { workspace = true }
 wayland-client = "0.31"
 wayland-protocols = { version = "0.32", features = ["client", "staging"] }
-libpulse-binding = "2"
-libpulse-glib-binding = "2"
 async-channel = "2"
-futures-util = "0.3"
+futures-util = { workspace = true }
 serde.workspace = true
 serde_json.workspace = true
 log.workspace = true

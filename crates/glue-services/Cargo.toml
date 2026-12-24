@@ -1,0 +1,15 @@
+[package]
+name = "glue-services"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Session services shared by glue's GTK programs: D-Bus helpers, MPRIS players, audio volume"
+
+[dependencies]
+gtk = { workspace = true }
+zbus = { workspace = true }
+futures-util = { workspace = true }
+libpulse-binding = "2"
+libpulse-glib-binding = "2"
+serde.workspace = true
+log.workspace = true

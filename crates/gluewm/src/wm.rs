@@ -12,6 +12,7 @@ mod actions;
 mod manage;
 mod model;
 mod pointer;
+mod remember;
 mod render;
 
 pub use model::*;
@@ -96,6 +97,8 @@ pub struct Wm {
     pub pending_actions: Vec<(Action, Option<Id>)>,
     pub pending_close: Vec<Id>,
     pub preview: Preview,
+    /// Modes new windows open in, by application.
+    remembered: remember::Remembered,
     /// When the manage sequence in progress began and when our part of it
     /// was sent, for the slow sequence report in `render`.
     sequence: Option<(Instant, Instant)>,
@@ -154,6 +157,7 @@ impl Wm {
             pending_actions: Vec::new(),
             pending_close: Vec::new(),
             preview: Preview::default(),
+            remembered: remember::Remembered::load(),
             sequence: None,
             stall_reported: None,
             next_id: 1,
@@ -390,6 +394,7 @@ impl Wm {
         self.end_focus_cycle();
 
         let w = self.windows.remove(pos);
+        self.remember_closed(&w);
         self.focus_history.retain(|x| *x != id);
 
         if let Some(deco) = w.deco {
