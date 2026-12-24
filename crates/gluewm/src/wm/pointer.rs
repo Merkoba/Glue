@@ -8,6 +8,35 @@ use wayland_protocols::wp::cursor_shape::v1::client::wp_cursor_shape_device_v1::
 /// Pointer travel before dragging a snapped window pulls it loose.
 const UNSNAP_DISTANCE: i32 = 12;
 
+/// Largest reach of a corner along each side, for a resize started by a
+/// pointer binding.
+const RESIZE_CORNER: f64 = 128.0;
+
+/// Edges a resize started with the pointer at `pos` over a window at `rect`
+/// drags, when no grip says which.
+///
+/// A box at each corner, a quarter of the window but no more than
+/// `RESIZE_CORNER`, resizes diagonally. Everywhere else resizes the one side
+/// the pointer is nearest to, relative to the window's size.
+fn edges_near(rect: Rect, pos: (i32, i32)) -> u32 {
+    let (w, h) = (f64::from(rect.w.max(1)), f64::from(rect.h.max(1)));
+    let (x, y) = (f64::from(pos.0 - rect.x), f64::from(pos.1 - rect.y));
+    let horizontal = if x < w / 2.0 { EDGE_LEFT } else { EDGE_RIGHT };
+    let vertical = if y < h / 2.0 { EDGE_TOP } else { EDGE_BOTTOM };
+
+    // Distance to the nearest side on each axis.
+    let near_x = x.min(w - x);
+    let near_y = y.min(h - y);
+
+    if near_x < (w / 4.0).min(RESIZE_CORNER) && near_y < (h / 4.0).min(RESIZE_CORNER) {
+        horizontal | vertical
+    } else if near_x / w < near_y / h {
+        horizontal
+    } else {
+        vertical
+    }
+}
+
 impl Wm {
     pub fn start_move(&mut self, seat_id: Id, window: Id) {
         let Some(w) = self.window(window) else { return };
@@ -56,14 +85,9 @@ impl Wm {
             return;
         }
 
-        let edges = edges.filter(|e| *e != 0).unwrap_or_else(|| {
-            // Resize from the corner of the window nearest to the pointer.
-            let (cx, cy) = start.center();
-            let (px, py) = seat.pointer_pos;
-
-            (if px < cx { EDGE_LEFT } else { EDGE_RIGHT })
-                | (if py < cy { EDGE_TOP } else { EDGE_BOTTOM })
-        });
+        let edges = edges
+            .filter(|e| *e != 0)
+            .unwrap_or_else(|| edges_near(start, seat.pointer_pos));
 
         if let Some(w) = self.window_mut(window) {
             w.mode = Mode::Floating;
