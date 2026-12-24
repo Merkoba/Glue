@@ -24,23 +24,31 @@ if [ "$1" = "--inner" ]; then
     sockname=$(basename "$sock")
     rm -f "$(dirname "$sock")/${sockname%.*}.autostarted"
 
-    # Let D-Bus and systemd user services (portals, notification daemons,
-    # ...) know about the session.
-    if command -v dbus-update-activation-environment >/dev/null 2>&1; then
-        dbus-update-activation-environment --systemd \
-            WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE \
-            QT_QPA_PLATFORMTHEME QT_QUICK_CONTROLS_STYLE >/dev/null 2>&1
-    fi
+    # A session inside another one leaves the user's services alone: they
+    # belong to the outer session, and pointing them at this compositor
+    # would leave them without a display once it closes.
+    if [ -z "$GLUE_SESSION_NESTED" ]; then
+        # Let D-Bus and systemd user services (portals, notification
+        # daemons, ...) know about the session.
+        if command -v dbus-update-activation-environment >/dev/null 2>&1; then
+            dbus-update-activation-environment --systemd \
+                WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE \
+                QT_QPA_PLATFORMTHEME QT_QUICK_CONTROLS_STYLE >/dev/null 2>&1
+        fi
 
-    # Bring up graphical-session.target through the session's own target
-    # (glue-session.target), now that the services it starts can see the
-    # environment above. The portal service refuses to start without it.
-    # A session started inside another one finds it active and leaves it
-    # alone; the marker tells the outer script that this session owns it.
-    if command -v systemctl >/dev/null 2>&1 &&
-        ! systemctl --user --quiet is-active graphical-session.target 2>/dev/null &&
-        systemctl --user start glue-session.target >/dev/null 2>&1; then
-        [ -n "$GLUE_SESSION_TARGET_MARK" ] && : >"$GLUE_SESSION_TARGET_MARK"
+        # Bring up graphical-session.target through the session's own target
+        # (glue-session.target), now that the services it starts can see the
+        # environment above. The portal service refuses to start without it.
+        #
+        # A target still up from an earlier session (one that was killed, or
+        # whose services kept it needed) is stopped first. Its services hold
+        # that session's state: the portal service keeps running while its
+        # screen sharing backend exits with the compositor, and from then on
+        # it tells applications that there is nothing to capture.
+        if command -v systemctl >/dev/null 2>&1; then
+            systemctl --user stop glue-session.target graphical-session.target >/dev/null 2>&1
+            systemctl --user start glue-session.target >/dev/null 2>&1
+        fi
     fi
 
     # Wallet: the KWallet PAM module starts the wallet daemon at login and
@@ -108,18 +116,31 @@ for name in river gluewm glue-panel; do
     [ -f "$logdir/$name.log" ] && mv -f "$logdir/$name.log" "$logdir/$name.log.old"
 done
 
-# Where the inner script notes that it started glue-session.target, so that
-# it is stopped again (and the session's services with it) when river exits.
-GLUE_SESSION_TARGET_MARK="${XDG_RUNTIME_DIR:-/tmp}/glue-session.$$.target"
-export GLUE_SESSION_TARGET_MARK
-rm -f "$GLUE_SESSION_TARGET_MARK"
+# Started from inside another session (scripts/dev-session in a terminal),
+# river opens as a window of that one; it picks its backend from these same
+# two variables. Such a session must not take over the user's services (see
+# --inner above).
+if [ -n "$WAYLAND_DISPLAY" ] || [ -n "$DISPLAY" ]; then
+    GLUE_SESSION_NESTED=1
+else
+    GLUE_SESSION_NESTED=
+fi
+
+export GLUE_SESSION_NESTED
+
+# A display manager ends the session by signalling this script along with
+# river. Stay alive through that, so the session's services are still
+# stopped below once river is gone.
+trap ':' HUP TERM
 
 river -c "'$self' --inner" >"$logdir/river.log" 2>&1
 status=$?
 
-if [ -f "$GLUE_SESSION_TARGET_MARK" ]; then
-    rm -f "$GLUE_SESSION_TARGET_MARK"
-    systemctl --user stop glue-session.target >/dev/null 2>&1
+# Stop the session's services with it. graphical-session.target is named too:
+# a service that requires it and is still running would otherwise keep it
+# up, and the next session would find the portals of this one.
+if [ -z "$GLUE_SESSION_NESTED" ] && command -v systemctl >/dev/null 2>&1; then
+    systemctl --user stop glue-session.target graphical-session.target >/dev/null 2>&1
 fi
 
 exit "$status"
