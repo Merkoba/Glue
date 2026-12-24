@@ -876,18 +876,10 @@ mod tests {
         assert_eq!(text, "Battery: 99%, charging");
         let text = describe(reading(80, Charge::Idle), None);
         assert_eq!(text, "Battery: 80%, plugged in, not charging");
-        assert_eq!(
-            legacy_icon(reading(4, Charge::Discharging)),
-            "battery-empty-symbolic"
-        );
-        assert_eq!(
-            legacy_icon(reading(50, Charge::Charging)),
-            "battery-good-charging-symbolic"
-        );
-        assert_eq!(
-            legacy_icon(reading(100, Charge::Full)),
-            "battery-full-symbolic"
-        );
+        let icon = |percent, charge| legacy_icon(reading(percent, charge));
+        assert_eq!(icon(4, Charge::Discharging), "battery-empty-symbolic");
+        assert_eq!(icon(50, Charge::Charging), "battery-good-charging-symbolic");
+        assert_eq!(icon(100, Charge::Full), "battery-full-symbolic");
     }
 
     /// A made-up /sys/class/power_supply, removed again when dropped.
@@ -895,8 +887,8 @@ mod tests {
 
     impl Tree {
         fn new(name: &str) -> Tree {
-            let dir =
-                std::env::temp_dir().join(format!("glue-battery-{}-{name}", std::process::id()));
+            let name = format!("glue-battery-{}-{name}", std::process::id());
+            let dir = std::env::temp_dir().join(name);
             let _ = fs::remove_dir_all(&dir);
             fs::create_dir_all(&dir).expect("the test directory can be made");
             Tree(dir)
