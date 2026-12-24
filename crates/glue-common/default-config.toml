@@ -205,9 +205,9 @@ pinned = []
 volume_step = 1
 # Upper limit for the wheel, in percent (100 = no amplification).
 volume_max = 100
-# Command run when the volume indicator is right-clicked or middle-clicked
-# ("" = nothing): "pwvucontrol", "pavucontrol", "alacritty -e wiremix", ...
-# Left click toggles mute.
+# Command run when the volume indicator is clicked: "pwvucontrol",
+# "pavucontrol", "alacritty -e wiremix", ... Middle click toggles mute, and
+# so does a click when this is "".
 mixer_command = "pwvucontrol"
 # Parts shown on the right side of the panel, in order. Remove entries to
 # hide them. Available: cpu, ram, temp, net-down, net-up, tray, layout,
@@ -233,7 +233,7 @@ modules = [
 ]
 # Seconds between two updates of the system monitors (1 to 60).
 monitor_interval = 3
-# Commands run when a system monitor is right-clicked ("" = nothing):
+# Commands run when a system monitor is clicked ("" = nothing):
 # monitor_command for cpu, ram and temp, network_command for net-down and
 # net-up. Programs for a terminal need the terminal in front.
 monitor_command = "alacritty -e htop"

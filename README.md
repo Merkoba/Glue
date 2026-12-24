@@ -132,7 +132,7 @@ Volume and media keys work out of the box (through `wpctl` and `playerctl`).
 - **System monitors** – plain text, updated every 3 seconds: `CPU 12%`,
   `RAM 41%`, the CPU temperature (`48°`), and the download and upload rate in
   Mbps (`↓ 12.4`, `↑ 0.3`) of the connection in use (Wi-Fi or Ethernet, not
-  VPN tunnels). Hover one for details; right click one for `htop` in a
+  VPN tunnels). Hover one for details; click one for `htop` in a
   terminal, or `nethogs` on the network ones (`monitor_command` and
   `network_command` in the config). Each is a module of its own (`cpu`,
   `ram`, `temp`, `net-down`, `net-up`), so any of them can be removed.
@@ -174,8 +174,8 @@ Volume and media keys work out of the box (through `wpctl` and `playerctl`).
   password dialog with no other agent installed. It needs polkit itself,
   which practically every distribution has running. See `[polkit]` in the
   config; `enabled = false` leaves the job to another agent.
-- **Volume** – `Vol: 88%`. Scroll over it to change, click to mute, right
-  click for a mixer (`mixer_command`, `pwvucontrol` by default). When it is
+- **Volume** – `Vol: 88%`. Scroll over it to change, click for a mixer
+  (`mixer_command`, `pwvucontrol` by default), middle click to mute. When it is
   the last module, scrolling anywhere in the bottom-right corner (right of its
   left edge) changes the volume too. Uses the PulseAudio API, which PipeWire
   provides.

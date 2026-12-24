@@ -58,7 +58,7 @@ button.task.active .task-line { min-width: 30px; background-color: @ACCENT@; }
 
 /* Right side */
 .modules { margin-right: 6px; }
-button.indicator { padding: 0 12px; margin: 7px 2px; border-radius: 9px; font-weight: 500; }
+button.indicator { padding: 0 8px; margin: 7px 2px; border-radius: 9px; font-weight: 500; }
 button.indicator:hover, button.tray-item:hover { background-color: @FG_08@; }
 button.indicator.muted label { opacity: 0.55; }
 button.indicator.warning { color: #ffb454; }

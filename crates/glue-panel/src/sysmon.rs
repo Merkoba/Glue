@@ -95,9 +95,9 @@ pub struct Sysmon {
     pub changed: Signal,
     values: Cell<Readings>,
     sampler: RefCell<Sampler>,
-    /// What a right click runs on the cpu, ram and temp monitors.
+    /// What a click runs on the cpu, ram and temp monitors.
     monitor_command: String,
-    /// What a right click runs on the network monitors.
+    /// What a click runs on the network monitors.
     network_command: String,
 }
 
@@ -158,8 +158,7 @@ impl Sysmon {
         self.values.get()[metric as usize]
     }
 
-    /// The command a right click on the monitor of `metric` runs; empty for
-    /// none.
+    /// The command a click on the monitor of `metric` runs; empty for none.
     fn command(&self, metric: Metric) -> &str {
         match metric {
             Metric::Up | Metric::Down => &self.network_command,
@@ -204,7 +203,11 @@ pub fn view(sysmon: &Rc<Sysmon>, metric: Metric) -> gtk::Widget {
     let value = gtk::Label::new(None);
     value.add_css_class("monitor-value");
     value.set_width_chars(metric.width());
-    value.set_xalign(1.0);
+
+    // Left aligned, so the value stays next to its name and the unused part
+    // of the reserved width falls between this monitor and the next one.
+    value.set_xalign(0.0);
+
     row.append(&value);
 
     // A machine without a known sensor has nothing to show here.
@@ -224,7 +227,7 @@ pub fn view(sysmon: &Rc<Sysmon>, metric: Metric) -> gtk::Widget {
 
     if !command.is_empty() {
         let click = gtk::GestureClick::new();
-        click.set_button(gdk::BUTTON_SECONDARY);
+        click.set_button(gdk::BUTTON_PRIMARY);
         click.connect_pressed(move |_, _, _, _| process::spawn_shell(&command));
         row.add_controller(click);
     }

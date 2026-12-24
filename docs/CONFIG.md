@@ -187,10 +187,10 @@ its keys to `"none"`.
 | `pinned`         | `[]`    | Desktop file ids (file name without `.desktop`, e.g. `"firefox"`, `"org.kde.dolphin"`) pinned to the taskbar. Once you pin or unpin from the panel, the list is kept in `~/.local/state/glue/pinned` and that file takes precedence; delete it to go back to this setting. |
 | `volume_step`    | `1`     | Percent per mouse-wheel notch on the volume indicator. |
 | `volume_max`     | `100`   | Highest volume the wheel goes to, in percent (up to 200 to allow amplification). |
-| `mixer_command`  | `"pwvucontrol"` | Shell command run on a right click (or middle click) on the volume indicator: `"pwvucontrol"`, `"pavucontrol"`, `"alacritty -e wiremix"`, ... `""` for nothing. Left click toggles mute. |
+| `mixer_command`  | `"pwvucontrol"` | Shell command run on a click on the volume indicator: `"pwvucontrol"`, `"pavucontrol"`, `"alacritty -e wiremix"`, ... Middle click toggles mute, and so does a click when this is `""`. |
 | `modules`        | `["cpu", "ram", "temp", "net-down", "net-up", "tray", "layout", "wifi", "bluetooth", "clock", "volume"]` | What appears on the right side, in order. Remove entries to hide them. Available: `cpu`, `ram`, `temp`, `net-down`, `net-up`, `tray`, `layout`, `wifi`, `bluetooth`, `clock`, `volume`. |
 | `monitor_interval` | `3`   | Seconds between two updates of the system monitors (1 to 60). |
-| `monitor_command` | `"alacritty -e htop"` | Shell command run on a right click on `cpu`, `ram` or `temp`. `""` for nothing. A program for a terminal needs the terminal in front, as here. |
+| `monitor_command` | `"alacritty -e htop"` | Shell command run on a click on `cpu`, `ram` or `temp`. `""` for nothing. A program for a terminal needs the terminal in front, as here. |
 | `network_command` | `"alacritty -e nethogs"` | The same for `net-down` and `net-up`. nethogs must be allowed to capture packets without being root (NixOS: `programs.nethogs.enable`). |
 | `workspace_indicator` | `true` | Briefly show the workspace numbers, with the new one highlighted, in the middle of the monitor when its workspace changes. |
 | `accent`         | `"#4c9df3"` | Accent color (active task, highlights). |
@@ -207,7 +207,7 @@ as text: CPU and memory use in percent, the CPU temperature in °C, and the
 download and upload rate in Mbps. The rates are those of the connection in
 use, i.e. the interface of the default route (Wi-Fi or Ethernet; VPN tunnels
 such as Tailscale are not counted), and show `–` while offline. Hover a
-monitor for details (interface, memory in GiB, sensor); right click one for
+monitor for details (interface, memory in GiB, sensor); click one for
 `monitor_command` or `network_command`. `temp` hides itself
 when no CPU temperature sensor is found. Without any of them in `modules`
 nothing is sampled at all.

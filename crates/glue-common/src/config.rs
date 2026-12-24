@@ -114,14 +114,14 @@ pub struct Panel {
     pub pinned: Vec<String>,
     pub volume_step: u32,
     pub volume_max: u32,
-    /// Shell command run on a right click on the volume indicator.
+    /// Shell command run on a click on the volume indicator.
     pub mixer_command: String,
     pub modules: Vec<String>,
     /// Seconds between two samples of the system monitors.
     pub monitor_interval: u32,
-    /// Shell command run on a right click on the cpu, ram and temp monitors.
+    /// Shell command run on a click on the cpu, ram and temp monitors.
     pub monitor_command: String,
-    /// Shell command run on a right click on the network monitors.
+    /// Shell command run on a click on the network monitors.
     pub network_command: String,
     /// Briefly show the new workspace in the middle of the monitor on a switch.
     pub workspace_indicator: bool,

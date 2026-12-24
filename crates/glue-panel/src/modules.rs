@@ -65,9 +65,9 @@ pub fn volume(hub: &Rc<Hub>) -> gtk::Widget {
     let mixer = hub.cfg.panel.mixer_command.clone();
 
     ind.button.set_tooltip_text(Some(if mixer.is_empty() {
-        "Scroll to change volume, click to mute"
+        "Scroll to change volume, click or middle click to mute"
     } else {
-        "Scroll to change volume, click to mute, right click for the mixer"
+        "Scroll to change volume, click for the mixer, middle click to mute"
     }));
 
     let update = {
@@ -77,7 +77,7 @@ pub fn volume(hub: &Rc<Hub>) -> gtk::Widget {
 
         move || match audio.volume() {
             Some(_) if audio.muted() => {
-                label.set_text("Vol: muted");
+                label.set_text("Muted");
                 button.add_css_class("muted");
             }
             Some(v) => {
@@ -94,25 +94,24 @@ pub fn volume(hub: &Rc<Hub>) -> gtk::Widget {
     update();
     audio.changed.connect(update);
     let a = audio.clone();
-    ind.button.connect_clicked(move |_| a.toggle_mute());
+
+    // Without a mixer the click mutes, so that it always does something.
+    ind.button.connect_clicked(move |_| {
+        if mixer.is_empty() {
+            a.toggle_mute();
+        } else {
+            process::spawn_shell(&mixer);
+        }
+    });
+
     ind.button
         .add_controller(volume_scroll(hub, &audio, || true));
 
-    // Right click, and middle click as it used to be.
-    let mixer_buttons = if mixer.is_empty() {
-        &[][..]
-    } else {
-        &[gdk::BUTTON_SECONDARY, gdk::BUTTON_MIDDLE][..]
-    };
-
-    for &button in mixer_buttons {
-        let mixer = mixer.clone();
-        let click = gtk::GestureClick::new();
-        click.set_button(button);
-        click.connect_pressed(move |_, _, _, _| process::spawn_shell(&mixer));
-        ind.button.add_controller(click);
-    }
-
+    let a = audio.clone();
+    let middle = gtk::GestureClick::new();
+    middle.set_button(gdk::BUTTON_MIDDLE);
+    middle.connect_pressed(move |_, _, _, _| a.toggle_mute());
+    ind.button.add_controller(middle);
     ind.button.upcast()
 }
 
