@@ -65,6 +65,8 @@ top_maximizes = false
 [mouse]
 # Hold this modifier and drag with the left button to move a window, or
 # with the right button to resize it. One of: Super, Alt, Ctrl, Shift.
+# With it held, the wheel over the panel grows or shrinks the focused
+# window around the middle of the screen (the grow and shrink actions).
 modifier = "Super"
 
 [keyboard]
@@ -135,6 +137,12 @@ pointer_speed = 0.0
 "Super+KP_2" = "snap bottom"
 "Super+KP_3" = "snap bottom-right"
 "Super+KP_0" = "center"
+# Center the window and make it larger or smaller, a step at a time. A
+# number after the action sets the step, in percent of the screen (5).
+"Super+KP_Add" = "grow"
+"Super+KP_Subtract" = "shrink"
+"Super+equal" = "grow"
+"Super+minus" = "shrink"
 
 # Workspaces.
 "Super+Left" = "workspace prev"

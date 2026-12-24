@@ -77,6 +77,10 @@ impl fmt::Display for Direction {
     }
 }
 
+/// How much `grow` and `shrink` change a window without an argument, in
+/// percent of the work area.
+const DEFAULT_GROW_STEP: i32 = 5;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
     None,
@@ -88,6 +92,9 @@ pub enum Action {
     ToggleAbove,
     ToggleSticky,
     Center,
+    /// Center the window and grow it by this many percent of the work area
+    /// in each dimension; negative shrinks it.
+    Grow(i32),
     Workspace(Direction),
     MoveToWorkspace(Direction),
     MoveToOutput(Direction),
@@ -133,6 +140,16 @@ impl Action {
                 .ok_or_else(|| format!("bad workspace '{arg}', expected prev, next or a number"))
         };
 
+        // The optional step of `grow` and `shrink`, in percent of the work area.
+        let step = || match arg {
+            "" => Ok(DEFAULT_GROW_STEP),
+            n => n
+                .parse::<i32>()
+                .ok()
+                .filter(|n| (1..=100).contains(n))
+                .ok_or_else(|| format!("bad step '{arg}', expected a percentage from 1 to 100")),
+        };
+
         match verb {
             "" | "none" => no_arg(Action::None),
             "snap" => SnapZone::parse(arg)
@@ -145,6 +162,8 @@ impl Action {
             "toggle-above" => no_arg(Action::ToggleAbove),
             "toggle-sticky" => no_arg(Action::ToggleSticky),
             "center" => no_arg(Action::Center),
+            "grow" => step().map(Action::Grow),
+            "shrink" => step().map(|n| Action::Grow(-n)),
             "workspace" => workspace().map(Action::Workspace),
             "move-to-workspace" => workspace().map(Action::MoveToWorkspace),
             "move-to-output" => Direction::parse(arg, false)
@@ -204,6 +223,11 @@ mod tests {
         assert_eq!(Action::parse("launcher"), Ok(Action::Launcher));
         assert_eq!(Action::parse("clipboard"), Ok(Action::Clipboard));
         assert_eq!(Action::parse("layout 1"), Ok(Action::Layout(0)));
+        assert_eq!(Action::parse("grow"), Ok(Action::Grow(5)));
+        assert_eq!(Action::parse("grow 10"), Ok(Action::Grow(10)));
+        assert_eq!(Action::parse("shrink 2"), Ok(Action::Grow(-2)));
+        assert!(Action::parse("grow 0").is_err());
+        assert!(Action::parse("shrink -5").is_err());
         assert!(Action::parse("layout 0").is_err());
         assert!(Action::parse("workspace 0").is_err());
         assert!(Action::parse("close now").is_err());

@@ -68,10 +68,15 @@ Super + 7  top-left      Super + 8  top half      Super + 9  top-right
 Super + 4  left half     Super + 5  maximize      Super + 6  right half
 Super + 1  bottom-left   Super + 2  bottom half   Super + 3  bottom-right
 Super + 0  center (and un-snap)
+Super + +  grow, centered           Super + -  shrink, centered
 ```
 
 `Super + 5` toggles: press it again to restore. The bindings work with
-NumLock on or off.
+NumLock on or off. `Super + +` and `Super + -` (numpad, or `=` and `-` on the
+main block) put the window in the middle of the screen and make it a step
+larger or smaller each time, until it is comfortable. So does the mouse
+wheel over the panel while **Super** is held: up grows the focused window,
+down shrinks it.
 
 ### Windows
 

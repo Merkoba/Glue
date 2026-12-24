@@ -2,6 +2,7 @@
 //! navigation, and config reload.
 
 use super::{FocusCycle, Id, Mode, Wm};
+use crate::geom;
 use glue_common::ipc::Reply;
 use glue_common::{process, Action, Config, Direction};
 use std::time::{Duration, Instant};
@@ -54,6 +55,7 @@ impl Wm {
             | Action::ToggleAbove
             | Action::ToggleSticky
             | Action::Center
+            | Action::Grow(_)
             | Action::MoveToWorkspace(_)
             | Action::MoveToOutput(_)
             | Action::Activate
@@ -107,6 +109,7 @@ impl Wm {
             }
             Action::ToggleSticky => self.toggle_sticky(id),
             Action::Center => self.center(id),
+            Action::Grow(percent) => self.grow(id, percent),
             Action::MoveToWorkspace(dir) => self.move_to_workspace(id, dir),
             Action::MoveToOutput(dir) => {
                 let from = self.window(id).and_then(|w| w.output);
@@ -222,6 +225,45 @@ impl Wm {
             let work = work.shrink_top(bar);
             w.float.x = work.x + (work.w - w.float.w) / 2;
             w.float.y = work.y + (work.h - w.float.h) / 2;
+        }
+
+        self.raise(id);
+    }
+
+    /// Float a window in the middle of its output's work area, `percent` of
+    /// that area larger in each dimension (smaller when negative).
+    fn grow(&mut self, id: Id, percent: i32) {
+        let Some(w) = self.window(id) else { return };
+
+        // A new window has no size to grow from until it is placed.
+        if !w.placed {
+            return;
+        }
+
+        // A snapped, maximized or fullscreen window starts from the size it
+        // has on screen, not from the floating size it would return to.
+        let size = if w.mode == Mode::Floating && !w.fullscreen {
+            (w.float.w, w.float.h)
+        } else {
+            w.actual.unwrap_or((w.float.w, w.float.h))
+        };
+
+        let hints = w.hints;
+        let Some(out) = self.output_of(w) else { return };
+
+        // Leaving fullscreen brings the title bar back, so its height is
+        // not the one the window has now.
+        let bar = if w.wants_titlebar {
+            self.cfg.appearance.titlebar_height
+        } else {
+            0
+        };
+
+        let area = self.float_area(out, bar);
+        self.set_mode(id, Mode::Floating);
+
+        if let Some(w) = self.window_mut(id) {
+            w.float = geom::grow_centered(size, area, percent, hints);
         }
 
         self.raise(id);

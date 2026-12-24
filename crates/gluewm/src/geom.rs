@@ -229,6 +229,25 @@ pub fn clamp_size(w: i32, h: i32, hints: (i32, i32, i32, i32)) -> (i32, i32) {
     (w.max(1), h.max(1))
 }
 
+/// A window of `size` grown by `percent` of `area` in each dimension
+/// (shrunk when negative) and centered in `area`. Stepping by the area's
+/// own proportions takes a window of any shape towards the shape of the
+/// screen as it grows, until it fills the area; the same steps back undo it.
+pub fn grow_centered(
+    size: (i32, i32),
+    area: Rect,
+    percent: i32,
+    hints: (i32, i32, i32, i32),
+) -> Rect {
+    let grown = |len: i32, of: i32| (len + of * percent / 100).min(of);
+
+    // The client's limits win over the area: a window cannot get smaller
+    // than its minimum even on a screen that is too small for it.
+    let (w, h) = clamp_size(grown(size.0, area.w), grown(size.1, area.h), hints);
+
+    Rect::new(area.x + (area.w - w) / 2, area.y + (area.h - h) / 2, w, h)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -356,5 +375,26 @@ mod tests {
         assert_eq!(clamp_size(10, 10, (0, 0, 0, 0)), (64, 64));
         assert_eq!(clamp_size(500, 500, (200, 200, 400, 0)), (400, 500));
         assert_eq!(clamp_size(100, 100, (200, 300, 0, 0)), (200, 300));
+    }
+
+    #[test]
+    fn growing_centered() {
+        let area = Rect::new(0, 40, 2000, 1000);
+        let none = (0, 0, 0, 0);
+
+        assert_eq!(
+            grow_centered((400, 300), area, 5, none),
+            Rect::new(750, 365, 500, 350)
+        );
+
+        assert_eq!(
+            grow_centered((500, 350), area, -5, none),
+            Rect::new(800, 390, 400, 300)
+        );
+
+        // Never larger than the area, never smaller than the minimum.
+        assert_eq!(grow_centered((1990, 400), area, 100, none), area);
+        assert_eq!(grow_centered((400, 300), area, -100, none).w, 64);
+        assert_eq!(grow_centered((400, 300), area, -5, (400, 0, 0, 0)).w, 400);
     }
 }

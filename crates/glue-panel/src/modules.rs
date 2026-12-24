@@ -188,6 +188,48 @@ pub fn volume_corner(hub: &Rc<Hub>, bar: &gtk::Widget, volume: &gtk::Widget) {
     bar.add_controller(volume_scroll(hub, &audio, accept));
 }
 
+/// Lets the wheel, turned anywhere over the panel with the `[mouse]`
+/// modifier held, grow (up) or shrink (down) the focused window. River has
+/// no wheel bindings a window manager could use over the windows
+/// themselves, so the panel, which does get the wheel, stands in.
+pub fn window_size_wheel(hub: &Rc<Hub>, bar: &gtk::Widget) {
+    let modifier = match hub.cfg.mouse.modifier.to_ascii_lowercase().as_str() {
+        "alt" | "mod1" => gdk::ModifierType::ALT_MASK,
+        "ctrl" | "control" => gdk::ModifierType::CONTROL_MASK,
+        "shift" => gdk::ModifierType::SHIFT_MASK,
+        _ => gdk::ModifierType::SUPER_MASK,
+    };
+
+    let scroll = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::VERTICAL);
+
+    // Before the modules see it: with the modifier held the wheel means
+    // this everywhere on the panel, the volume corner included.
+    scroll.set_propagation_phase(gtk::PropagationPhase::Capture);
+
+    let pending = Cell::new(0.0f64);
+    let hub = hub.clone();
+
+    scroll.connect_scroll(move |scroll, _, dy| {
+        if !scroll.current_event_state().contains(modifier) {
+            return glib::Propagation::Proceed;
+        }
+
+        // Mice report whole notches, touchpads many small fractions.
+        let mut total = pending.get() + dy;
+
+        while total.abs() >= 1.0 {
+            let action = if total < 0.0 { "grow" } else { "shrink" };
+            hub.wm.action(action, None);
+            total -= total.signum();
+        }
+
+        pending.set(total);
+        glib::Propagation::Stop
+    });
+
+    bar.add_controller(scroll);
+}
+
 /// The thin bar at the far end of the panel, in the screen corner: a click
 /// minimizes every window but the focused one, a second click that one too.
 pub fn show_desktop(hub: &Rc<Hub>) -> gtk::Widget {

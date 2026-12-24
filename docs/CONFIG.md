@@ -74,7 +74,7 @@ dragged across to the other monitor.
 
 | Key        | Default   | Meaning |
 |------------|-----------|---------|
-| `modifier` | `"Super"` | Hold it and drag with the left button to move a window, with the right button to resize it. One of `Super`, `Alt`, `Ctrl`, `Shift`. |
+| `modifier` | `"Super"` | Hold it and drag with the left button to move a window, with the right button to resize it. With it held, the mouse wheel over the panel grows (up) or shrinks (down) the focused window around the middle of the screen, like the `grow` and `shrink` actions. One of `Super`, `Alt`, `Ctrl`, `Shift`. |
 
 ## `[keyboard]`
 
@@ -129,6 +129,7 @@ its keys to `"none"`.
 | `minimize` | Hide the window; bring it back from the panel. |
 | `close` | Ask the window to close. |
 | `center` | Un-snap and center the window on its monitor. |
+| `grow [N]`, `shrink [N]` | Un-snap and center the window, and make it larger or smaller by `N` percent of the monitor's work area in each dimension (5 without a number). It stops at the full work area and at the window's smallest size. |
 | `toggle-above` | Keep the window above all others (or stop doing so). |
 | `toggle-sticky` | Show the window on all workspaces (or stop doing so). |
 | `workspace <prev\|next\|N>` | Switch the current monitor's workspace. |
@@ -153,6 +154,7 @@ its keys to `"none"`.
 | Super + KP_4 / KP_5 / KP_6 | `snap left` / `maximize` / `snap right` |
 | Super + KP_1 / KP_2 / KP_3 | `snap bottom-left` / `snap bottom` / `snap bottom-right` |
 | Super + KP_0 | `center` |
+| Super + KP_Add / KP_Subtract, Super + = / - | `grow` / `shrink` |
 | Super + Left / Right | `workspace prev` / `workspace next` |
 | Super + Shift + Left / Right | `move-to-workspace prev` / `next` |
 | Super + Ctrl + Left / Right | `move-to-output prev` / `next` |

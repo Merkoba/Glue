@@ -159,6 +159,7 @@ fn build_panel(
         modules::volume_corner(hub, bar.upcast_ref(), volume);
     }
 
+    modules::window_size_wheel(hub, bar.upcast_ref());
     window.set_child(Some(&bar));
     window.present();
     let desktop = desktop::DesktopView::new(app, &hub.backdrop, &hub.wm, monitor);
