@@ -9,16 +9,12 @@
 use crate::dbus;
 use futures_util::StreamExt;
 use glue_common::{process, Config};
+use glue_services::power::{LOGIND, LOGIND_PATH, MANAGER};
 use gtk::prelude::*;
 use gtk::{gio, glib};
 use std::ffi::OsStr;
 use zbus::zvariant::OwnedFd;
 use zbus::Connection;
-
-/// logind: its name, the path of its manager and the manager's interface.
-pub(crate) const LOGIND: &str = "org.freedesktop.login1";
-pub(crate) const LOGIND_PATH: &str = "/org/freedesktop/login1";
-pub(crate) const MANAGER: &str = "org.freedesktop.login1.Manager";
 
 /// Ask logind to wait for the panel before it sleeps. It waits until the
 /// returned descriptor is closed.

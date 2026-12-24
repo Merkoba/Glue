@@ -11,6 +11,7 @@ mod backdrop;
 mod media;
 mod pam;
 mod ring;
+mod sleep;
 mod style;
 mod view;
 
@@ -23,6 +24,7 @@ use gtk4_session_lock as session_lock;
 use std::cell::Cell;
 use std::io::Write;
 use std::rc::Rc;
+use std::time::Instant;
 
 /// What the lock surfaces of all monitors share.
 pub struct Shared {
@@ -34,6 +36,8 @@ pub struct Shared {
     pub mpris: Option<Rc<Mpris>>,
     /// The volume; `None` with the media card off or without an audio server.
     pub audio: Option<Rc<Audio>>,
+    /// When the Sleep button was last pressed, on whichever monitor.
+    pub slept: Cell<Option<Instant>>,
 }
 
 /// Install the stylesheet generated from the configuration, and the user's
@@ -101,6 +105,7 @@ fn shared(display: &gdk::Display, auth: &Rc<auth::Auth>) -> Rc<Shared> {
         backdrop: wallpaper.then(|| backdrop::Backdrop::new(&cfg.desktop)),
         mpris: media.then(Mpris::new),
         audio: media.then(|| Audio::new("glue-lock")).flatten(),
+        slept: Cell::new(None),
         cfg,
     })
 }

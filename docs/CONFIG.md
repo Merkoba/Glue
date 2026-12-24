@@ -271,7 +271,9 @@ panel, this section is read when the panel starts.
 
 glue-panel keeps the texts that are copied, and the `clipboard` action
 (**Ctrl + `**) lists them on the focused monitor, newest first, under a
-search field. Picking one makes it what is pasted again. The clock's popup
+search field. A mark in front of each says what it is: a green bar for a
+single line, a red stack of bars for several lines, a globe for a link.
+Picking one makes it what is pasted again. The clock's popup
 has a button that opens the same list.
 
 | Key          | Default | Meaning |
@@ -454,6 +456,7 @@ the screen is locked.
 | `wallpaper` | `true`         | Show the wallpaper of `[desktop]` behind it all, blurred and dimmed: the one of the workspace each monitor is on. `false` gives the plain `background` color of `[panel]`, and so does a workspace without a wallpaper. |
 | `media`     | `true`         | Show a card with what is playing (title and artist, **previous / play / next**) and the volume of the default output (slider, mute button). `false` leaves it out, which also keeps titles off a locked screen. The slider goes up to `volume_max` of `[panel]`. |
 | `on_sleep`  | `true`         | Lock the screen before the computer sleeps (suspend, hibernate), so that it wakes up asking for the password. glue-panel does this: it starts `glue-lock` when logind announces the sleep and holds the sleep back until the screen is locked. Takes effect at the next sleep, without a restart. |
+| `sleep_button` | `true`      | Show a **Sleep** button in the bottom right corner of the lock screen, which suspends the computer without unlocking it first. It is reached with the pointer only, never with the keyboard. Where logind would want a password before it suspends (another user is logged in, say), the lock screen says that the computer could not be put to sleep. |
 
 | Key | What it does |
 |-----|--------------|
@@ -475,7 +478,8 @@ and is not reached by CSS.
 `~/.config/glue/lock.css` is loaded after its built-in style. Useful
 selectors: `window.glue-lock`, `.lock-icon`, `.lock-status`, `.lock-status.error`, `.lock-media`,
 `.lock-track-title`, `.lock-track-artist`, `button.lock-button`,
-`button.lock-button.play`, `scale.lock-slider`, `.lock-volume-value`.
+`button.lock-button.play`, `scale.lock-slider`, `.lock-volume-value`,
+`button.lock-sleep`.
 
 ---
 

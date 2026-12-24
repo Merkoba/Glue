@@ -1,5 +1,6 @@
 //! The lock screen of one monitor: the ring that answers the typing of the
-//! password in the middle, and the media card at the bottom.
+//! password in the middle, the media card at the bottom and the Sleep
+//! button in a corner.
 //!
 //! The password is typed into an ordinary entry, which does the work of a
 //! text field (keyboard layouts, dead keys, compose, pasting) but is not
@@ -138,6 +139,11 @@ impl View {
         }
 
         overlay.add_overlay(&content);
+
+        if shared.cfg.lock.sleep_button {
+            overlay.add_overlay(&crate::sleep::button(shared));
+        }
+
         window.set_child(Some(&overlay));
 
         let view = Rc::new(View {

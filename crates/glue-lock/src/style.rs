@@ -66,6 +66,24 @@ window.glue-lock button.lock-button.small { min-width: 36px; min-height: 36px; }
   opacity: 0.65;
 }
 
+/* The Sleep button, in the bottom right corner. */
+window.glue-lock button.lock-sleep {
+  margin: 24px;
+  padding: 8px 18px;
+  background: none;
+  box-shadow: none;
+  border: none;
+  outline: none;
+  color: @FG@;
+  font-size: @FONT_SMALL@px;
+  border-radius: 999px;
+  opacity: 0.7;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.35);
+  transition: background-color 120ms, opacity 120ms;
+}
+window.glue-lock button.lock-sleep:hover { background-color: @FG_10@; opacity: 1; }
+window.glue-lock button.lock-sleep:active { background-color: @FG_18@; }
+
 /* A thin line with a round knob; the knob is taller than the line, so it
    is pulled back over it by its margin. */
 window.glue-lock scale.lock-slider { padding: 12px 8px; min-height: 0; }

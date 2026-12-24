@@ -69,6 +69,7 @@ crates/glue-services  (shared by the GTK programs that talk to the session: glue
   src/dbus.rs                zbus helpers, bookkeeping for services that only run while an applet is open
   src/mpris.rs               MPRIS media players
   src/audio.rs               PulseAudio/PipeWire default sink volume
+  src/power.rs               suspend, reboot and power off, asked of logind (system D-Bus)
   src/util.rs                Signal, running a future on the main loop
 
 crates/glue-panel
@@ -105,7 +106,6 @@ crates/glue-panel
                              with polkit's helper that checks the password
   src/polkit_view.rs         the agent's password dialog (overlay layer surface on the focused monitor)
   src/sleep.rs               lock before sleep: logind delay inhibitor (system D-Bus), starts glue-lock
-  src/power.rs               suspend, reboot and power off, asked of logind (system D-Bus)
   src/sysmon.rs              system monitor modules (cpu, ram, temp, net-up, net-down): shared sampler of
                              /proc and /sys, text labels
   src/battery.rs             battery module: sampler of /sys/class/power_supply, icon + percent, low battery
@@ -137,6 +137,7 @@ crates/glue-lock
   src/ring.rs                the ring that answers typing: key arcs, check spinner, wrong-password flash and shake
   src/media.rs               media card: shown player with previous / play / next, volume slider and mute
   src/backdrop.rs            blurred, dimmed wallpaper of the workspace a monitor is on (asks gluewm once)
+  src/sleep.rs               Sleep button: suspend from the lock screen, asked of logind (glue-services power.rs)
   src/style.rs               stylesheet generated from [panel] colors and font size
 
 IPC  (JSON lines over $XDG_RUNTIME_DIR/glue-$WAYLAND_DISPLAY.sock or $GLUE_SOCKET)
@@ -190,9 +191,10 @@ FLOWS
   calendar            clock.rs date and time / `spawn glue-calendar` binding / launcher -> glue-calendar (a second
                       start activates the first over the session bus); reads [calendar] and [panel] colors
   lock                `spawn glue-lock` binding -> glue-lock -> river (ext-session-lock) -> view.rs per monitor;
-                      password -> auth.rs -> pam.rs -> unlock; media.rs -> glue-services mpris.rs / audio.rs
+                      password -> auth.rs -> pam.rs -> unlock; media.rs -> glue-services mpris.rs / audio.rs;
+                      Sleep button -> sleep.rs -> glue-services power.rs -> logind (suspend)
   lock on sleep       logind PrepareForSleep -> glue-panel sleep.rs -> glue-lock, which says on its stdout when
                       the session is locked (process.rs LOCKED_NOTE) -> sleep.rs lets logind go on
-  exit                clock.rs exit row -> glue-lock (lock) / `exit` action (log out) / power.rs -> logind
-                      (suspend, reboot, power off)
+  exit                clock.rs exit row -> glue-lock (lock) / `exit` action (log out) / glue-services power.rs
+                      -> logind (suspend, reboot, power off)
   session             glue-session -> river -> glue-session --inner -> gluewm + glue-panel (restarted on exit)

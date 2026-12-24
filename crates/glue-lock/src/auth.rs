@@ -1,5 +1,6 @@
 //! The state of unlocking, shared by the lock surfaces of all monitors:
-//! whether a password is being checked, and what the last attempt came to.
+//! whether a password is being checked, and what there is to tell the user
+//! (what the last attempt came to, mostly).
 
 use crate::pam::{self, Secret};
 use glue_services::util::Signal;
@@ -13,7 +14,8 @@ pub struct Auth {
     service: &'static CStr,
     user: CString,
     checking: Cell<bool>,
-    /// What the last attempt failed with; empty when there is nothing to say.
+    /// What went wrong last, a password turned down for one; empty when
+    /// there is nothing to say.
     message: RefCell<String>,
     /// `checking` or `message` changed.
     pub changed: Signal,
@@ -41,6 +43,13 @@ impl Auth {
     /// What the last attempt failed with; empty when there is nothing to say.
     pub fn message(&self) -> String {
         self.message.borrow().clone()
+    }
+
+    /// Show a failure that is not a password's (the machine would not
+    /// sleep), until the user types again.
+    pub fn complain(&self, message: &str) {
+        *self.message.borrow_mut() = message.to_string();
+        self.changed.emit();
     }
 
     /// Forget the last failure: the user is typing again.

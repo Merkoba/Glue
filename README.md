@@ -293,7 +293,9 @@ a TTY (Ctrl + Alt + F3) and start another one on the session's display,
 socket in `$XDG_RUNTIME_DIR`), then unlock as usual.
 
 The screen is also locked before the computer sleeps, so that it wakes up
-asking for the password (`on_sleep` in `[lock]` turns that off).
+asking for the password (`on_sleep` in `[lock]` turns that off). The
+**Sleep** button in the corner of the lock screen suspends the computer
+without unlocking it first (`sleep_button` turns it off).
 
 See `[lock]` in the config to leave out the wallpaper or the media buttons.
 

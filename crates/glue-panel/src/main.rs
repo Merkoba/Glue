@@ -18,7 +18,6 @@ mod osd;
 mod picker;
 mod polkit;
 mod polkit_view;
-mod power;
 mod sleep;
 mod style;
 mod sysmon;

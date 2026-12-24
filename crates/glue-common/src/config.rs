@@ -310,6 +310,8 @@ pub struct Lock {
     pub media: bool,
     /// Lock before the machine sleeps, so that it wakes up locked.
     pub on_sleep: bool,
+    /// Show a button that puts the machine to sleep from the lock screen.
+    pub sleep_button: bool,
 }
 
 /// A day of the week.
@@ -665,9 +667,10 @@ mod tests {
     fn lock() {
         let c = Config::defaults();
         assert_eq!(c.bindings["Super+l"], "spawn glue-lock");
-        assert!(c.lock.wallpaper && c.lock.media && c.lock.on_sleep);
-        let c = Config::from_user_str("[lock]\nmedia = false\non_sleep = false\n").unwrap();
-        assert!(c.lock.wallpaper && !c.lock.media && !c.lock.on_sleep);
+        assert!(c.lock.wallpaper && c.lock.media && c.lock.on_sleep && c.lock.sleep_button);
+        let user = "[lock]\nmedia = false\non_sleep = false\nsleep_button = false\n";
+        let c = Config::from_user_str(user).unwrap();
+        assert!(c.lock.wallpaper && !c.lock.media && !c.lock.on_sleep && !c.lock.sleep_button);
         assert!(Config::from_user_str("[lock]\nblur = 3\n").is_err());
     }
 

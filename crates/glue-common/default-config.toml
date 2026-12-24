@@ -392,3 +392,6 @@ media = true
 # Lock the screen before the computer sleeps (suspend, hibernate), so that it
 # wakes up asking for the password. glue-panel does this.
 on_sleep = true
+# Show a Sleep button in a corner of the lock screen, to suspend the computer
+# without unlocking it first.
+sleep_button = true

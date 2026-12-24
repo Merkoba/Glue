@@ -301,7 +301,12 @@ listview.picker-list > row:selected:hover > .picker-row { background-color: @ACC
 listview.picker-list > row:selected .picker-hint { opacity: 0.5; }
 .picker-empty { opacity: 0.55; padding: 26px; }
 .picker-footer { opacity: 0.45; padding: 10px 22px; font-size: @FONT_SMALL@px; }
+.clip-text, .clip-title { font-size: @FONT_BIG@px; }
 .clip-title { opacity: 0.5; }
+/* The mark of a row is drawn in the color of its kind */
+.clip-mark.clip-line { color: #57c785; }
+.clip-mark.clip-lines { color: #ef6b73; }
+.clip-mark.clip-link { color: @ACCENT@; }
 .clip-about { opacity: 0.4; font-size: @FONT_SMALL@px; }
 
 /* Password prompt */

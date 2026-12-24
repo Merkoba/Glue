@@ -8,10 +8,10 @@
 //! out (lock, log out, suspend, reboot, shut down).
 
 use crate::notify_view::History;
-use crate::power::{self, Power};
 use crate::ui::{self, Indicator};
 use crate::{modules, Hub};
 use glue_common::process;
+use glue_services::power::{self, Power};
 use gtk::prelude::*;
 use gtk::{gdk, glib};
 use std::cell::Cell;
