@@ -83,10 +83,10 @@ crates/glue-panel
   src/clipboard_watch.rs     ext-data-control-v1 client on a thread of its own: copies made in the session,
                              setting the clipboard
   src/clipboard_view.rs      clipboard history: a picker over the copied texts
-  src/modules.rs             right-side indicators: keyboard layout, Wi-Fi, Bluetooth, volume (+ popups),
+  src/modules.rs             right-side indicators: keyboard layout, Wi-Fi, Bluetooth (+ popups), volume on the clock,
                              show desktop bar
-  src/clock.rs               clock module: icon on the panel, "more" popup with live date and time, shortcuts
-                             (calendar, clipboard history), hosts the notification history
+  src/clock.rs               clock module: volume on the panel, "more" popup with live date and time,
+                             buttons (calendar, mixer, clipboard history, system and network monitors), hosts the notification history
   src/notify.rs              org.freedesktop.Notifications server (D-Bus), popups that are up, history,
                              do-not-disturb, body markup
   src/notify_view.rs         notification popups (overlay layer surface on the focused monitor) and the
@@ -119,7 +119,8 @@ crates/glue-lock
                              monitor, unlock
   src/pam.rs                 libpam bindings: PAM service lookup, password check (blocking), wiped password
   src/auth.rs                unlock state shared by the views: check on a worker thread, failure message
-  src/view.rs                lock surface of one monitor: password field, status line, popup guard
+  src/view.rs                lock surface of one monitor: hidden password entry, status line, popup guard
+  src/ring.rs                the ring that answers typing: key arcs, check spinner, wrong-password flash and shake
   src/media.rs               media card: shown player with previous / play / next, volume slider and mute
   src/backdrop.rs            blurred, dimmed wallpaper of the workspace a monitor is on (asks gluewm once)
   src/style.rs               stylesheet generated from [panel] colors and font size
@@ -137,7 +138,7 @@ IPC  (JSON lines over $XDG_RUNTIME_DIR/glue-$WAYLAND_DISPLAY.sock or $GLUE_SOCKE
 ACTIONS  (grammar: glue-common/src/action.rs; execution: Wm::run_action in gluewm/src/wm/actions.rs)
   sources         key bindings + mouse bindings ([bindings], [mouse] via wm/manage.rs manage_seats),
                   gluectl, glue-panel (taskbar.rs window menu/clicks, modules.rs layout button and show desktop bar,
-                  clock.rs shortcuts),
+                  clock.rs clipboard button),
                   title bar buttons and double click (gluewm deco.rs)
 
 FLOWS
@@ -154,12 +155,12 @@ FLOWS
                       wmclient.rs -> launcher_view.rs (toggle) -> picker.rs, launcher.rs ranking over apps.rs
                       -> spawn
   clipboard           a program copies -> river (ext-data-control) -> clipboard_watch.rs -> clipboard.rs history;
-                      key binding / gluectl / clock.rs shortcut -> `clipboard` action (wm/actions.rs) ->
+                      key binding / gluectl / clock.rs button -> `clipboard` action (wm/actions.rs) ->
                       IPC clipboard reply -> wmclient.rs -> clipboard_view.rs (toggle) -> picker.rs;
                       a pick -> clipboard.rs -> clipboard_watch.rs -> river
   authentication      program -> polkitd -> D-Bus BeginAuthentication -> polkit.rs -> polkit_view.rs dialog ->
                       polkit.rs Helper -> polkit-agent-helper-1 (socket or setuid), which answers polkitd
-  calendar            clock.rs shortcut / `spawn glue-calendar` binding / launcher -> glue-calendar (a second
+  calendar            clock.rs date and time / `spawn glue-calendar` binding / launcher -> glue-calendar (a second
                       start activates the first over the session bus); reads [calendar] and [panel] colors
   lock                `spawn glue-lock` binding -> glue-lock -> river (ext-session-lock) -> view.rs per monitor;
                       password -> auth.rs -> pam.rs -> unlock; media.rs -> glue-services mpris.rs / audio.rs

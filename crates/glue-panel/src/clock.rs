@@ -1,7 +1,9 @@
-//! The clock module: an icon on the panel that shows no time itself; a click
-//! opens the panel's "more" popup: the date and the time, live down to the
-//! second, shortcuts to what has no place of its own on the panel (the
-//! calendar, the clipboard history), and the notification history.
+//! The clock module: shows no time on the panel itself but the volume
+//! (modules.rs), or an icon when there is none. A click opens the panel's
+//! "more" popup: the date and the time, live down to the second, which open
+//! the calendar; icons in the corners next to them for what has no place of
+//! its own on the panel (the mixer, the clipboard history, the system and
+//! network monitors); and the notification history.
 
 use crate::notify_view::History;
 use crate::ui::{self, Indicator};
@@ -13,8 +15,8 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
 
-/// What the calendar shortcut runs; a binding with the action
-/// `spawn glue-calendar` does the same and is shown next to it.
+/// What a click on the date and time runs; a binding with the action
+/// `spawn glue-calendar` does the same and is named in their tooltip.
 const CALENDAR_COMMAND: &str = "glue-calendar";
 
 // English names, to go with the English ordinal suffix of the day.
@@ -44,12 +46,18 @@ struct Clock {
     timer: Cell<Option<glib::SourceId>>,
 }
 
-/// The clock indicator for the right side of the panel.
+/// The clock indicator for the right side of the panel, which is also where
+/// the volume is shown and changed.
 pub fn clock(hub: &Rc<Hub>) -> gtk::Widget {
     let with_history = hub.cfg.notifications.enabled;
     let ind = Indicator::new(true);
     ind.button.add_css_class("clock");
     ind.label.set_visible(false);
+    let with_volume = modules::show_volume(hub, &ind);
+
+    // The volume is what stands for the module on the panel; the icon only
+    // takes its place when there is none, so that the popup stays reachable.
+    ind.icon.set_visible(!with_volume);
 
     ind.icon.set_icon_name(Some(ui::pick_icon(&[
         "preferences-system-time-symbolic",
@@ -63,15 +71,108 @@ pub fn clock(hub: &Rc<Hub>) -> gtk::Widget {
     let content = gtk::Box::new(gtk::Orientation::Vertical, 4);
     let time = gtk::Label::new(None);
     time.add_css_class("clock-time");
-    content.append(&time);
     let date = gtk::Label::new(None);
     date.add_css_class("clock-date");
-    content.append(&date);
-    let shortcuts = shortcuts(hub, &popover);
+    let now = gtk::Box::new(gtk::Orientation::Vertical, 4);
+    now.append(&time);
+    now.append(&date);
+
+    // The date and time are the way to the calendar: a program of its own;
+    // one that is already up comes to the front.
+    let calendar = popup_button(
+        &popover,
+        &now,
+        &hint(hub, "Calendar", &format!("spawn {CALENDAR_COMMAND}")),
+        || process::spawn_shell(CALENDAR_COMMAND),
+    );
+
+    calendar.add_css_class("clock-now");
+
+    // Left of them the mixer and the clipboard history, right of them the
+    // system and network monitors; each only when there is something behind
+    // it.
+    let left = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let mixer = hub.cfg.panel.mixer_command.trim().to_string();
+
+    if !mixer.is_empty() {
+        let icons = [
+            "multimedia-volume-control-symbolic",
+            "audio-volume-high-symbolic",
+            "audio-card-symbolic",
+            "multimedia-volume-control",
+        ];
+
+        let tooltip = hint(hub, "Mixer", &format!("spawn {mixer}"));
+
+        left.append(&corner(&popover, &icons, &tooltip, move || {
+            process::spawn_shell(&mixer)
+        }));
+    }
+
+    if hub.cfg.clipboard.enabled {
+        let icons = ["edit-paste-symbolic", "edit-copy-symbolic", "edit-paste"];
+        let tooltip = hint(hub, "Clipboard history", "clipboard");
+        let wm = hub.wm.clone();
+
+        // By way of gluewm, like the key binding: the list comes up once
+        // the popup is out of its way.
+        left.append(&corner(&popover, &icons, &tooltip, move || {
+            wm.action("clipboard", None)
+        }));
+    }
+
+    let right = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let monitor = hub.cfg.panel.monitor_command.trim().to_string();
+
+    if !monitor.is_empty() {
+        let icons = [
+            "utilities-system-monitor-symbolic",
+            "org.gnome.SystemMonitor-symbolic",
+            "computer-symbolic",
+            "utilities-system-monitor",
+        ];
+
+        let tooltip = hint(hub, "System monitor", &format!("spawn {monitor}"));
+
+        right.append(&corner(&popover, &icons, &tooltip, move || {
+            process::spawn_shell(&monitor)
+        }));
+    }
+
+    let network = hub.cfg.panel.network_command.trim().to_string();
+
+    if !network.is_empty() {
+        let icons = [
+            "globe-symbolic",
+            "web-browser-symbolic",
+            "applications-internet-symbolic",
+            "emblem-web-symbolic",
+            "network-workgroup-symbolic",
+            "applications-internet",
+        ];
+
+        let tooltip = hint(hub, "Network monitor", &format!("spawn {network}"));
+
+        right.append(&corner(&popover, &icons, &tooltip, move || {
+            process::spawn_shell(&network)
+        }));
+    }
+
+    // The date and time stay in the middle however many buttons there are
+    // on either side.
+    let head = gtk::CenterBox::new();
+    head.add_css_class("more-head");
+    head.set_start_widget(Some(&left));
+    head.set_center_widget(Some(&calendar));
+    head.set_end_widget(Some(&right));
+    content.append(&head);
     let history = with_history.then(|| History::new(&hub.notify, &hub.wm));
 
-    ind.button.set_tooltip_text(Some("Date, time and more"));
-    content.append(&shortcuts);
+    ind.button.set_tooltip_text(Some(if with_volume {
+        "Date, time and more. Scroll to change the volume, middle click to mute"
+    } else {
+        "Date, time and more"
+    }));
 
     if let Some(history) = &history {
         content.append(&history.widget);
@@ -138,21 +239,27 @@ fn keys_for<'a>(hub: &'a Hub, wanted: &str) -> &'a str {
         .map_or("", |(keys, _)| keys.as_str())
 }
 
-/// The rows of the popup that open what has no place of its own on the
-/// panel: the calendar, and the clipboard history when the panel keeps one.
-fn shortcuts(hub: &Rc<Hub>, popover: &gtk::Popover) -> gtk::Box {
-    let list = gtk::Box::new(gtk::Orientation::Vertical, 2);
-    list.add_css_class("more-shortcuts");
-    list.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+/// What a button of the popup says it does: `name`, and the keys bound to
+/// `action` when there are any, as "Calendar (Super+c)".
+fn hint(hub: &Hub, name: &str, action: &str) -> String {
+    match keys_for(hub, action) {
+        "" => name.to_string(),
+        keys => format!("{name} ({keys})"),
+    }
+}
 
-    let icon = ui::pick_icon(&[
-        "x-office-calendar-symbolic",
-        "office-calendar-symbolic",
-        "x-office-calendar",
-    ]);
-
-    let keys = keys_for(hub, &format!("spawn {CALENDAR_COMMAND}"));
-    let (button, line) = modules::applet_row(icon, "Calendar", keys, "", false);
+/// A flat button around `child` for the popup: a click closes `popover` and
+/// runs `run`.
+fn popup_button(
+    popover: &gtk::Popover,
+    child: &impl IsA<gtk::Widget>,
+    tooltip: &str,
+    run: impl Fn() + 'static,
+) -> gtk::Button {
+    let button = gtk::Button::new();
+    button.set_child(Some(child));
+    button.add_css_class("flat");
+    button.set_tooltip_text(Some(tooltip));
 
     // Weak, as the button is inside the popup.
     let weak = popover.downgrade();
@@ -162,35 +269,26 @@ fn shortcuts(hub: &Rc<Hub>, popover: &gtk::Popover) -> gtk::Box {
             popover.popdown();
         }
 
-        // A program of its own; one that is already up comes to the front.
-        process::spawn_shell(CALENDAR_COMMAND);
+        run();
     });
 
-    list.append(&line);
+    button
+}
 
-    if !hub.cfg.clipboard.enabled {
-        return list;
-    }
-
-    let icon = ui::pick_icon(&["edit-paste-symbolic", "edit-copy-symbolic", "edit-paste"]);
-    let keys = keys_for(hub, "clipboard");
-    let (button, line) = modules::applet_row(icon, "Clipboard history", keys, "", false);
-
-    // Weak, as the button is inside the popup.
-    let (weak, wm) = (popover.downgrade(), hub.wm.clone());
-
-    button.connect_clicked(move |_| {
-        if let Some(popover) = weak.upgrade() {
-            popover.popdown();
-        }
-
-        // By way of gluewm, like the key binding: the list comes up once
-        // the popup is out of its way.
-        wm.action("clipboard", None);
-    });
-
-    list.append(&line);
-    list
+/// An icon button for a top corner of the popup.
+fn corner(
+    popover: &gtk::Popover,
+    icons: &[&'static str],
+    tooltip: &str,
+    run: impl Fn() + 'static,
+) -> gtk::Button {
+    let image = gtk::Image::from_icon_name(ui::pick_icon(icons));
+    image.set_pixel_size(22);
+    let button = popup_button(popover, &image, tooltip, run);
+    button.add_css_class("row-extra");
+    button.add_css_class("more-corner");
+    button.set_valign(gtk::Align::Start);
+    button
 }
 
 impl Clock {

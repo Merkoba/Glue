@@ -17,6 +17,21 @@ pub fn popover(parent: &impl IsA<gtk::Widget>, class: &str) -> gtk::Popover {
     popover
 }
 
+/// Whether a popup that hangs on `widget` is open.
+pub fn popup_open(widget: &impl IsA<gtk::Widget>) -> bool {
+    let mut child = widget.first_child();
+
+    while let Some(c) = child {
+        if c.is::<gtk::Popover>() && c.is_visible() {
+            return true;
+        }
+
+        child = c.next_sibling();
+    }
+
+    false
+}
+
 /// Action group and action a panel button keeps its right click under, for
 /// `pass_click` to find.
 const PASS_GROUP: &str = "pass";

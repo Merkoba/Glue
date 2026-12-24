@@ -1,11 +1,10 @@
-//! The indicators on the right side of the panel: keyboard layout, Wi-Fi,
-//! Bluetooth and volume.
+//! The indicators on the right side of the panel: keyboard layout, Wi-Fi and
+//! Bluetooth, and the volume that the clock's indicator shows.
 
 use crate::bluetooth::{Bluetooth, BtDevice};
 use crate::network::{signal_icon, AccessPoint, Security};
 use crate::ui::{self, Indicator};
 use crate::Hub;
-use glue_common::process;
 use gtk::prelude::*;
 use gtk::{gdk, glib};
 use std::cell::{Cell, RefCell};
@@ -53,22 +52,17 @@ pub fn layout(hub: &Rc<Hub>) -> gtk::Widget {
 
 // ----- volume -------------------------------------------------------------
 
-pub fn volume(hub: &Rc<Hub>) -> gtk::Widget {
-    let ind = Indicator::new(false);
-    ind.button.add_css_class("volume");
-
+/// Put the volume on `ind`, the indicator of the clock: its label shows the
+/// volume, the wheel over it changes it and a middle click mutes. The left
+/// click stays with the indicator's popup. Returns whether there is a
+/// volume to show; without one the label stays hidden.
+pub(crate) fn show_volume(hub: &Rc<Hub>, ind: &Indicator) -> bool {
     let Some(audio) = hub.audio.clone() else {
-        ind.button.set_visible(false);
-        return ind.button.upcast();
+        return false;
     };
 
-    let mixer = hub.cfg.panel.mixer_command.clone();
-
-    ind.button.set_tooltip_text(Some(if mixer.is_empty() {
-        "Scroll to change, click or middle click to mute"
-    } else {
-        "Scroll to change, click for the mixer, middle click to mute"
-    }));
+    ind.button.add_css_class("volume");
+    ind.label.set_visible(true);
 
     let update = {
         let audio = audio.clone();
@@ -93,26 +87,28 @@ pub fn volume(hub: &Rc<Hub>) -> gtk::Widget {
 
     update();
     audio.changed.connect(update);
-    let a = audio.clone();
 
-    // Without a mixer the click mutes, so that it always does something.
-    ind.button.connect_clicked(move |_| {
-        if mixer.is_empty() {
-            a.toggle_mute();
-        } else {
-            process::spawn_shell(&mixer);
+    // Weak, as the controllers live on the button. What happens inside the
+    // open popup bubbles up to the button it hangs on, so the wheel and the
+    // middle click only count while it is closed: turning the wheel over the
+    // notification history must not change the volume.
+    let weak = ind.button.downgrade();
+    let closed = move || weak.upgrade().is_some_and(|b| !ui::popup_open(&b));
+
+    ind.button
+        .add_controller(volume_scroll(hub, &audio, closed.clone()));
+
+    let middle = gtk::GestureClick::new();
+    middle.set_button(gdk::BUTTON_MIDDLE);
+
+    middle.connect_pressed(move |_, _, _, _| {
+        if closed() {
+            audio.toggle_mute();
         }
     });
 
-    ind.button
-        .add_controller(volume_scroll(hub, &audio, || true));
-
-    let a = audio.clone();
-    let middle = gtk::GestureClick::new();
-    middle.set_button(gdk::BUTTON_MIDDLE);
-    middle.connect_pressed(move |_, _, _, _| a.toggle_mute());
     ind.button.add_controller(middle);
-    ind.button.upcast()
+    true
 }
 
 /// A scroll controller that steps the volume, for scrolls where `accept`
@@ -149,11 +145,12 @@ fn volume_scroll(
     scroll
 }
 
-/// Lets the wheel change the volume anywhere from the volume indicator's
-/// left edge to the screen's right edge, over the full panel height, so the
-/// bottom-right corner works without aiming at the indicator itself.
-/// `volume` must be the last module of `bar`; the show desktop bar after it
-/// does nothing with the wheel, so scrolls over it end up here too.
+/// Lets the wheel change the volume anywhere from the left edge of `volume`
+/// (the indicator that shows it) to the screen's right edge, over the full
+/// panel height, so the bottom-right corner works without aiming at the
+/// indicator itself. `volume` must be the last module of `bar`; the show
+/// desktop bar after it does nothing with the wheel, so scrolls over it end
+/// up here too.
 pub fn volume_corner(hub: &Rc<Hub>, bar: &gtk::Widget, volume: &gtk::Widget) {
     let Some(audio) = hub.audio.clone() else {
         return;
@@ -179,7 +176,10 @@ pub fn volume_corner(hub: &Rc<Hub>, bar: &gtk::Widget, volume: &gtk::Widget) {
             return false;
         };
 
+        // Not while the indicator's popup is open: scrolls inside it bubble
+        // up to the bar as well.
         volume.is_visible()
+            && !ui::popup_open(&volume)
             && volume
                 .compute_bounds(&bar)
                 .is_some_and(|b| x >= b.x() as f64)

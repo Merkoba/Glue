@@ -42,7 +42,6 @@ button.task:first-child .task-body { margin-left: 6px; }
 button.task:hover .task-body { background-color: @FG_08@; }
 button.task.active .task-body { background-color: @ACCENT_22@; }
 button.task.active:hover .task-body { background-color: @ACCENT_30@; }
-button.task.minimized image.task-icon { opacity: 0.45; }
 button.task.dragging .task-body { background-color: @ACCENT_22@; }
 button.task.dragging image.task-icon { opacity: 0.6; }
 .task-line { min-height: 3px; min-width: 0; border-radius: 2px; margin-bottom: 1px; }
@@ -132,14 +131,17 @@ popover.glue-applet button.row-extra { min-width: 44px; min-height: 44px; paddin
    the popup so that they outweigh the reset of flat buttons above. */
 popover.glue-applet button.applet-row,
 popover.glue-applet button.row-extra,
+popover.glue-applet button.clock-now,
 popover.glue-applet button.notify-close {
   transition: background-color 120ms ease-out, opacity 120ms ease-out, color 120ms ease-out;
 }
 popover.glue-applet button.applet-row:hover,
 popover.glue-applet button.row-extra:hover,
+popover.glue-applet button.clock-now:hover,
 popover.glue-applet button.notify-close:hover { background-color: @FG_10@; opacity: 1; }
 popover.glue-applet button.applet-row:active,
 popover.glue-applet button.row-extra:active,
+popover.glue-applet button.clock-now:active,
 popover.glue-applet button.notify-close:active { background-color: @FG_18@; }
 popover.glue-applet button.row-extra.danger:hover { background-color: rgba(255, 123, 114, 0.16); color: #ff7b72; }
 popover.glue-applet button.row-extra.danger:active { background-color: rgba(255, 123, 114, 0.30); }
@@ -163,7 +165,8 @@ button.applet-row:active .row-action { background-color: @ACCENT@; }
 /* Clock popup; tabular digits keep it from changing width every second. */
 .clock-time { font-size: @FONT_HUGE@px; font-weight: bold; font-feature-settings: "tnum"; padding: 0 12px; }
 .clock-date { opacity: 0.75; padding: 0 12px 2px 12px; }
-.more-shortcuts { margin-top: 8px; }
+.more-head { margin-bottom: 4px; }
+button.clock-now { padding: 6px 4px; border-radius: 8px; }
 
 /* Notifications: the popups, and the history in the clock popup */
 window.glue-notify { background: transparent; font-size: @FONT@px; color: @FG@; }

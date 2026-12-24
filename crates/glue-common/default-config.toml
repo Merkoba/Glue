@@ -208,20 +208,21 @@ tray_icon_size = 22
 # right-click menu is stored separately in ~/.local/state/glue/pinned
 # and takes precedence over this list once it exists.
 pinned = []
-# Volume change per mouse-wheel notch on the volume indicator, in percent.
+# Volume change per mouse-wheel notch on the clock, in percent.
 volume_step = 1
 # Upper limit for the wheel, in percent (100 = no amplification).
 volume_max = 100
-# Command run when the volume indicator is clicked: "pwvucontrol",
-# "pavucontrol", "alacritty -e wiremix", ... Middle click toggles mute, and
-# so does a click when this is "".
+# Command behind the mixer button in the top left corner of the clock's
+# popup: "pwvucontrol", "pavucontrol", "alacritty -e wiremix", ... "" leaves
+# the button out.
 mixer_command = "pwvucontrol"
 # Parts shown on the right side of the panel, in order. Remove entries to
 # hide them. Available: cpu, ram, temp, net-down, net-up, tray, layout,
-# wifi, bluetooth, clock, volume.
-# The clock shows no time on the panel; click it for the date and time,
-# shortcuts to the calendar and the clipboard history, and the notification
-# history.
+# wifi, bluetooth, clock.
+# The clock shows no time on the panel, but the volume ("Vol: 88%"): scroll
+# over it to change it, middle click to mute. Click it for the date and
+# time (click those for the calendar), buttons for the mixer, the clipboard
+# history and the system and network monitors, and the notification history.
 # cpu, ram, temp, net-down and net-up are the system monitors: CPU and
 # memory use in percent, CPU temperature in degrees Celsius, and the
 # download and upload rate in Mbps of the connection in use (the Wi-Fi or
@@ -237,13 +238,14 @@ modules = [
     "wifi",
     "bluetooth",
     "clock",
-    "volume",
 ]
 # Seconds between two updates of the system monitors (1 to 60).
 monitor_interval = 3
 # Commands run when a system monitor is clicked ("" = nothing):
 # monitor_command for cpu, ram and temp, network_command for net-down and
 # net-up. Programs for a terminal need the terminal in front.
+# Both are also behind buttons in the top right corner of the clock's popup:
+# the system monitor and, right of it, the network monitor.
 monitor_command = "alacritty -e htop"
 network_command = "alacritty -e nethogs"
 # Briefly show the workspace numbers in the middle of the monitor when its
@@ -338,8 +340,8 @@ wallpaper_mode = "fill"
 color = "#101216"
 
 [calendar]
-# glue-calendar, a program of its own: the clock's popup has an entry that
-# starts it, and so does a binding with the action "spawn glue-calendar".
+# glue-calendar, a program of its own: a click on the date and time in the
+# clock's popup starts it, and so does a binding with the action "spawn glue-calendar".
 # It shows the months around a day, what there is to know about that day
 # (week, moon, signs, season), and keeps a note for every day. This section
 # is read when the calendar starts.
@@ -354,9 +356,9 @@ week_numbers = true
 hemisphere = "north"
 
 [lock]
-# glue-lock, a program of its own: the lock screen behind Super+L. It asks
-# for your password, and lets you pause, skip and turn down what is playing
-# without unlocking. This section is read
+# glue-lock, a program of its own: the lock screen behind Super+L. Type your
+# password and press Enter: a ring lights up as you type. It also lets you
+# pause, skip and turn down what is playing without unlocking. This section is read
 # every time the screen is locked. `glue-lock --preview` shows the lock
 # screen in a window, without locking anything.
 # Show the wallpaper of the desktop behind it all, blurred and dimmed.

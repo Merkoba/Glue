@@ -203,7 +203,6 @@ impl Taskbar {
 
                     item.button.set_tooltip_text(Some(title));
                     set_class(&item.button, "active", w.focused);
-                    set_class(&item.button, "minimized", w.minimized);
 
                     let playing = self
                         .hub
@@ -295,10 +294,12 @@ impl Taskbar {
             bar.primary(&k);
         });
 
-        // Middle click starts another instance, right click opens the menu.
-        // Both act on release: a popup opened while the button is still held
-        // gets the pointer grab mid-press and briefly highlights whatever
-        // entry ends up under the pointer.
+        // Middle click closes the window, right click opens the menu. A
+        // pinned launcher ignores the middle click: it takes the place of
+        // its last window, so a second click meant for another window would
+        // start the application again. Both act on release: a popup opened
+        // while the button is still held gets the pointer grab mid-press and
+        // briefly highlights whatever entry ends up under the pointer.
         let extra = gtk::GestureClick::new();
         extra.set_button(0);
 
@@ -316,8 +317,8 @@ impl Taskbar {
 
             match gesture.current_button() {
                 2 => {
-                    if let Some(app) = bar.app_for(&k) {
-                        app.launch();
+                    if let Key::Window(id) = &k {
+                        bar.hub.wm.action("close", Some(*id));
                     }
                 }
                 3 => {

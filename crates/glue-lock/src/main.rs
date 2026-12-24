@@ -10,6 +10,7 @@ mod auth;
 mod backdrop;
 mod media;
 mod pam;
+mod ring;
 mod style;
 mod view;
 

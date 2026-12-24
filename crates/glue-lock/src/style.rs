@@ -14,26 +14,11 @@ window.glue-lock {
   font-size: @FONT@px;
 }
 
-/* The password field: a pill whose border tells its state. */
-window.glue-lock entry.lock-entry {
-  min-height: 46px;
-  padding: 0 22px;
-  border-radius: 999px;
-  border: 1px solid @FG_18@;
-  background-color: @BG_55@;
-  color: @FG@;
-  caret-color: @FG@;
-  box-shadow: none;
-  outline: none;
-  transition: border-color 150ms, opacity 150ms;
-}
-window.glue-lock entry.lock-entry:focus-within { border-color: @ACCENT@; }
-window.glue-lock entry.lock-entry:disabled { opacity: 0.6; }
-window.glue-lock entry.lock-entry.failed { border-color: @ERROR@; }
-window.glue-lock entry.lock-entry placeholder { color: @FG@; opacity: 0.5; }
-window.glue-lock entry.lock-entry selection { background-color: @ACCENT_40@; color: @FG@; }
+/* The padlock in the middle of the ring, and the line under the ring. The
+   ring itself is drawn by the program, in the colors of the panel. */
+.lock-icon { opacity: 0.75; }
 .lock-status {
-  margin-top: 12px;
+  margin-top: 4px;
   font-size: @FONT_SMALL@px;
   opacity: 0.7;
   text-shadow: 0 1px 8px rgba(0, 0, 0, 0.35);
@@ -125,8 +110,6 @@ pub fn css(cfg: &Config) -> String {
         ("@FG_18@", alpha(p.foreground, 0.18)),
         ("@FG_28@", alpha(p.foreground, 0.28)),
         ("@FG_45@", alpha(p.foreground, 0.45)),
-        ("@ACCENT@", p.accent.css()),
-        ("@ACCENT_40@", alpha(p.accent, 0.40)),
         ("@ERROR@", "#ff7b72".to_string()),
         ("@FONT_SMALL@", (font * 7 / 8).to_string()),
         ("@FONT@", font.to_string()),

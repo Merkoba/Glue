@@ -12,8 +12,8 @@ A fast, opinionated floating desktop for Wayland.
 - **glue-calendar** – a calendar window: months, what there is to know
   about a day (week, moon phase, zodiac signs, season) and a note for
   every day.
-- **glue-lock** – the lock screen: a password field, and buttons for what
-  is playing and the volume.
+- **glue-lock** – the lock screen: a ring that answers your typing, and
+  buttons for what is playing and the volume.
 
 No animations, no clock, no start menu. Applications that draw their own
 header keep it; the others get a plain title bar (drag to move, double-click
@@ -127,7 +127,7 @@ Volume and media keys work out of the box (through `wpctl` and `playerctl`).
 
 - **Taskbar** – the windows of the workspace shown on that monitor. Click to
   bring a window to the front, click the active one to minimize it, middle
-  click to open another instance. A small speaker marks applications that are
+  click to close it. A small speaker marks applications that are
   playing audio.
 - **Right click on a taskbar icon** – media controls (for MPRIS players such
   as music players and browsers) with a slider for the player's own volume
@@ -160,17 +160,25 @@ Volume and media keys work out of the box (through `wpctl` and `playerctl`).
 - Wi-Fi and Bluetooth only work while their popup is open: nothing is
   watched, scanned or refreshed in the background, so the panel icons do not
   show the connection state.
-- **Clock** – an icon that shows no time on the panel. Click it for the date
+- **Clock and volume** – one element at the end of the panel, which shows
+  no time but the volume (`Vol: 88%`). Click it for the date
   and the time, down to the second (`26th October 2026`, `1:32:33 pm`), and
-  for what has no place of its own on the panel: shortcuts to the calendar
-  and to the clipboard history, and the notification history.
+  for what has no place of its own on the panel: click the date and time
+  for the calendar; in the top left corner are a mixer (`mixer_command`,
+  `pwvucontrol` by default) and the clipboard history, in the top right one
+  a system monitor (`monitor_command`, `htop` by default) and a network
+  monitor (`network_command`, `nethogs` by default); below them is the
+  notification history. Scroll over it to change the
+  volume, middle click to mute. When it is the last module, scrolling
+  anywhere in the bottom-right corner (right of its left edge) changes the
+  volume too. Uses the PulseAudio API, which PipeWire provides.
 - **Launcher** – **Super + Space** puts a search field in the middle of the
   focused monitor: type a few letters of an application's name (or of what
   it is, like "browser"), pick with Up/Down and start it with Enter. Escape
   or a click beside it closes it. Applications you start often come first.
   See `[launcher]` in the config.
 - **Clipboard history** – the panel keeps the texts you copy. **Ctrl + `**
-  (or the entry in the clock's popup) lists them, newest first: type to search, Enter to copy one again,
+  (or the button in the clock's popup) lists them, newest first: type to search, Enter to copy one again,
   Shift + Delete to forget one. Links show the title of their page, which
   Shift + Enter copies. Images, files and what password managers mark as
   secret are not kept. See `[clipboard]` in the config; `enabled = false`
@@ -188,15 +196,10 @@ Volume and media keys work out of the box (through `wpctl` and `playerctl`).
   password dialog with no other agent installed. It needs polkit itself,
   which practically every distribution has running. See `[polkit]` in the
   config; `enabled = false` leaves the job to another agent.
-- **Volume** – `Vol: 88%`. Scroll over it to change, click for a mixer
-  (`mixer_command`, `pwvucontrol` by default), middle click to mute. When it is
-  the last module, scrolling anywhere in the bottom-right corner (right of its
-  left edge) changes the volume too. Uses the PulseAudio API, which PipeWire
-  provides.
 
 ### The calendar
 
-`glue-calendar` opens from the **Calendar** entry of the clock's popup, from
+`glue-calendar` opens with a click on the date and time in the clock's popup, from
 the launcher, or from a binding of your own (`"Super+c" = "spawn glue-calendar"`).
 Starting it again brings the window that is up to the front.
 
@@ -223,8 +226,12 @@ days, the week numbers and the hemisphere.
 ### The lock screen
 
 **Super + L** locks the session with `glue-lock`: the wallpaper of the
-desktop, blurred and dimmed, with a field for your password in the middle.
-Type it and press **Enter**; **Escape** empties the field.
+desktop, blurred and dimmed, with a ring in the middle. There is no visible
+password field: just type. Every key lights up an arc somewhere on the ring
+(orange for a key that erases), which shows that the typing arrives without
+showing how much was typed. Press **Enter** to unlock; while the password is
+checked an arc goes round, and a wrong one turns the ring red and shakes it.
+**Escape** starts over.
 
 - At the bottom is what is playing, with **previous / play / next**, and the
   **volume** of the default output (drag the slider or turn the wheel over

@@ -129,8 +129,10 @@ fn build_panel(
             "layout" => modules::layout(hub),
             "wifi" => modules::wifi(hub),
             "bluetooth" => modules::bluetooth(hub),
-            "clock" => clock::clock(hub),
-            "volume" => modules::volume(hub),
+            // The volume used to be a module of its own and is part of the
+            // clock now; a list from before that names both.
+            "volume" if cfg.modules.iter().any(|m| m == "clock") => continue,
+            "clock" | "volume" => clock::clock(hub),
             other => match (sysmon::Metric::from_module(other), &hub.sysmon) {
                 (Some(metric), Some(sysmon)) => sysmon::view(sysmon, metric),
                 _ => {
@@ -151,9 +153,9 @@ fn build_panel(
     bar.set_start_widget(Some(&taskbar.widget));
     bar.set_end_widget(Some(&right));
 
-    // With volume as the last module, the wheel works anywhere in that
-    // corner, the show desktop bar included.
-    if let Some(("volume", volume)) = &last_module {
+    // With the clock, which shows the volume, as the last module, the wheel
+    // works anywhere in that corner, the show desktop bar included.
+    if let Some(("clock" | "volume", volume)) = &last_module {
         modules::volume_corner(hub, bar.upcast_ref(), volume);
     }
 

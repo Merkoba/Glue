@@ -188,13 +188,13 @@ its keys to `"none"`.
 | `item_width`     | `66`    | Width of each taskbar item (wider than the icon for easier clicking). |
 | `tray_icon_size` | `22`    | Tray icon size. |
 | `pinned`         | `[]`    | Desktop file ids (file name without `.desktop`, e.g. `"firefox"`, `"org.kde.dolphin"`) pinned to the taskbar. Once you pin or unpin from the panel, the list is kept in `~/.local/state/glue/pinned` and that file takes precedence; delete it to go back to this setting. |
-| `volume_step`    | `1`     | Percent per mouse-wheel notch on the volume indicator. |
+| `volume_step`    | `1`     | Percent per mouse-wheel notch on the clock, which shows the volume. |
 | `volume_max`     | `100`   | Highest volume the wheel goes to, in percent (up to 200 to allow amplification). |
-| `mixer_command`  | `"pwvucontrol"` | Shell command run on a click on the volume indicator: `"pwvucontrol"`, `"pavucontrol"`, `"alacritty -e wiremix"`, ... Middle click toggles mute, and so does a click when this is `""`. |
-| `modules`        | `["cpu", "ram", "temp", "net-down", "net-up", "tray", "layout", "wifi", "bluetooth", "clock", "volume"]` | What appears on the right side, in order. Remove entries to hide them. Available: `cpu`, `ram`, `temp`, `net-down`, `net-up`, `tray`, `layout`, `wifi`, `bluetooth`, `clock`, `volume`. |
+| `mixer_command`  | `"pwvucontrol"` | Shell command behind the mixer button in the top left corner of the clock's popup: `"pwvucontrol"`, `"pavucontrol"`, `"alacritty -e wiremix"`, ... `""` leaves the button out. |
+| `modules`        | `["cpu", "ram", "temp", "net-down", "net-up", "tray", "layout", "wifi", "bluetooth", "clock"]` | What appears on the right side, in order. Remove entries to hide them. Available: `cpu`, `ram`, `temp`, `net-down`, `net-up`, `tray`, `layout`, `wifi`, `bluetooth`, `clock`. The clock also shows the volume (`Vol: 88%`): scroll to change it, middle click to mute. `volume`, once a module of its own, still stands for the clock in a list without one. |
 | `monitor_interval` | `3`   | Seconds between two updates of the system monitors (1 to 60). |
-| `monitor_command` | `"alacritty -e htop"` | Shell command run on a click on `cpu`, `ram` or `temp`. `""` for nothing. A program for a terminal needs the terminal in front, as here. |
-| `network_command` | `"alacritty -e nethogs"` | The same for `net-down` and `net-up`. nethogs must be allowed to capture packets without being root (NixOS: `programs.nethogs.enable`). |
+| `monitor_command` | `"alacritty -e htop"` | Shell command run on a click on `cpu`, `ram` or `temp`, and behind the system monitor button in the top right corner of the clock's popup. `""` for nothing, and no button. A program for a terminal needs the terminal in front, as here. |
+| `network_command` | `"alacritty -e nethogs"` | The same for `net-down` and `net-up`, and for the network monitor button right of the system monitor one in the clock's popup. nethogs must be allowed to capture packets without being root (NixOS: `programs.nethogs.enable`). |
 | `workspace_indicator` | `true` | Briefly show the workspace numbers, with the new one highlighted, in the middle of the monitor when its workspace changes. |
 | `accent`         | `"#4c9df3"` | Accent color (active task, highlights). |
 | `background`     | `"#17191d"` | Panel background. |
@@ -257,7 +257,7 @@ panel, this section is read when the panel starts.
 glue-panel keeps the texts that are copied, and the `clipboard` action
 (**Ctrl + `**) lists them on the focused monitor, newest first, under a
 search field. Picking one makes it what is pasted again. The clock's popup
-has an entry that opens the same list.
+has a button that opens the same list.
 
 | Key          | Default | Meaning |
 |--------------|---------|---------|
@@ -374,7 +374,7 @@ a wallpaper needs no panel restart.
 `~/.config/glue/panel.css` is loaded after the built-in style, so any GTK CSS
 there wins. Useful selectors: `window.glue-panel`, `button.task`,
 `button.task.active`, `button.indicator`, `button.indicator.volume`,
-`button.indicator.clock`, `.clock-time`, `.clock-date`, `.more-shortcuts`, `button.tray-item`, `button.show-desktop`, `popover.glue-menu`, `popover.glue-applet`,
+`button.indicator.clock`, `.clock-time`, `.clock-date`, `button.clock-now`, `.more-head`, `button.more-corner`, `button.tray-item`, `button.show-desktop`, `popover.glue-menu`, `popover.glue-applet`,
 `window.glue-desktop`, `window.glue-dialog`, `.dialog-box`, `window.glue-picker` (the dimmed backdrop of the launcher and of the clipboard history; `window.glue-launcher` and `window.glue-clipboard` for one of them), `.picker-box`, `.picker-entry`, `.picker-row`, `.picker-footer`, `.launcher-name`, `.launcher-about`, `.clip-text`, `.clip-title`, `.clip-about`, `window.glue-notify`, `.notify-card`, `.notify-card.critical`, `.notify-summary`,
 `.notify-body`, `.notify-row`.
 
@@ -382,7 +382,7 @@ there wins. Useful selectors: `window.glue-panel`, `button.task`,
 
 `glue-calendar` is a program of its own: a window with the month of the
 selected day, what there is to know about that day, and a note for every
-day. The clock's popup has an entry that starts it, the launcher lists it,
+day. A click on the date and time in the clock's popup starts it, the launcher lists it,
 and a binding can start it too:
 
 ```toml
@@ -390,7 +390,7 @@ and a binding can start it too:
 "Super+c" = "spawn glue-calendar"
 ```
 
-The keys of such a binding are shown next to the entry in the clock's popup.
+The keys of such a binding are named in the tooltip of the date and time there.
 Starting the calendar while it is up brings its window to the front.
 
 | Key            | Default                  | Meaning |
@@ -430,8 +430,8 @@ selectors: `window.glue-calendar`, `.cal-title`, `button.cal-nav`, `.month`,
 
 `glue-lock` is a program of its own: the lock screen, started by the
 **Super + L** binding (`spawn glue-lock`). It locks the session through the
-compositor, shows a password field over the wallpaper, and unlocks when the
-password typed into it is right. This section is read every time
+compositor, shows a ring over the wallpaper that lights up as the password
+is typed, and unlocks when the password is right. This section is read every time
 the screen is locked.
 
 | Key         | Default        | Meaning |
@@ -442,7 +442,7 @@ the screen is locked.
 | Key | What it does |
 |-----|--------------|
 | Enter | Check the password. |
-| Escape | Empty the password field. |
+| Escape | Forget what was typed and start over. |
 
 `glue-lock --preview` shows the lock screen in an ordinary window, without
 locking anything; the right password closes it.
@@ -453,9 +453,11 @@ used, then the one of `login`; without any of them glue-lock logs an error
 and does not lock. A wrong password takes a moment to be turned down, which
 is PAM's delay against guessing.
 
-The lock screen uses the colors and the text size of `[panel]`.
+The lock screen uses the colors and the text size of `[panel]`; the ring is
+drawn in them too (`foreground` at rest, `accent` for keys and the check),
+and is not reached by CSS.
 `~/.config/glue/lock.css` is loaded after its built-in style. Useful
-selectors: `window.glue-lock`, `entry.lock-entry`, `.lock-status`, `.lock-status.error`, `.lock-media`,
+selectors: `window.glue-lock`, `.lock-icon`, `.lock-status`, `.lock-status.error`, `.lock-media`,
 `.lock-track-title`, `.lock-track-artist`, `button.lock-button`,
 `button.lock-button.play`, `scale.lock-slider`, `.lock-volume-value`.
 

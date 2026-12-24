@@ -1,5 +1,9 @@
-//! The lock screen of one monitor: the password field in the middle, and
-//! the media card at the bottom.
+//! The lock screen of one monitor: the ring that answers the typing of the
+//! password in the middle, and the media card at the bottom.
+//!
+//! The password is typed into an ordinary entry, which does the work of a
+//! text field (keyboard layouts, dead keys, compose, pasting) but is not
+//! shown; what shows is the ring (ring.rs).
 //!
 //! Nothing here may open a popup (menu, tooltip, emoji chooser): a lock
 //! surface is all a locked session shows, so the few ways GTK has of
@@ -7,16 +11,24 @@
 
 use crate::media::Media;
 use crate::pam::Secret;
+use crate::ring::Ring;
 use crate::Shared;
 use gtk::prelude::*;
 use gtk::{gdk, glib};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 pub struct View {
     pub window: gtk::ApplicationWindow,
+    /// Where the password is typed; not shown.
     entry: gtk::Entry,
+    ring: Rc<Ring>,
     status: gtk::Label,
+    /// Characters in the entry before its last change.
+    length: Cell<u16>,
+    /// Set while the entry is emptied to hand the password over, which is
+    /// not the user erasing it.
+    handing_over: Cell<bool>,
     shared: Rc<Shared>,
     _media: Option<Rc<Media>>,
 }
@@ -73,21 +85,32 @@ impl View {
         middle.set_halign(gtk::Align::Center);
         middle.set_valign(gtk::Align::Center);
 
-        // A plain entry with hidden text rather than a GtkPasswordEntry,
-        // whose Caps Lock icon comes with a tooltip, which is a popup. The
-        // status line says it instead.
+        // The entry lies under the ring's middle, see-through and out of
+        // the pointer's reach: it only has the keyboard focus.
         let entry = gtk::Entry::new();
-        entry.add_css_class("lock-entry");
         entry.set_visibility(false);
         entry.set_input_purpose(gtk::InputPurpose::Password);
-        entry.set_placeholder_text(Some("Password"));
-        gtk::prelude::EntryExt::set_alignment(&entry, 0.5);
+        entry.set_width_chars(1);
+        entry.set_max_width_chars(1);
+        entry.set_opacity(0.0);
+        entry.set_can_target(false);
         entry.set_halign(gtk::Align::Center);
-        entry.set_size_request(320, -1);
+        entry.set_valign(gtk::Align::Center);
 
+        let ring = Ring::new(&shared.cfg);
+        let icon = gtk::Image::from_icon_name("system-lock-screen-symbolic");
+        icon.add_css_class("lock-icon");
+        icon.set_pixel_size(44);
+        icon.set_can_target(false);
+        icon.set_halign(gtk::Align::Center);
+        icon.set_valign(gtk::Align::Center);
+        let field = gtk::Overlay::new();
+        field.set_child(Some(&ring.area));
+        field.add_overlay(&entry);
+        field.add_overlay(&icon);
         let status = gtk::Label::new(None);
         status.add_css_class("lock-status");
-        middle.append(&entry);
+        middle.append(&field);
         middle.append(&status);
 
         // The center box keeps the middle in the middle whatever is under it.
@@ -120,7 +143,10 @@ impl View {
         let view = Rc::new(View {
             window,
             entry,
+            ring,
             status,
+            length: Cell::new(0),
+            handing_over: Cell::new(false),
             shared: shared.clone(),
             _media: media,
         });
@@ -180,9 +206,13 @@ impl View {
             }
         });
 
-        // Typing again takes the complaint about the last attempt away.
-        let auth = self.shared.auth.clone();
-        self.entry.connect_changed(move |_| auth.clear_message());
+        let weak = Rc::downgrade(self);
+
+        self.entry.connect_changed(move |_| {
+            if let Some(view) = weak.upgrade() {
+                view.text_changed();
+            }
+        });
 
         self.shared
             .auth
@@ -221,8 +251,31 @@ impl View {
             return;
         };
 
+        self.handing_over.set(true);
         self.entry.set_text("");
+        self.handing_over.set(false);
         self.shared.auth.submit(password);
+    }
+
+    /// The password in the entry changed: have the ring answer the key.
+    fn text_changed(&self) {
+        let length = self.entry.text_length();
+        let before = self.length.replace(length);
+
+        // Typing again takes the complaint about the last attempt away.
+        self.shared.auth.clear_message();
+
+        if self.handing_over.get() {
+            return;
+        }
+
+        if length > before {
+            self.ring.typed();
+        } else if length == 0 && before > 1 {
+            self.ring.cleared();
+        } else if length < before {
+            self.ring.erased();
+        }
     }
 
     /// Whether Caps Lock is on.
@@ -240,8 +293,9 @@ impl View {
         let failure = auth.message();
         let failed = !checking && !failure.is_empty();
 
+        // A check shows on the ring, and needs no words.
         let text = if checking {
-            "Checking…"
+            ""
         } else if failed {
             failure.as_str()
         } else if self.caps_lock() {
@@ -252,15 +306,10 @@ impl View {
 
         self.status.set_text(text);
 
-        for (widget, class) in [
-            (self.status.upcast_ref::<gtk::Widget>(), "error"),
-            (self.entry.upcast_ref::<gtk::Widget>(), "failed"),
-        ] {
-            if failed {
-                widget.add_css_class(class);
-            } else {
-                widget.remove_css_class(class);
-            }
+        if failed {
+            self.status.add_css_class("error");
+        } else {
+            self.status.remove_css_class("error");
         }
 
         let was_checking = !self.entry.get_sensitive();
@@ -272,6 +321,12 @@ impl View {
         // field alone then.
         if was_checking && !checking {
             self.entry.grab_focus_without_selecting();
+        }
+
+        self.ring.set_verifying(checking);
+
+        if was_checking && failed {
+            self.ring.wrong();
         }
     }
 }
