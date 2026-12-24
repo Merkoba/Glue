@@ -32,6 +32,8 @@ const SAVE_DELAY: u64 = 800;
 const DAY_CHECK: u32 = 30;
 /// Width and height of the moon in pixels.
 const MOON_SIZE: i32 = 30;
+/// Least height of the notes in pixels, when the window is short.
+const NOTES_MIN_HEIGHT: i32 = 120;
 /// Characters the column of names in the info table is wide: room for the
 /// longest one ("September equinox"), so that the values next to it stay
 /// where they are when a name changes.
@@ -346,6 +348,48 @@ fn bar_title() -> gtk::Label {
     title
 }
 
+/// Show the two small months only where the window has the room for them:
+/// in a window snapped to a half or a quarter of the screen the large month,
+/// the info and the notes are what stays.
+fn fit_small_months(scroller: &gtk::ScrolledWindow, root: &gtk::Grid, small: &gtk::Grid) {
+    // The least width and height of the layout with the small months in it,
+    // measured while they are shown: hidden, they measure as nothing.
+    let needed = Rc::new(Cell::new((0, 0)));
+
+    let fit = {
+        let (scroller, root, small) = (scroller.clone(), root.clone(), small.clone());
+
+        move || {
+            let width = scroller.hadjustment().page_size() as i32;
+            let height = scroller.vadjustment().page_size() as i32;
+
+            if width <= 0 || height <= 0 {
+                return;
+            }
+
+            if small.is_visible() {
+                let (min_width, ..) = root.measure(gtk::Orientation::Horizontal, -1);
+                let (min_height, ..) = root.measure(gtk::Orientation::Vertical, -1);
+                needed.set((min_width, min_height));
+            }
+
+            let (min_width, min_height) = needed.get();
+            small.set_visible(width >= min_width && height >= min_height);
+        }
+    };
+
+    // The adjustments change with the room the scrolled window has. They do
+    // so while the window is being laid out, when the layout must not be
+    // changed, so the months are shown or hidden right after it.
+    for adjustment in [scroller.hadjustment(), scroller.vadjustment()] {
+        let fit = fit.clone();
+
+        adjustment.connect_changed(move |_| {
+            glib::idle_add_local_once(fit.clone());
+        });
+    }
+}
+
 /// The title over one of the two small months.
 fn small_title() -> gtk::Label {
     let title = gtk::Label::new(None);
@@ -506,14 +550,26 @@ impl Window {
                 }
             });
 
+            // What is under the day's title scrolls on its own when the
+            // window is too short for it, so that the months stay whole.
+            // With room to spare nothing scrolls and the notes take the rest.
+            frame.set_min_content_height(NOTES_MIN_HEIGHT);
+            let side_body = gtk::Box::new(gtk::Orientation::Vertical, 0);
+            side_body.append(&info_grid);
+            side_body.append(&notes_bar);
+            side_body.append(&frame);
+            side_body.append(&problem);
+            let side_scroller = gtk::ScrolledWindow::new();
+            side_scroller.set_hscrollbar_policy(gtk::PolicyType::Never);
+            side_scroller.set_vexpand(true);
+            side_scroller.set_focusable(false);
+            side_scroller.set_child(Some(&side_body));
+
             let side = gtk::Box::new(gtk::Orientation::Vertical, 0);
             side.add_css_class("cal-side");
             side.set_hexpand(true);
             side.append(&day_bar);
-            side.append(&info_grid);
-            side.append(&notes_bar);
-            side.append(&frame);
-            side.append(&problem);
+            side.append(&side_scroller);
 
             let root = gtk::Grid::new();
             root.add_css_class("cal-root");
@@ -521,7 +577,17 @@ impl Window {
             root.set_column_spacing(8);
             root.attach(&months, 0, 0, MONTHS_SHARE, 1);
             root.attach(&side, MONTHS_SHARE, 0, COLUMNS - MONTHS_SHARE, 1);
-            window.set_child(Some(&root));
+
+            // Inside a scrolled window the room the layout needs is not the
+            // least size of the window, so it can be snapped to a half or a
+            // quarter of the screen. The layout gives way first (see
+            // `fit_small_months`); scrolling is for what is smaller still.
+            let scroller = gtk::ScrolledWindow::new();
+            scroller.set_focusable(false);
+            scroller.set_child(Some(&root));
+
+            fit_small_months(&scroller, &root, &small);
+            window.set_child(Some(&scroller));
 
             Window {
                 window: window.clone(),

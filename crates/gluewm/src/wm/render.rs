@@ -5,6 +5,7 @@ use super::{keep_reachable, Id, Mode, Window, Wm, EDGE_ALL, EDGE_LEFT, EDGE_TOP}
 use crate::deco::{Deco, Globals, Look};
 use crate::geom::Rect;
 use crate::protocol::wm::river_window_v1::Edges;
+use glue_common::SnapZone;
 use std::time::{Duration, Instant};
 
 /// Offset between windows that would otherwise open exactly on top of each other.
@@ -88,6 +89,22 @@ impl Wm {
                     }
 
                     if edges & EDGE_TOP != 0 {
+                        pos.1 = target.bottom() - ah;
+                    }
+                }
+
+                // A snapped window that did not take the size of its zone
+                // (its minimum is larger, or it only resizes in steps) stays
+                // against the screen edges the zone touches, instead of
+                // hanging off the right or the bottom of the screen.
+                if let Mode::Snapped(zone) = w.mode {
+                    use SnapZone::{Bottom, BottomLeft, BottomRight, Right, TopRight};
+
+                    if matches!(zone, TopRight | Right | BottomRight) {
+                        pos.0 = target.right() - aw;
+                    }
+
+                    if matches!(zone, BottomLeft | Bottom | BottomRight) {
                         pos.1 = target.bottom() - ah;
                     }
                 }

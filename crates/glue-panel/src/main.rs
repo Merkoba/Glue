@@ -354,6 +354,7 @@ fn main() -> glib::ExitCode {
         });
 
         hub.wm.changed.connect(desktop_reloader(&hub));
+        hub.wm.dismiss.connect(ui::close_popups);
 
         launcher_view::Launcher::start(app, &hub);
 

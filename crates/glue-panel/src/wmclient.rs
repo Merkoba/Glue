@@ -21,6 +21,8 @@ pub struct WmClient {
     pub launcher: Signal,
     /// The `clipboard` action ran: same for the clipboard history.
     pub clipboard: Signal,
+    /// A layer surface took the keyboard for itself: popups are to close.
+    pub dismiss: Signal,
 }
 
 /// What the connection to gluewm brings.
@@ -28,6 +30,7 @@ enum Update {
     State(State),
     Launcher,
     Clipboard,
+    Dismiss,
     /// The connection is gone.
     Lost,
 }
@@ -75,6 +78,7 @@ fn subscription_thread(tx: async_channel::Sender<Update>) {
                         Ok(Reply::State(state)) => Update::State(state),
                         Ok(Reply::Launcher) => Update::Launcher,
                         Ok(Reply::Clipboard) => Update::Clipboard,
+                        Ok(Reply::Dismiss) => Update::Dismiss,
                         _ => continue,
                     };
 
@@ -102,6 +106,7 @@ impl WmClient {
             changed: Signal::default(),
             launcher: Signal::default(),
             clipboard: Signal::default(),
+            dismiss: Signal::default(),
         });
 
         let (tx, rx) = async_channel::unbounded();
@@ -128,6 +133,10 @@ impl WmClient {
                     }
                     Update::Clipboard => {
                         client.clipboard.emit();
+                        continue;
+                    }
+                    Update::Dismiss => {
+                        client.dismiss.emit();
                         continue;
                     }
                 }

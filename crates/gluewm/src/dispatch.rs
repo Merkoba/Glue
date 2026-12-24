@@ -30,6 +30,7 @@ use crate::wm::{
     Id, LayerFocus, LibinputCaps, LibinputDevice, Mode, PointerAction, WlOutputEntry, WlSeatEntry,
     Wm, XkbKeyboard, EDGE_ALL,
 };
+use glue_common::ipc::Reply;
 use glue_common::Action;
 use wayland_client::protocol::wl_buffer::{self, WlBuffer};
 use wayland_client::protocol::wl_compositor::WlCompositor;
@@ -501,6 +502,13 @@ impl Dispatch<RiverLayerShellSeatV1, Id> for Wm {
     ) {
         use river_layer_shell_seat_v1::Event;
         let focus = state.focus;
+
+        // A popup of the panel that is open now holds a grab on the input,
+        // which keeps the keyboard and the first click from the surface that
+        // is about to be given them.
+        if matches!(event, Event::FocusExclusive) && state.seat_mut(*seat).is_some() {
+            state.ipc.broadcast(&Reply::Dismiss);
+        }
 
         let Some(s) = state.seat_mut(*seat) else {
             return;

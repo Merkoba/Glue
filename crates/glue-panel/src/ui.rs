@@ -32,6 +32,34 @@ pub fn popup_open(widget: &impl IsA<gtk::Widget>) -> bool {
     false
 }
 
+/// Close every popup that is open, on all of the panel's windows.
+///
+/// For when another surface takes the keyboard for itself (a screenshot
+/// overlay, the launcher): an open popup holds a grab on the input and is
+/// drawn above everything else, so it would stay in front of that surface
+/// and keep the keyboard and the next click from it.
+pub fn close_popups() {
+    for window in gtk::Window::list_toplevels() {
+        close_popups_in(&window);
+    }
+}
+
+fn close_popups_in(widget: &gtk::Widget) {
+    let mut child = widget.first_child();
+
+    while let Some(c) = child {
+        // Before the popup goes: closing it may take it out of the tree.
+        child = c.next_sibling();
+        close_popups_in(&c);
+
+        if let Some(popover) = c.downcast_ref::<gtk::Popover>() {
+            if popover.is_visible() {
+                popover.popdown();
+            }
+        }
+    }
+}
+
 /// Action group and action a panel button keeps its right click under, for
 /// `pass_click` to find.
 const PASS_GROUP: &str = "pass";
