@@ -76,7 +76,7 @@ NumLock on or off.
 | Super + M                    | minimize (click its panel icon to return)|
 | Super + A                    | keep above other windows                 |
 | Super + S                    | show on all workspaces                   |
-| Alt + Tab, Alt + Shift + Tab | cycle through windows                    |
+| Alt + Tab, Alt + Shift + Tab | cycle through windows, last used first   |
 
 Windows have a thin border, accent colored on the focused one. Maximized and
 fullscreen windows have none. Focus follows clicks.
@@ -132,7 +132,9 @@ Volume and media keys work out of the box (through `wpctl` and `playerctl`).
 - **System monitors** – plain text, updated every 3 seconds: `CPU 12%`,
   `RAM 41%`, the CPU temperature (`48°`), and the download and upload rate in
   Mbps (`↓ 12.4`, `↑ 0.3`) of the connection in use (Wi-Fi or Ethernet, not
-  VPN tunnels). Hover one for details. Each is a module of its own (`cpu`,
+  VPN tunnels). Hover one for details; right click one for `htop` in a
+  terminal, or `nethogs` on the network ones (`monitor_command` and
+  `network_command` in the config). Each is a module of its own (`cpu`,
   `ram`, `temp`, `net-down`, `net-up`), so any of them can be removed.
 - **Tray** – StatusNotifier items with their menus.
 - **Keyboard layout** – click to switch (`us` / `lat` by default).
@@ -146,14 +148,15 @@ Volume and media keys work out of the box (through `wpctl` and `playerctl`).
   show the connection state.
 - **Clock** – an icon that shows no time on the panel. Click it for the date
   and the time, down to the second (`26th October 2026`, `1:32:33 pm`), and
-  for the notification history.
+  for what has no place of its own on the panel: a shortcut to the clipboard
+  history, and the notification history.
 - **Launcher** – **Super + Space** puts a search field in the middle of the
   focused monitor: type a few letters of an application's name (or of what
   it is, like "browser"), pick with Up/Down and start it with Enter. Escape
   or a click beside it closes it. Applications you start often come first.
   See `[launcher]` in the config.
 - **Clipboard history** – the panel keeps the texts you copy. **Ctrl + `**
-  lists them, newest first: type to search, Enter to copy one again,
+  (or the entry in the clock's popup) lists them, newest first: type to search, Enter to copy one again,
   Shift + Delete to forget one. Links show the title of their page, which
   Shift + Enter copies. Images, files and what password managers mark as
   secret are not kept. See `[clipboard]` in the config; `enabled = false`
@@ -171,7 +174,8 @@ Volume and media keys work out of the box (through `wpctl` and `playerctl`).
   password dialog with no other agent installed. It needs polkit itself,
   which practically every distribution has running. See `[polkit]` in the
   config; `enabled = false` leaves the job to another agent.
-- **Volume** – `Vol: 88%`. Scroll over it to change, click to mute. When it is
+- **Volume** – `Vol: 88%`. Scroll over it to change, click to mute, right
+  click for a mixer (`mixer_command`, `pwvucontrol` by default). When it is
   the last module, scrolling anywhere in the bottom-right corner (right of its
   left edge) changes the volume too. Uses the PulseAudio API, which PipeWire
   provides.

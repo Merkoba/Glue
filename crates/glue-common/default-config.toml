@@ -109,7 +109,7 @@ pointer_speed = 0.0
 #   workspace <prev|next|1..N>
 #   move-to-workspace <prev|next|1..N>     takes the focused window along
 #   move-to-output <prev|next>             move window to another monitor
-#   focus-next / focus-prev                cycle windows on the workspace
+#   focus-next / focus-prev                cycle windows on the workspace, last used first
 #   next-layout           cycle keyboard layout
 #   spawn <shell command>
 #   launcher              show (or hide) the application launcher
@@ -205,14 +205,15 @@ pinned = []
 volume_step = 1
 # Upper limit for the wheel, in percent (100 = no amplification).
 volume_max = 100
-# Command run when the volume indicator is middle-clicked ("" = nothing).
+# Command run when the volume indicator is right-clicked or middle-clicked
+# ("" = nothing): "pwvucontrol", "pavucontrol", "alacritty -e wiremix", ...
 # Left click toggles mute.
-mixer_command = ""
+mixer_command = "pwvucontrol"
 # Parts shown on the right side of the panel, in order. Remove entries to
 # hide them. Available: cpu, ram, temp, net-down, net-up, tray, layout,
 # wifi, bluetooth, clock, volume.
 # The clock shows no time on the panel; click it for the date and time,
-# and for the notification history.
+# a shortcut to the clipboard history, and the notification history.
 # cpu, ram, temp, net-down and net-up are the system monitors: CPU and
 # memory use in percent, CPU temperature in degrees Celsius, and the
 # download and upload rate in Mbps of the connection in use (the Wi-Fi or
@@ -232,6 +233,11 @@ modules = [
 ]
 # Seconds between two updates of the system monitors (1 to 60).
 monitor_interval = 3
+# Commands run when a system monitor is right-clicked ("" = nothing):
+# monitor_command for cpu, ram and temp, network_command for net-down and
+# net-up. Programs for a terminal need the terminal in front.
+monitor_command = "alacritty -e htop"
+network_command = "alacritty -e nethogs"
 # Briefly show the workspace numbers in the middle of the monitor when its
 # workspace changes.
 workspace_indicator = true

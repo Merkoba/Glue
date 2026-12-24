@@ -19,6 +19,7 @@ use crate::protocol::xkb_config::river_xkb_keymap_v1::RiverXkbKeymapV1;
 use glue_common::config::Color;
 use glue_common::SnapZone;
 use std::os::fd::OwnedFd;
+use std::time::Instant;
 use wayland_client::protocol::wl_buffer::WlBuffer;
 use wayland_client::protocol::wl_output::WlOutput;
 use wayland_client::protocol::wl_pointer::WlPointer;
@@ -260,6 +261,19 @@ impl Seat {
             b.destroy();
         }
     }
+}
+
+/// A run of `focus-next` / `focus-prev` in progress; see `Wm::cycle_focus`.
+pub struct FocusCycle {
+    /// The output whose windows are being cycled.
+    pub output: Id,
+    /// The windows in the order they are stepped through, frozen when the
+    /// cycle began: most recently focused first.
+    pub order: Vec<Id>,
+    /// Index in `order` of the window the cycle is on.
+    pub pos: usize,
+    /// When the last step was taken.
+    pub last: Instant,
 }
 
 pub struct WlSeatEntry {

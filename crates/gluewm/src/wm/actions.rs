@@ -1,9 +1,15 @@
 //! Actions: running queued `Action`s on the model, workspace and output
 //! navigation, and config reload.
 
-use super::{Id, Mode, Wm};
+use super::{FocusCycle, Id, Mode, Wm};
 use glue_common::ipc::Reply;
 use glue_common::{process, Action, Config, Direction};
+use std::time::{Duration, Instant};
+
+/// How long after a `focus-next` / `focus-prev` the next one still continues
+/// the same cycle. Bindings give no "modifier released" event to end a cycle
+/// on, as Alt+Tab traditionally does, so a pause ends it instead.
+const FOCUS_CYCLE_TIMEOUT: Duration = Duration::from_millis(1000);
 
 impl Wm {
     pub fn queue_action(&mut self, action: Action, window: Option<Id>) {
@@ -247,31 +253,99 @@ impl Wm {
         self.focus_and_raise(id);
     }
 
+    /// Step the focus through the windows of the current workspace in the
+    /// order they were last used, like a traditional Alt+Tab: steps taken in
+    /// quick succession walk one frozen list, so every window is reached.
+    /// After a pause (or any other focus change) the window the cycle
+    /// stopped on counts as the most recently used and the next step starts
+    /// over, which makes a single step toggle between the last two windows.
     fn cycle_focus(&mut self, step: i32) {
         let Some(out) = self.fallback_output() else {
             return;
         };
 
-        let mut ids: Vec<Id> = self
-            .windows
-            .iter()
-            .filter(|w| w.output == Some(out) && self.is_visible(w))
-            .map(|w| w.id)
-            .collect();
+        let now = Instant::now();
 
-        if ids.is_empty() {
-            return;
-        }
+        // A cycle only continues while the focus is still where it left it.
+        let ongoing = self.focus_cycle.take_if(|c| {
+            c.output == out
+                && now.duration_since(c.last) < FOCUS_CYCLE_TIMEOUT
+                && self.focus.is_some()
+                && c.order.get(c.pos).copied() == self.focus
+        });
 
-        ids.sort_unstable();
-        let n = ids.len() as i32;
+        let (order, pos) = match ongoing {
+            Some(c) => (c.order, Some(c.pos)),
+            None => {
+                self.end_focus_cycle();
+                let order = self.focus_cycle_order(out);
+                let pos = self
+                    .focus
+                    .and_then(|f| order.iter().position(|id| *id == f));
+                (order, pos)
+            }
+        };
 
-        let next = match self.focus.and_then(|f| ids.iter().position(|id| *id == f)) {
-            Some(pos) => (pos as i32 + step).rem_euclid(n) as usize,
+        let n = order.len() as i32;
+
+        // With no focused window to step from, start at either end.
+        let mut next = match pos {
+            Some(pos) => (pos as i32 + step).rem_euclid(n.max(1)),
+            None if step < 0 => n - 1,
             None => 0,
         };
 
-        self.focus_and_raise(ids[next]);
+        // Windows hidden since the cycle began are skipped.
+        for _ in 0..n {
+            if self.visible_id(order[next as usize]) {
+                break;
+            }
+
+            next = (next + step).rem_euclid(n);
+        }
+
+        let Some(id) = order.get(next as usize).copied() else {
+            return;
+        };
+
+        if !self.visible_id(id) {
+            return;
+        }
+
+        self.focus_silently(Some(id));
+        self.raise(id);
+
+        self.focus_cycle = Some(FocusCycle {
+            output: out,
+            order,
+            pos: next as usize,
+            last: now,
+        });
+    }
+
+    /// The visible windows of an output, most recently focused first.
+    fn focus_cycle_order(&self, out: Id) -> Vec<Id> {
+        let on_output = |id: Id| {
+            self.window(id)
+                .is_some_and(|w| w.output == Some(out) && self.is_visible(w))
+        };
+
+        let mut order: Vec<Id> = self
+            .focus_history
+            .iter()
+            .copied()
+            .filter(|id| on_output(*id))
+            .collect();
+
+        // Every window is focused when it opens, so none should be missing
+        // from the history; a cycle must still reach any that is.
+        for w in &self.windows {
+            if on_output(w.id) && !order.contains(&w.id) {
+                order.push(w.id);
+            }
+        }
+
+        order
     }
 
     pub fn reload_config(&mut self) {

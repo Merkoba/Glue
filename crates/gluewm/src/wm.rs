@@ -83,6 +83,12 @@ pub struct Wm {
     pub stack: Vec<Id>,
     pub stack_dirty: bool,
     pub focus: Option<Id>,
+    /// Window ids by how recently they were focused, most recent first.
+    /// Windows passed through by a focus cycle are not recorded, only the
+    /// one it ends on.
+    focus_history: Vec<Id>,
+    /// The focus cycle in progress, if any.
+    focus_cycle: Option<FocusCycle>,
     /// Focus moved since the last manage sequence; see `manage`.
     focus_changed: bool,
     pub active_output: Option<Id>,
@@ -140,6 +146,8 @@ impl Wm {
             stack: Vec::new(),
             stack_dirty: false,
             focus: None,
+            focus_history: Vec::new(),
+            focus_cycle: None,
             focus_changed: false,
             active_output: None,
             default_layer_output: None,
@@ -377,7 +385,12 @@ impl Wm {
             return;
         };
 
+        // Ended while the window it is on is still known, so that one is
+        // recorded as used even if it is the window going away.
+        self.end_focus_cycle();
+
         let w = self.windows.remove(pos);
+        self.focus_history.retain(|x| *x != id);
 
         if let Some(deco) = w.deco {
             deco.destroy();
@@ -418,6 +431,7 @@ impl Wm {
             self.focus = w.parent.filter(|p| self.visible_id(*p));
 
             if let Some(p) = self.focus {
+                self.touch_focus_history(p);
                 self.raise(p);
             }
 
@@ -481,6 +495,18 @@ impl Wm {
     /// Change the focused window. Always re-sends focus to river, which also
     /// takes keyboard focus back from a non-exclusive layer surface.
     pub fn set_focus(&mut self, id: Option<Id>) {
+        self.end_focus_cycle();
+
+        if let Some(id) = id {
+            self.touch_focus_history(id);
+        }
+
+        self.focus_silently(id);
+    }
+
+    /// `set_focus` without recording the window as used: the steps of a
+    /// focus cycle, which must not reorder the windows still to come.
+    fn focus_silently(&mut self, id: Option<Id>) {
         self.focus = id;
 
         if let Some(out) = id.and_then(|id| self.window(id)).and_then(|w| w.output) {
@@ -489,6 +515,29 @@ impl Wm {
 
         self.invalidate_focus();
         self.focus_changed = true;
+    }
+
+    /// Move a window to the front of the focus history.
+    fn touch_focus_history(&mut self, id: Id) {
+        if self.focus_history.first() == Some(&id) {
+            return;
+        }
+
+        self.focus_history.retain(|x| *x != id);
+        self.focus_history.insert(0, id);
+    }
+
+    /// End the focus cycle in progress, if any: the window it stopped on
+    /// becomes the most recently used one, the ones passed on the way keep
+    /// their place.
+    fn end_focus_cycle(&mut self) {
+        if self.focus_cycle.take().is_none() {
+            return;
+        }
+
+        if let Some(id) = self.focus {
+            self.touch_focus_history(id);
+        }
     }
 
     /// River renders a fullscreen window above everything else on its

@@ -8,9 +8,9 @@
 //! the value it shows changed.
 
 use crate::util::Signal;
-use glue_common::config;
-use gtk::glib;
+use glue_common::{config, process};
 use gtk::prelude::*;
+use gtk::{gdk, glib};
 use std::cell::{Cell, RefCell};
 use std::fs::{self, File};
 use std::os::unix::fs::FileExt;
@@ -95,6 +95,10 @@ pub struct Sysmon {
     pub changed: Signal,
     values: Cell<Readings>,
     sampler: RefCell<Sampler>,
+    /// What a right click runs on the cpu, ram and temp monitors.
+    monitor_command: String,
+    /// What a right click runs on the network monitors.
+    network_command: String,
 }
 
 impl Sysmon {
@@ -121,6 +125,8 @@ impl Sysmon {
             changed: Signal::default(),
             values: Cell::new(values),
             sampler: RefCell::new(sampler),
+            monitor_command: cfg.monitor_command.trim().to_string(),
+            network_command: cfg.network_command.trim().to_string(),
         });
 
         let weak = Rc::downgrade(&sysmon);
@@ -150,6 +156,15 @@ impl Sysmon {
 
     fn value(&self, metric: Metric) -> Option<u32> {
         self.values.get()[metric as usize]
+    }
+
+    /// The command a right click on the monitor of `metric` runs; empty for
+    /// none.
+    fn command(&self, metric: Metric) -> &str {
+        match metric {
+            Metric::Up | Metric::Down => &self.network_command,
+            Metric::Cpu | Metric::Ram | Metric::Temp => &self.monitor_command,
+        }
     }
 
     /// Tooltip text. Built when the pointer asks for it, never per sample.
@@ -204,6 +219,15 @@ pub fn view(sysmon: &Rc<Sysmon>, metric: Metric) -> gtk::Widget {
         tooltip.set_text(Some(&source.describe(metric)));
         true
     });
+
+    let command = sysmon.command(metric).to_string();
+
+    if !command.is_empty() {
+        let click = gtk::GestureClick::new();
+        click.set_button(gdk::BUTTON_SECONDARY);
+        click.connect_pressed(move |_, _, _, _| process::spawn_shell(&command));
+        row.add_controller(click);
+    }
 
     // Both weak: the signal lives in the sampler, and the label goes away
     // with its monitor.

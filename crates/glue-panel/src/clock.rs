@@ -1,10 +1,11 @@
 //! The clock module: an icon on the panel that shows no time itself; a click
-//! opens a popup with the date and the time, live down to the second, and
-//! below them the notification history.
+//! opens the panel's "more" popup: the date and the time, live down to the
+//! second, shortcuts to what has no place of its own on the panel (the
+//! clipboard history), and the notification history.
 
 use crate::notify_view::History;
 use crate::ui::{self, Indicator};
-use crate::Hub;
+use crate::{modules, Hub};
 use gtk::glib;
 use gtk::prelude::*;
 use std::cell::Cell;
@@ -45,12 +46,6 @@ pub fn clock(hub: &Rc<Hub>) -> gtk::Widget {
     ind.button.add_css_class("clock");
     ind.label.set_visible(false);
 
-    ind.button.set_tooltip_text(Some(if with_history {
-        "Date, time and notifications"
-    } else {
-        "Date and time"
-    }));
-
     ind.icon.set_icon_name(Some(ui::pick_icon(&[
         "preferences-system-time-symbolic",
         "clock-symbolic",
@@ -67,7 +62,19 @@ pub fn clock(hub: &Rc<Hub>) -> gtk::Widget {
     let date = gtk::Label::new(None);
     date.add_css_class("clock-date");
     content.append(&date);
+    let shortcuts = shortcuts(hub, &popover);
     let history = with_history.then(|| History::new(&hub.notify, &hub.wm));
+
+    ind.button
+        .set_tooltip_text(Some(if shortcuts.is_some() || with_history {
+            "Date, time and more"
+        } else {
+            "Date and time"
+        }));
+
+    if let Some(shortcuts) = &shortcuts {
+        content.append(shortcuts);
+    }
 
     if let Some(history) = &history {
         content.append(&history.widget);
@@ -122,6 +129,45 @@ pub fn clock(hub: &Rc<Hub>) -> gtk::Widget {
     ind.button.connect_clicked(move |_| clock.popover.popup());
 
     ind.button.upcast()
+}
+
+/// The rows of the popup that open other parts of the panel, which is only
+/// the clipboard history so far; `None` when there is nothing to open.
+fn shortcuts(hub: &Rc<Hub>, popover: &gtk::Popover) -> Option<gtk::Box> {
+    if !hub.cfg.clipboard.enabled {
+        return None;
+    }
+
+    let list = gtk::Box::new(gtk::Orientation::Vertical, 2);
+    list.add_css_class("more-shortcuts");
+    list.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+    let icon = ui::pick_icon(&["edit-paste-symbolic", "edit-copy-symbolic", "edit-paste"]);
+
+    // The keys that do the same, as config.toml spells them.
+    let keys = hub
+        .cfg
+        .bindings
+        .iter()
+        .find(|(_, action)| action.trim() == "clipboard")
+        .map_or("", |(keys, _)| keys.as_str());
+
+    let (button, line) = modules::applet_row(icon, "Clipboard history", keys, "", false);
+
+    // Weak, as the button is inside the popup.
+    let (weak, wm) = (popover.downgrade(), hub.wm.clone());
+
+    button.connect_clicked(move |_| {
+        if let Some(popover) = weak.upgrade() {
+            popover.popdown();
+        }
+
+        // By way of gluewm, like the key binding: the list comes up once
+        // the popup is out of its way.
+        wm.action("clipboard", None);
+    });
+
+    list.append(&line);
+    Some(list)
 }
 
 impl Clock {

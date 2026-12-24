@@ -6,8 +6,8 @@ use crate::network::{signal_icon, AccessPoint, Security};
 use crate::ui::{self, Indicator};
 use crate::Hub;
 use glue_common::process;
-use gtk::glib;
 use gtk::prelude::*;
+use gtk::{gdk, glib};
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -62,8 +62,13 @@ pub fn volume(hub: &Rc<Hub>) -> gtk::Widget {
         return ind.button.upcast();
     };
 
-    ind.button
-        .set_tooltip_text(Some("Scroll to change volume, click to mute"));
+    let mixer = hub.cfg.panel.mixer_command.clone();
+
+    ind.button.set_tooltip_text(Some(if mixer.is_empty() {
+        "Scroll to change volume, click to mute"
+    } else {
+        "Scroll to change volume, click to mute, right click for the mixer"
+    }));
 
     let update = {
         let audio = audio.clone();
@@ -93,13 +98,19 @@ pub fn volume(hub: &Rc<Hub>) -> gtk::Widget {
     ind.button
         .add_controller(volume_scroll(hub, &audio, || true));
 
-    let mixer = hub.cfg.panel.mixer_command.clone();
+    // Right click, and middle click as it used to be.
+    let mixer_buttons = if mixer.is_empty() {
+        &[][..]
+    } else {
+        &[gdk::BUTTON_SECONDARY, gdk::BUTTON_MIDDLE][..]
+    };
 
-    if !mixer.is_empty() {
-        let middle = gtk::GestureClick::new();
-        middle.set_button(2);
-        middle.connect_pressed(move |_, _, _, _| process::spawn_shell(&mixer));
-        ind.button.add_controller(middle);
+    for &button in mixer_buttons {
+        let mixer = mixer.clone();
+        let click = gtk::GestureClick::new();
+        click.set_button(button);
+        click.connect_pressed(move |_, _, _, _| process::spawn_shell(&mixer));
+        ind.button.add_controller(click);
     }
 
     ind.button.upcast()
@@ -190,7 +201,15 @@ fn info_label(text: &str, class: &str) -> gtk::Label {
 }
 
 /// One line in an applet list: icon, name, status text, optional extras.
-fn applet_row(icon: &str, name: &str, status: &str, strong: bool) -> (gtk::Button, gtk::Box) {
+/// `action` names what a click does ("Connect"); it shows in place of the
+/// status while the pointer is over the row. Empty for none.
+pub(crate) fn applet_row(
+    icon: &str,
+    name: &str,
+    status: &str,
+    action: &str,
+    strong: bool,
+) -> (gtk::Button, gtk::Box) {
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
     let image = gtk::Image::from_icon_name(icon);
     image.set_pixel_size(22);
@@ -206,17 +225,31 @@ fn applet_row(icon: &str, name: &str, status: &str, strong: bool) -> (gtk::Butto
     }
 
     row.append(&label);
-
-    if !status.is_empty() {
-        let s = gtk::Label::new(Some(status));
-        s.add_css_class("row-status");
-        row.append(&s);
-    }
-
     let button = gtk::Button::new();
-    button.set_child(Some(&row));
     button.add_css_class("flat");
     button.add_css_class("applet-row");
+
+    // The status and the action share one cell, so the row is as wide as the
+    // longer of the two and nothing moves when the stylesheet swaps them.
+    let end = gtk::Grid::new();
+    end.set_valign(gtk::Align::Center);
+
+    for (text, class) in [(status, "row-status"), (action, "row-action")] {
+        if !text.is_empty() {
+            let l = gtk::Label::new(Some(text));
+            l.set_halign(gtk::Align::End);
+            l.set_valign(gtk::Align::Center);
+            l.add_css_class(class);
+            end.attach(&l, 0, 0, 1, 1);
+        }
+    }
+
+    if !status.is_empty() || !action.is_empty() {
+        row.append(&end);
+    }
+
+    ui::set_class(&button, "has-action", !action.is_empty());
+    button.set_child(Some(&row));
     button.set_hexpand(true);
     let line = gtk::Box::new(gtk::Orientation::Horizontal, 4);
     line.append(&button);
@@ -266,6 +299,7 @@ fn forget_button(tooltip: &str) -> gtk::Button {
 
     b.add_css_class("flat");
     b.add_css_class("row-extra");
+    b.add_css_class("danger");
     b.set_tooltip_text(Some(tooltip));
     b
 }
@@ -389,15 +423,18 @@ impl WifiApplet {
                 ""
             };
 
-            let (button, line) = applet_row(signal_icon(ap.strength), &ap.ssid, status, ap.active);
+            let action = if ap.active { "Disconnect" } else { "Connect" };
+
+            let (button, line) = applet_row(
+                signal_icon(ap.strength),
+                &ap.ssid,
+                status,
+                action,
+                ap.active,
+            );
+
             let (this, a) = (self.clone(), ap.clone());
             button.connect_clicked(move |_| this.activate(&a));
-
-            button.set_tooltip_text(Some(if ap.active {
-                "Click to disconnect"
-            } else {
-                "Click to connect"
-            }));
 
             if ap.known.is_some() {
                 let forget = forget_button("Forget this network and its password");
@@ -608,16 +645,24 @@ pub fn bluetooth(hub: &Rc<Hub>) -> gtk::Widget {
                     ""
                 };
 
-                let (button, line) =
-                    applet_row(&device_icon(device), &device.name, status, device.connected);
-
-                button.set_tooltip_text(Some(if device.connected {
-                    "Click to disconnect"
+                // Clicks do nothing while the device is busy.
+                let action = if bt.is_busy(&device.path) {
+                    ""
+                } else if device.connected {
+                    "Disconnect"
                 } else if device.paired {
-                    "Click to connect"
+                    "Connect"
                 } else {
-                    "Click to pair and connect"
-                }));
+                    "Pair"
+                };
+
+                let (button, line) = applet_row(
+                    &device_icon(device),
+                    &device.name,
+                    status,
+                    action,
+                    device.connected,
+                );
 
                 let (b, d) = (bt.clone(), device.clone());
                 button.connect_clicked(move |_| b.toggle(&d));

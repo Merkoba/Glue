@@ -88,8 +88,7 @@ popover.glue-menu button, popover.glue-applet button.flat {
   font-weight: normal;
 }
 button.menu-item { padding: 10px 16px 10px 14px; border-radius: 8px; }
-button.menu-item:hover, button.applet-row:hover, .row-extra:hover,
-.media-button:hover, .workspace-button:hover { background-color: @FG_10@; }
+button.menu-item:hover, .media-button:hover, .workspace-button:hover { background-color: @FG_10@; }
 button.menu-item:disabled { opacity: 0.45; }
 .menu-header { padding: 10px 14px 4px 14px; font-weight: bold; }
 popover.glue-menu separator, popover.glue-applet separator {
@@ -108,12 +107,42 @@ button.applet-row { padding: 11px 12px; border-radius: 8px; }
 .strong { font-weight: bold; }
 .row-status { opacity: 0.6; font-size: @FONT_SMALL@px; }
 popover.glue-applet button.row-extra { min-width: 44px; min-height: 44px; padding: 0; border-radius: 8px; opacity: 0.75; }
+/* What the pointer is over lights up, and darkens while pressed. These name
+   the popup so that they outweigh the reset of flat buttons above. */
+popover.glue-applet button.applet-row,
+popover.glue-applet button.row-extra,
+popover.glue-applet button.notify-close {
+  transition: background-color 120ms ease-out, opacity 120ms ease-out, color 120ms ease-out;
+}
+popover.glue-applet button.applet-row:hover,
+popover.glue-applet button.row-extra:hover,
+popover.glue-applet button.notify-close:hover { background-color: @FG_10@; opacity: 1; }
+popover.glue-applet button.applet-row:active,
+popover.glue-applet button.row-extra:active,
+popover.glue-applet button.notify-close:active { background-color: @FG_18@; }
+popover.glue-applet button.row-extra.danger:hover { background-color: rgba(255, 123, 114, 0.16); color: #ff7b72; }
+popover.glue-applet button.row-extra.danger:active { background-color: rgba(255, 123, 114, 0.30); }
+/* What a click on the row does, as a pill that takes the place of the
+   status text while the pointer is over the row. */
+.row-status, .row-action { transition: opacity 120ms ease-out, background-color 120ms ease-out; }
+.row-action {
+  opacity: 0;
+  padding: 3px 12px;
+  border-radius: 999px;
+  background-color: @ACCENT_30@;
+  font-size: @FONT_SMALL@px;
+  font-weight: 500;
+}
+button.applet-row.has-action:hover .row-status { opacity: 0; }
+button.applet-row:hover .row-action { opacity: 1; }
+button.applet-row:active .row-action { background-color: @ACCENT@; }
 .applet-note { opacity: 0.65; padding: 6px 4px; }
 .applet-error { color: #ff7b72; padding: 6px 4px; }
 
 /* Clock popup; tabular digits keep it from changing width every second. */
 .clock-time { font-size: @FONT_HUGE@px; font-weight: bold; font-feature-settings: "tnum"; padding: 0 12px; }
 .clock-date { opacity: 0.75; padding: 0 12px 2px 12px; }
+.more-shortcuts { margin-top: 8px; }
 
 /* Notifications: the popups, and the history in the clock popup */
 window.glue-notify { background: transparent; font-size: @FONT@px; color: @FG@; }
@@ -252,6 +281,7 @@ pub fn css(cfg: &Config) -> String {
         .replace("@FG_08@", &alpha(fg, 0.08))
         .replace("@FG_10@", &alpha(fg, 0.10))
         .replace("@FG_12@", &alpha(fg, 0.12))
+        .replace("@FG_18@", &alpha(fg, 0.18))
         .replace("@FG_35@", &alpha(fg, 0.35))
         .replace("@FG@", &fg.css())
         .replace("@ACCENT_22@", &alpha(accent, 0.22))

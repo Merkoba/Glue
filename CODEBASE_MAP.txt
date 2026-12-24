@@ -71,8 +71,8 @@ crates/glue-panel
                              setting the clipboard
   src/clipboard_view.rs      clipboard history: a picker over the copied texts
   src/modules.rs             right-side indicators: keyboard layout, Wi-Fi, Bluetooth, volume (+ popups)
-  src/clock.rs               clock module: icon on the panel, popup with live date and time, hosts the
-                             notification history
+  src/clock.rs               clock module: icon on the panel, "more" popup with live date and time, shortcuts
+                             (clipboard history), hosts the notification history
   src/notify.rs              org.freedesktop.Notifications server (D-Bus), popups that are up, history,
                              do-not-disturb, body markup
   src/notify_view.rs         notification popups (overlay layer surface on the focused monitor) and the
@@ -103,7 +103,8 @@ IPC  (JSON lines over $XDG_RUNTIME_DIR/glue-$WAYLAND_DISPLAY.sock or $GLUE_SOCKE
 
 ACTIONS  (grammar: glue-common/src/action.rs; execution: Wm::run_action in gluewm/src/wm/actions.rs)
   sources         key bindings + mouse bindings ([bindings], [mouse] via wm/manage.rs manage_seats),
-                  gluectl, glue-panel (taskbar.rs window menu/clicks, modules.rs layout button),
+                  gluectl, glue-panel (taskbar.rs window menu/clicks, modules.rs layout button,
+                  clock.rs shortcuts),
                   title bar buttons and double click (gluewm deco.rs)
 
 FLOWS
@@ -120,9 +121,9 @@ FLOWS
                       wmclient.rs -> launcher_view.rs (toggle) -> picker.rs, launcher.rs ranking over apps.rs
                       -> spawn
   clipboard           a program copies -> river (ext-data-control) -> clipboard_watch.rs -> clipboard.rs history;
-                      key binding / gluectl -> `clipboard` action (wm/actions.rs) -> IPC clipboard reply ->
-                      wmclient.rs -> clipboard_view.rs (toggle) -> picker.rs; a pick -> clipboard.rs ->
-                      clipboard_watch.rs -> river
+                      key binding / gluectl / clock.rs shortcut -> `clipboard` action (wm/actions.rs) ->
+                      IPC clipboard reply -> wmclient.rs -> clipboard_view.rs (toggle) -> picker.rs;
+                      a pick -> clipboard.rs -> clipboard_watch.rs -> river
   authentication      program -> polkitd -> D-Bus BeginAuthentication -> polkit.rs -> polkit_view.rs dialog ->
                       polkit.rs Helper -> polkit-agent-helper-1 (socket or setuid), which answers polkitd
   session             glue-session -> river -> glue-session --inner -> gluewm + glue-panel (restarted on exit)

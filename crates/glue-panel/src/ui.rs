@@ -12,7 +12,54 @@ pub fn popover(parent: &impl IsA<gtk::Widget>, class: &str) -> gtk::Popover {
     popover.set_has_arrow(false);
     popover.set_position(gtk::PositionType::Top);
     popover.add_css_class(class);
+    popover.connect_closed(pass_click);
     popover
+}
+
+/// Hand the click that closed `popover` on to the panel button it landed on,
+/// so that clicking another indicator while a popup is open opens that one
+/// instead of only closing this one.
+///
+/// A press outside of a popup closes it and goes no further: GDK swallows it
+/// before any widget sees it. This runs while that press is being handled,
+/// so the pointer still reports the left button as held, which is what tells
+/// such a close apart from every other one.
+fn pass_click(popover: &gtk::Popover) {
+    let Some(owner) = popover.parent() else {
+        return;
+    };
+
+    let Some(native) = owner.native() else {
+        return;
+    };
+
+    let pointer = WidgetExt::display(&owner)
+        .default_seat()
+        .and_then(|seat| seat.pointer());
+
+    // `None` when the pointer is not over the panel itself.
+    let Some((x, y, held)) = pointer.and_then(|p| native.surface()?.device_position(&p)) else {
+        return;
+    };
+
+    if !held.contains(gdk::ModifierType::BUTTON1_MASK) {
+        return;
+    }
+
+    let (dx, dy) = native.surface_transform();
+
+    let target = native
+        .pick(x - dx, y - dy, gtk::PickFlags::DEFAULT)
+        .and_then(|w| w.ancestor(gtk::Button::static_type()))
+        .and_downcast::<gtk::Button>();
+
+    // A click on the popup's own button is the way to close it.
+    let Some(button) = target.filter(|b| b.upcast_ref::<gtk::Widget>() != &owner) else {
+        return;
+    };
+
+    // Once GTK is done with the popdown.
+    gtk::glib::idle_add_local_once(move || button.emit_clicked());
 }
 
 /// Turn a window into an undecorated layer surface. `name` is both its CSS
