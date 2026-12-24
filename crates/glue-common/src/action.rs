@@ -100,6 +100,8 @@ pub enum Action {
     NextLayout,
     Layout(u32),
     Spawn(String),
+    /// Show the panel's application launcher, or hide it when it is up.
+    Launcher,
     Reload,
     Exit,
 }
@@ -158,6 +160,7 @@ impl Action {
                     Ok(Action::Spawn(arg.to_string()))
                 }
             }
+            "launcher" => no_arg(Action::Launcher),
             "reload" => no_arg(Action::Reload),
             "exit" => no_arg(Action::Exit),
             other => Err(format!("unknown action '{other}'")),
@@ -191,6 +194,7 @@ mod tests {
             Ok(Action::Spawn("rofi -show drun".into()))
         );
 
+        assert_eq!(Action::parse("launcher"), Ok(Action::Launcher));
         assert_eq!(Action::parse("layout 1"), Ok(Action::Layout(0)));
         assert!(Action::parse("layout 0").is_err());
         assert!(Action::parse("workspace 0").is_err());

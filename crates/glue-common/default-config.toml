@@ -112,6 +112,7 @@ pointer_speed = 0.0
 #   focus-next / focus-prev                cycle windows on the workspace
 #   next-layout           cycle keyboard layout
 #   spawn <shell command>
+#   launcher              show (or hide) the application launcher
 #   reload                re-read config.toml
 #   exit                  end the session
 #   none                  do nothing (unbinds a default)
@@ -147,7 +148,7 @@ pointer_speed = 0.0
 "Alt+Shift+Tab" = "focus-prev"
 
 # Programs.
-"Super+space" = "spawn rofi -show drun -show-icons"
+"Super+space" = "launcher"
 "Super+Return" = "spawn alacritty"
 
 # Screenshots.
@@ -238,6 +239,19 @@ accent = "#4c9df3"
 # Panel background and text colors.
 background = "#17191d"
 foreground = "#e8eaed"
+
+[launcher]
+# The application launcher of the `launcher` action (Super+space): type to
+# search the installed applications, Up/Down to choose, Enter to start,
+# Escape to leave. The applications started most often come first.
+# Width in pixels.
+width = 640
+# Applications shown at once; the list scrolls beyond that.
+rows = 8
+# Command that runs the programs that need a terminal (htop, vim, ...).
+# The program's own command is added at its end: "alacritty -e", "foot",
+# "kitty", "xterm -e", "gnome-terminal --", ...
+terminal = "alacritty -e"
 
 [notifications]
 # Show the notifications applications send (the panel is the session's

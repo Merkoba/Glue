@@ -19,7 +19,7 @@ font_size = 19
   a **Config** warning whose tooltip names the problem. Logs say the same.
 - Apply changes: `gluectl reload` or **Super + Shift + R** for the window
   manager and the desktop (`[desktop]`: wallpapers, color). Panel settings
-  (`[panel]`) need a panel restart: `pkill glue-panel` (the session starts
+  (`[panel]`, `[launcher]`) need a panel restart: `pkill glue-panel` (the session starts
   it again).
 
 Colors are written `"#rrggbb"` or `"#rrggbbaa"` (the last pair is opacity).
@@ -136,6 +136,7 @@ its keys to `"none"`.
 | `activate` | Show and focus a window (used with `gluectl -w ID`). |
 | `next-layout`, `layout N` | Switch keyboard layout. |
 | `spawn <command>` | Run a shell command. |
+| `launcher` | Show the panel's application launcher, or hide it when it is up. See [`[launcher]`](#launcher). |
 | `reload` | Re-read `config.toml`. |
 | `exit` | End the session. |
 | `none` | Nothing (removes a default binding). |
@@ -157,7 +158,7 @@ its keys to `"none"`.
 | Super + a | `toggle-above` |
 | Super + s | `toggle-sticky` |
 | Alt + Tab / Alt + Shift + Tab | `focus-next` / `focus-prev` |
-| Super + space | `spawn rofi -show drun -show-icons` |
+| Super + space | `launcher` |
 | Super + Return | `spawn alacritty` |
 | Print | `spawn jabo region` (screenshot of a region) |
 | Ctrl + Print | `spawn jabo window` (screenshot of a window) |
@@ -206,6 +207,43 @@ such as Tailscale are not counted), and show `–` while offline. Hover a
 monitor for details (interface, memory in GiB, sensor). `temp` hides itself
 when no CPU temperature sensor is found. Without any of them in `modules`
 nothing is sampled at all.
+
+## `[launcher]`
+
+The `launcher` action (**Super + space**) shows glue-panel's application
+launcher on the focused monitor: a search field over the list of installed
+applications.
+
+| Key        | Default          | Meaning |
+|------------|------------------|---------|
+| `width`    | `640`            | Width in pixels (320 to 2000). |
+| `rows`     | `8`              | Applications shown at once (1 to 30); the list scrolls beyond that. |
+| `terminal` | `"alacritty -e"` | Command that runs the programs that need a terminal (`Terminal=true` in their desktop file: htop, vim, ...). The program's own command is added at its end, so write it the way your terminal takes one: `"foot"`, `"kitty"`, `"xterm -e"`, `"gnome-terminal --"`. Also used for such programs when pinned to the taskbar. |
+
+| Keys | Effect |
+|------|--------|
+| typing | Search. Every word has to be found in the application's name, in what kind of program it is ("browser"), in its keywords or in the name of its program. Initials work too (`vsc` finds Visual Studio Code). |
+| Down / Up, Tab / Shift + Tab, Ctrl + N / P, Ctrl + J / K | Next / previous application. |
+| Page Down / Page Up | A page further / back. |
+| Enter, or a click on an application | Start it. |
+| Escape, a click beside the launcher, or the `launcher` action again | Close it. |
+
+With nothing typed, all applications are listed: the ones started most often
+from the launcher first, the rest by name. While searching, a better match
+comes first, and among matches that are about as good, the one started more
+often. The counts are kept in `~/.local/state/glue/launcher-usage`; delete
+the file to start over.
+
+The list is what application menus of other desktops show: desktop files in
+`applications/` under `$XDG_DATA_HOME` and `$XDG_DATA_DIRS`, without the
+entries marked `NoDisplay` or `Hidden`, the ones meant for other desktops
+(`OnlyShowIn`, `NotShowIn`; glue's name is `glue`) and the ones whose
+`TryExec` program is not installed. Newly installed applications are there
+the next time the launcher opens.
+
+The launcher needs the panel running. To use another one, bind the keys to
+it instead: `"Super+space" = "spawn rofi -show drun"`. Like the rest of the
+panel, this section is read when the panel starts.
 
 ## `[notifications]`
 
@@ -287,7 +325,7 @@ a wallpaper needs no panel restart.
 there wins. Useful selectors: `window.glue-panel`, `button.task`,
 `button.task.active`, `button.indicator`, `button.indicator.volume`,
 `button.indicator.clock`, `.clock-time`, `.clock-date`, `button.tray-item`, `popover.glue-menu`, `popover.glue-applet`,
-`window.glue-desktop`, `window.glue-dialog`, `.dialog-box`, `window.glue-notify`, `.notify-card`, `.notify-card.critical`, `.notify-summary`,
+`window.glue-desktop`, `window.glue-dialog`, `.dialog-box`, `window.glue-launcher` (the dimmed backdrop), `.launcher-box`, `.launcher-entry`, `.launcher-row`, `.launcher-name`, `.launcher-about`, `window.glue-notify`, `.notify-card`, `.notify-card.critical`, `.notify-summary`,
 `.notify-body`, `.notify-row`.
 
 ---
@@ -299,6 +337,7 @@ there wins. Useful selectors: `window.glue-panel`, `button.task`,
 | `~/.config/glue/config.toml` | Your settings. |
 | `~/.config/glue/panel.css` | Optional extra panel CSS. |
 | `~/.local/state/glue/pinned` | Pinned applications, written by the panel. |
+| `~/.local/state/glue/launcher-usage` | How often each application was started from the launcher, written by the panel. |
 | `~/.local/state/glue/*.log` | Logs of river, gluewm and glue-panel (previous session in `*.log.old`). |
 | `$XDG_RUNTIME_DIR/glue-$WAYLAND_DISPLAY.sock` | IPC socket of gluewm. |
 

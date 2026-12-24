@@ -17,6 +17,16 @@ pub struct WmClient {
     state: RefCell<Rc<State>>,
     connected: Cell<bool>,
     pub changed: Signal,
+    /// The `launcher` action ran: the launcher is to show, or to go.
+    pub launcher: Signal,
+}
+
+/// What the connection to gluewm brings.
+enum Update {
+    State(State),
+    Launcher,
+    /// The connection is gone.
+    Lost,
 }
 
 /// Connector name ("eDP-1") of a monitor, which is how gluewm's outputs are
@@ -46,9 +56,9 @@ pub fn focused_monitor(wm: &WmClient) -> Option<gdk::Monitor> {
         .find(|m| connector_of(m).as_deref() == Some(name.as_str()))
 }
 
-/// Forward every state gluewm announces, and `None` whenever the connection
-/// to it is lost, reconnecting for as long as the receiver exists.
-fn subscription_thread(tx: async_channel::Sender<Option<State>>) {
+/// Forward what gluewm announces, and tell whenever the connection to it is
+/// lost, reconnecting for as long as the receiver exists.
+fn subscription_thread(tx: async_channel::Sender<Update>) {
     loop {
         if let Ok(mut stream) = UnixStream::connect(ipc::socket_path()) {
             let subscribed =
@@ -58,15 +68,19 @@ fn subscription_thread(tx: async_channel::Sender<Option<State>>) {
                 for line in BufReader::new(stream).lines() {
                     let Ok(line) = line else { break };
 
-                    if let Ok(Reply::State(state)) = serde_json::from_str::<Reply>(&line) {
-                        if tx.send_blocking(Some(state)).is_err() {
-                            return;
-                        }
+                    let update = match serde_json::from_str::<Reply>(&line) {
+                        Ok(Reply::State(state)) => Update::State(state),
+                        Ok(Reply::Launcher) => Update::Launcher,
+                        _ => continue,
+                    };
+
+                    if tx.send_blocking(update).is_err() {
+                        return;
                     }
                 }
             }
 
-            if tx.send_blocking(None).is_err() {
+            if tx.send_blocking(Update::Lost).is_err() {
                 return;
             }
         }
@@ -82,6 +96,7 @@ impl WmClient {
             state: RefCell::new(Rc::new(State::default())),
             connected: Cell::new(false),
             changed: Signal::default(),
+            launcher: Signal::default(),
         });
 
         let (tx, rx) = async_channel::unbounded();
@@ -97,11 +112,15 @@ impl WmClient {
                 let Some(client) = weak.upgrade() else { break };
 
                 match update {
-                    Some(state) => {
+                    Update::State(state) => {
                         client.connected.set(true);
                         *client.state.borrow_mut() = Rc::new(state);
                     }
-                    None => client.connected.set(false),
+                    Update::Lost => client.connected.set(false),
+                    Update::Launcher => {
+                        client.launcher.emit();
+                        continue;
+                    }
                 }
 
                 client.changed.emit();

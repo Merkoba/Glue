@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::time::Instant;
+use std::time::{Instant, SystemTime};
 
 #[derive(Debug, Clone)]
 pub struct DesktopAction {
@@ -19,9 +19,55 @@ pub struct App {
     pub id: String,
     pub name: String,
     pub icon: String,
+    /// The command that starts it, ready to run.
     pub exec: String,
     pub wm_class: String,
     pub actions: Vec<DesktopAction>,
+    /// What kind of program it is ("Web Browser"); may be empty.
+    pub generic_name: String,
+    /// What it is for, in a sentence; may be empty.
+    pub comment: String,
+    /// More words it is found by.
+    pub keywords: Vec<String>,
+    /// File name of the program it starts.
+    pub program: String,
+    /// Whether application menus show it. The others are still known, so
+    /// that their windows get a name and an icon.
+    pub listed: bool,
+}
+
+/// What reading a .desktop file depends on besides the file itself.
+struct Context {
+    /// Command that programs for a terminal are run with; may be empty.
+    terminal: String,
+    /// The names this desktop goes by (`$XDG_CURRENT_DESKTOP`).
+    desktops: Vec<String>,
+}
+
+impl Context {
+    fn new(terminal: &str) -> Context {
+        let desktops = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
+
+        Context {
+            terminal: terminal.trim().to_string(),
+            desktops: desktops
+                .split(':')
+                .filter(|d| !d.is_empty())
+                .map(String::from)
+                .collect(),
+        }
+    }
+
+    /// The command to run for an `Exec` line.
+    fn command(&self, exec: &str, in_terminal: bool) -> String {
+        let exec = strip_field_codes(exec);
+
+        if in_terminal && !exec.is_empty() && !self.terminal.is_empty() {
+            format!("{} {exec}", self.terminal)
+        } else {
+            exec
+        }
+    }
 }
 
 impl App {
@@ -50,9 +96,59 @@ fn strip_field_codes(exec: &str) -> String {
     out.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// The main group of a .desktop file.
+const GROUP: &str = "Desktop Entry";
+
+/// Whether `program` can be run: an executable file, looked for in `$PATH`
+/// unless it is given with its directory.
+fn is_runnable(program: &str) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+
+    let executable = |path: &Path| {
+        path.metadata()
+            .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+    };
+
+    if program.contains('/') {
+        return executable(Path::new(program));
+    }
+
+    std::env::var_os("PATH")
+        .is_some_and(|path| std::env::split_paths(&path).any(|dir| executable(&dir.join(program))))
+}
+
+/// Whether application menus are to show an entry, going by the keys of the
+/// Desktop Entry spec that hide one.
+fn is_listed(kf: &glib::KeyFile, desktops: &[String]) -> bool {
+    let flag = |key: &str| kf.boolean(GROUP, key).unwrap_or(false);
+
+    if flag("NoDisplay") || flag("Hidden") {
+        return false;
+    }
+
+    // Whether the list in `key` names this desktop; `None` without the key.
+    let names_us = |key: &str| {
+        let list = kf.string_list(GROUP, key).ok()?;
+
+        Some(
+            list.iter()
+                .any(|d| desktops.iter().any(|own| own == d.as_str())),
+        )
+    };
+
+    if names_us("OnlyShowIn") == Some(false) || names_us("NotShowIn") == Some(true) {
+        return false;
+    }
+
+    // An entry can name a program that tells whether it is installed at all.
+    match kf.string(GROUP, "TryExec") {
+        Ok(program) if !program.is_empty() => is_runnable(&program),
+        _ => true,
+    }
+}
+
 /// Read one .desktop file; `None` unless it describes an application.
-fn parse_desktop_file(path: &Path, id: &str) -> Option<App> {
-    const GROUP: &str = "Desktop Entry";
+fn parse_desktop_file(path: &Path, id: &str, context: &Context) -> Option<App> {
     let kf = glib::KeyFile::new();
     kf.load_from_file(path, glib::KeyFileFlags::NONE).ok()?;
 
@@ -60,9 +156,27 @@ fn parse_desktop_file(path: &Path, id: &str) -> Option<App> {
         return None;
     }
 
-    let exec = kf
-        .string(GROUP, "Exec")
-        .map(|s| strip_field_codes(&s))
+    let in_terminal = kf.boolean(GROUP, "Terminal").unwrap_or(false);
+    let raw_exec = kf.string(GROUP, "Exec").unwrap_or_default();
+    let exec = context.command(&raw_exec, in_terminal);
+
+    // Optional text in the user's language.
+    let text = |key: &str| {
+        kf.locale_string(GROUP, key, None)
+            .map(|s| s.to_string())
+            .unwrap_or_default()
+    };
+
+    let program = strip_field_codes(&raw_exec)
+        .split_whitespace()
+        .next()
+        .and_then(|first| first.rsplit('/').next())
+        .unwrap_or_default()
+        .to_string();
+
+    let keywords = kf
+        .locale_string_list(GROUP, "Keywords", None)
+        .map(|list| list.iter().map(|k| k.as_str().to_string()).collect())
         .unwrap_or_default();
 
     let mut actions = Vec::new();
@@ -76,7 +190,7 @@ fn parse_desktop_file(path: &Path, id: &str) -> Option<App> {
             if let (Ok(name), Ok(exec)) = (name, exec) {
                 actions.push(DesktopAction {
                     name: name.to_string(),
-                    exec: strip_field_codes(&exec),
+                    exec: context.command(&exec, in_terminal),
                 });
             }
         }
@@ -92,12 +206,17 @@ fn parse_desktop_file(path: &Path, id: &str) -> Option<App> {
             .string(GROUP, "Icon")
             .map(|s| s.to_string())
             .unwrap_or_default(),
-        exec,
         wm_class: kf
             .string(GROUP, "StartupWMClass")
             .map(|s| s.to_string())
             .unwrap_or_default(),
         actions,
+        generic_name: text("GenericName"),
+        comment: text("Comment"),
+        keywords,
+        program,
+        listed: !exec.is_empty() && is_listed(&kf, &context.desktops),
+        exec,
     })
 }
 
@@ -123,7 +242,13 @@ fn application_dirs() -> Vec<PathBuf> {
 }
 
 /// Add the applications found in `dir` and its sub directories to `out`.
-fn scan_dir(dir: &Path, prefix: &str, out: &mut HashMap<String, Rc<App>>, depth: u32) {
+fn scan_dir(
+    dir: &Path,
+    prefix: &str,
+    out: &mut HashMap<String, Rc<App>>,
+    depth: u32,
+    context: &Context,
+) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
@@ -138,14 +263,14 @@ fn scan_dir(dir: &Path, prefix: &str, out: &mut HashMap<String, Rc<App>>, depth:
         if path.is_dir() {
             // Sub directories become part of the id: kde/foo.desktop -> kde-foo.
             if depth < 3 {
-                scan_dir(&path, &format!("{prefix}{name}-"), out, depth + 1);
+                scan_dir(&path, &format!("{prefix}{name}-"), out, depth + 1, context);
             }
         } else if let Some(stem) = name.strip_suffix(".desktop") {
             let id = format!("{prefix}{stem}");
 
             // Earlier directories take precedence, as the spec says.
             if let std::collections::hash_map::Entry::Vacant(slot) = out.entry(id) {
-                if let Some(app) = parse_desktop_file(&path, slot.key()) {
+                if let Some(app) = parse_desktop_file(&path, slot.key(), context) {
                     slot.insert(Rc::new(app));
                 }
             }
@@ -156,25 +281,49 @@ fn scan_dir(dir: &Path, prefix: &str, out: &mut HashMap<String, Rc<App>>, depth:
 struct Index {
     apps: HashMap<String, Rc<App>>,
     scanned: Instant,
+    /// What the directories looked like when they were read.
+    stamp: Stamp,
     /// app_id -> desktop id, including negative results.
     resolved: HashMap<String, Option<String>>,
 }
 
-fn build_index() -> Index {
-    let mut apps = HashMap::new();
+/// Where each of the application directories really is, and when it last
+/// changed.
+type Stamp = Vec<(PathBuf, Option<SystemTime>)>;
 
-    for dir in application_dirs() {
-        scan_dir(&dir, "", &mut apps, 0);
+/// What the application directories look like now. It differs from an
+/// earlier one when applications were installed or removed: the files of a
+/// directory changed, or (Nix profiles) a link now leads to another one.
+/// Sub directories are not looked into.
+fn stamp(dirs: &[PathBuf]) -> Stamp {
+    dirs.iter()
+        .map(|dir| {
+            let real = dir.canonicalize().unwrap_or_else(|_| dir.clone());
+            let changed = real.metadata().and_then(|m| m.modified()).ok();
+            (real, changed)
+        })
+        .collect()
+}
+
+fn build_index(context: &Context) -> Index {
+    let mut apps = HashMap::new();
+    let dirs = application_dirs();
+    let stamp = stamp(&dirs);
+
+    for dir in &dirs {
+        scan_dir(dir, "", &mut apps, 0, context);
     }
 
     Index {
         apps,
         scanned: Instant::now(),
+        stamp,
         resolved: HashMap::new(),
     }
 }
 
 pub struct Apps {
+    context: Context,
     index: RefCell<Index>,
     pinned: RefCell<Vec<String>>,
     pub pinned_changed: crate::util::Signal,
@@ -185,7 +334,8 @@ fn pinned_path() -> PathBuf {
 }
 
 impl Apps {
-    pub fn new(default_pinned: &[String]) -> Rc<Apps> {
+    /// `terminal` is the command that programs for a terminal are run with.
+    pub fn new(default_pinned: &[String], terminal: &str) -> Rc<Apps> {
         let pinned = match std::fs::read_to_string(pinned_path()) {
             Ok(text) => text
                 .lines()
@@ -196,8 +346,11 @@ impl Apps {
             Err(_) => default_pinned.to_vec(),
         };
 
+        let context = Context::new(terminal);
+
         Rc::new(Apps {
-            index: RefCell::new(build_index()),
+            index: RefCell::new(build_index(&context)),
+            context,
             pinned: RefCell::new(pinned),
             pinned_changed: Default::default(),
         })
@@ -205,6 +358,22 @@ impl Apps {
 
     pub fn by_id(&self, id: &str) -> Option<Rc<App>> {
         self.index.borrow().apps.get(id).cloned()
+    }
+
+    /// Read the applications again if some were installed or removed.
+    pub fn refresh(&self) {
+        let now = stamp(&application_dirs());
+        let mut index = self.index.borrow_mut();
+
+        if index.stamp != now {
+            *index = build_index(&self.context);
+        }
+    }
+
+    /// The applications that application menus show, in no particular order.
+    pub fn listed(&self) -> Vec<Rc<App>> {
+        let index = self.index.borrow();
+        index.apps.values().filter(|a| a.listed).cloned().collect()
     }
 
     /// The desktop id matching a Wayland app id: exactly, then ignoring
@@ -255,7 +424,7 @@ impl Apps {
 
         if found.is_none() && index.scanned.elapsed().as_secs() >= 20 {
             // Maybe it was installed after the panel started.
-            *index = build_index();
+            *index = build_index(&self.context);
             found = Self::resolve_in(&index, app_id);
         }
 
@@ -328,22 +497,39 @@ fn save_pinned(list: &[String]) {
     }
 }
 
+/// Show an icon, given by name or as an absolute path, in `image`.
+pub fn set_icon(image: &gtk::Image, icon: &str) {
+    if icon.starts_with('/') {
+        image.set_from_file(Some(icon));
+    } else if icon.is_empty() {
+        image.set_icon_name(Some("application-x-executable"));
+    } else {
+        image.set_icon_name(Some(icon));
+    }
+}
+
 /// An image widget for an icon name or an absolute icon path.
 pub fn icon_image(icon: &str, size: i32) -> gtk::Image {
-    let image = if icon.starts_with('/') {
-        gtk::Image::from_file(icon)
-    } else if icon.is_empty() {
-        gtk::Image::from_icon_name("application-x-executable")
-    } else {
-        gtk::Image::from_icon_name(icon)
-    };
-
+    let image = gtk::Image::new();
+    set_icon(&image, icon);
     image.set_pixel_size(size);
     image
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn terminal_programs() {
+        let context = super::Context {
+            terminal: "alacritty -e".into(),
+            desktops: Vec::new(),
+        };
+
+        assert_eq!(context.command("htop %U", true), "alacritty -e htop");
+        assert_eq!(context.command("htop %U", false), "htop");
+        assert_eq!(context.command("", true), "");
+    }
+
     #[test]
     fn field_codes() {
         assert_eq!(

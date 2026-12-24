@@ -21,6 +21,7 @@ pub struct Config {
     pub input: Input,
     pub bindings: BTreeMap<String, String>,
     pub panel: Panel,
+    pub launcher: Launcher,
     pub notifications: Notifications,
     pub polkit: Polkit,
     pub desktop: Desktop,
@@ -121,6 +122,19 @@ pub struct Panel {
     pub accent: Color,
     pub background: Color,
     pub foreground: Color,
+}
+
+/// The application launcher, shown by glue-panel on the `launcher` action.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Launcher {
+    /// Width in pixels.
+    pub width: i32,
+    /// Applications shown at once; the list scrolls beyond that.
+    pub rows: u32,
+    /// Command that runs terminal programs (`Terminal=true`); the program's
+    /// own command is added at its end.
+    pub terminal: String,
 }
 
 /// Desktop notifications, served and shown by glue-panel.
@@ -432,6 +446,8 @@ impl Config {
         self.panel.volume_step = self.panel.volume_step.clamp(1, 50);
         self.panel.volume_max = self.panel.volume_max.clamp(10, 200);
         self.panel.monitor_interval = self.panel.monitor_interval.clamp(1, 60);
+        self.launcher.width = self.launcher.width.clamp(320, 2000);
+        self.launcher.rows = self.launcher.rows.clamp(1, 30);
         self.notifications.timeout = self.notifications.timeout.clamp(0, 3600);
         self.notifications.max_visible = self.notifications.max_visible.clamp(1, 20);
         self.notifications.width = self.notifications.width.clamp(240, 1000);
@@ -498,6 +514,15 @@ mod tests {
         assert_eq!(c.notifications.max_visible, 1);
         assert_eq!(c.notifications.width, 240);
         assert!(Config::from_user_str("[notifications]\nposition = \"middle\"\n").is_err());
+    }
+
+    #[test]
+    fn launcher() {
+        let c = Config::defaults();
+        assert_eq!(c.bindings["Super+space"], "launcher");
+        let c = Config::from_user_str("[launcher]\nrows = 0\nterminal = \"foot\"\n").unwrap();
+        assert_eq!(c.launcher.rows, 1);
+        assert_eq!(c.launcher.terminal, "foot");
     }
 
     #[test]

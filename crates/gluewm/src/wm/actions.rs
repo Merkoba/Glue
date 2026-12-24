@@ -2,6 +2,7 @@
 //! navigation, and config reload.
 
 use super::{Id, Mode, Wm};
+use glue_common::ipc::Reply;
 use glue_common::{process, Action, Config, Direction};
 
 impl Wm {
@@ -27,6 +28,8 @@ impl Wm {
             }
             Action::Layout(i) => self.set_layout(i),
             Action::Spawn(cmd) => process::spawn_shell(&cmd),
+            // The launcher is the panel's; it hears about it as a subscriber.
+            Action::Launcher => self.ipc.broadcast(&Reply::Launcher),
             Action::Reload => self.reload_config(),
             Action::Exit => {
                 if let Some(wm) = &self.wm {
@@ -120,6 +123,7 @@ impl Wm {
             | Action::NextLayout
             | Action::Layout(_)
             | Action::Spawn(_)
+            | Action::Launcher
             | Action::Reload
             | Action::Exit => {}
         }

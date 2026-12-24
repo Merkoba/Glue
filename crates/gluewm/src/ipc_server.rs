@@ -252,7 +252,7 @@ impl IpcServer {
         self.reap(slot);
     }
 
-    /// Push a state update to every subscriber.
+    /// Push a reply (a state update, an event) to every subscriber.
     pub fn broadcast(&mut self, reply: &Reply) {
         let Ok(line) = ipc::to_line(reply) else {
             return;

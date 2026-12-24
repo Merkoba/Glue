@@ -6,6 +6,8 @@ mod bluetooth;
 mod clock;
 mod dbus;
 mod desktop;
+mod launcher;
+mod launcher_view;
 mod modules;
 mod mpris;
 mod network;
@@ -331,7 +333,7 @@ fn main() -> glib::ExitCode {
 
         let hub = Rc::new(Hub {
             wm: wmclient::WmClient::new(),
-            apps: apps::Apps::new(&cfg.panel.pinned),
+            apps: apps::Apps::new(&cfg.panel.pinned, &cfg.launcher.terminal),
             mpris: mpris::Mpris::new(),
             tray: tray::Tray::new(),
             audio: audio::Audio::new(),
@@ -344,6 +346,8 @@ fn main() -> glib::ExitCode {
         });
 
         hub.wm.changed.connect(desktop_reloader(&hub));
+
+        launcher_view::Launcher::start(app, &hub);
 
         if cfg.notifications.enabled {
             notify_view::Popups::start(app, &hub);

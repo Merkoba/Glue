@@ -99,7 +99,7 @@ one the pointer is on if you moved the pointer to another monitor since.
 
 | Keys               | Action                         |
 |--------------------|--------------------------------|
-| Super + Space      | launcher (`rofi -show drun -show-icons`) |
+| Super + Space      | application launcher           |
 | Super + Return     | terminal (`alacritty`)         |
 | Print              | screenshot of a region (`jabo region`) |
 | Ctrl + Print       | screenshot of a window (`jabo window`) |
@@ -147,6 +147,11 @@ Volume and media keys work out of the box (through `wpctl` and `playerctl`).
 - **Clock** – an icon that shows no time on the panel. Click it for the date
   and the time, down to the second (`26th October 2026`, `1:32:33 pm`), and
   for the notification history.
+- **Launcher** – **Super + Space** puts a search field in the middle of the
+  focused monitor: type a few letters of an application's name (or of what
+  it is, like "browser"), pick with Up/Down and start it with Enter. Escape
+  or a click beside it closes it. Applications you start often come first.
+  See `[launcher]` in the config.
 - **Notifications** – the panel is the session's notification service
   (`org.freedesktop.Notifications`), so `notify-send` and applications just
   work, with no other daemon. Popups appear in a corner of the focused
@@ -169,7 +174,7 @@ Volume and media keys work out of the box (through `wpctl` and `playerctl`).
 
 ### Requirements
 
-At run time: [river] 0.4 or newer, and for the full experience `rofi`,
+At run time: [river] 0.4 or newer, and for the full experience
 `swaylock`, `jabo` (screenshots), `clipton` (clipboard), `wpctl` (WirePlumber), `playerctl`, NetworkManager and BlueZ. An icon theme
 with symbolic icons (Adwaita, Breeze, Papirus, ...) should be installed.
 
@@ -209,7 +214,7 @@ your system configuration and register the package as a session:
 { inputs, pkgs, ... }:
 let glue = inputs.glue.packages.${pkgs.system}.default; in
 {
-  environment.systemPackages = [ glue pkgs.rofi pkgs.playerctl pkgs.swaylock ];
+  environment.systemPackages = [ glue pkgs.playerctl pkgs.swaylock ];
   services.displayManager.sessionPackages = [ glue ];
   # swaylock needs a PAM service to check the password.
   security.pam.services.swaylock = { };
