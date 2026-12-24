@@ -25,7 +25,7 @@
       packages = forAll (pkgs: rec {
         glue = pkgs.rustPlatform.buildRustPackage {
           pname = "glue";
-          version = "0.1.0";
+          version = "1.0.0";
           src = pkgs.lib.cleanSource ./.;
           cargoLock.lockFile = ./Cargo.lock;
           nativeBuildInputs = with pkgs; [ pkg-config wrapGAppsHook4 makeWrapper ];
