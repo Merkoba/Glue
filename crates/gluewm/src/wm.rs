@@ -479,6 +479,19 @@ impl Wm {
         let mut seat = self.seats.remove(pos);
         seat.destroy_bindings();
 
+        // Its move or resize ends with it: no release will ever come, and
+        // the window would count as being resized, or the snap preview stay
+        // on screen, for good.
+        match seat.op.take() {
+            Some(Op::Move { .. }) => self.preview.want = None,
+            Some(Op::Resize { window, .. }) => {
+                if let Some(w) = self.window_mut(window) {
+                    w.resize_edges = None;
+                }
+            }
+            None => {}
+        }
+
         if let Some(layer) = seat.layer {
             layer.destroy();
         }

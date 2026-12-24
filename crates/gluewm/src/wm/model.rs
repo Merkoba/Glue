@@ -194,6 +194,10 @@ pub enum Op {
         window: Id,
         edges: u32,
         start: Rect,
+        /// No grip said which edges to drag, so they follow from where the
+        /// pointer is: picked again once that is known for sure, when the
+        /// operation starts (see `Wm::settle_op_start`).
+        auto_edges: bool,
     },
 }
 

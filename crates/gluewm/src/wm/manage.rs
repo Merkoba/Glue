@@ -1,7 +1,7 @@
 //! The manage sequence: runs queued actions, then sends river the
 //! difference in focus, bindings and window state.
 
-use super::{LayerFocus, Mode, Op, PointerAction, Wm, BTN_LEFT, BTN_RIGHT, EDGE_ALL};
+use super::{LayerFocus, Mode, PointerAction, Wm, BTN_LEFT, BTN_RIGHT, EDGE_ALL};
 use crate::keys;
 use crate::protocol::wm::river_seat_v1::Modifiers;
 use crate::protocol::wm::river_window_v1::{Capabilities, Edges};
@@ -146,6 +146,11 @@ impl Wm {
                 self.build_bindings(i);
             }
 
+            // The pointer position of this sequence has arrived by now.
+            if self.seats[i].op_start_pending {
+                self.settle_op_start(i);
+            }
+
             let focus = self.focus;
 
             let focus_proxy = focus
@@ -178,15 +183,6 @@ impl Wm {
 
             if seat.op_start_pending {
                 seat.op_start_pending = false;
-
-                // River measures the deltas from where the pointer is now.
-                // What `start_move` saw can be older: a client's own move
-                // request arrives before this sequence's pointer position,
-                // and a snapped window would be pulled loose around a spot
-                // the pointer left long ago.
-                if let Some(Op::Move { start_ptr, .. }) = &mut seat.op {
-                    *start_ptr = seat.pointer_pos;
-                }
 
                 if seat.op.is_some() {
                     seat.proxy.op_start_pointer();

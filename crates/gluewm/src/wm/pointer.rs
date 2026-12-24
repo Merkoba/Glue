@@ -85,9 +85,10 @@ impl Wm {
             return;
         }
 
-        let edges = edges
-            .filter(|e| *e != 0)
-            .unwrap_or_else(|| edges_near(start, seat.pointer_pos));
+        // Without a grip the edges are a first guess, see `settle_op_start`.
+        let given = edges.filter(|e| *e != 0);
+
+        let edges = given.unwrap_or_else(|| edges_near(start, seat.pointer_pos));
 
         if let Some(w) = self.window_mut(window) {
             w.mode = Mode::Floating;
@@ -100,12 +101,55 @@ impl Wm {
                 window,
                 edges,
                 start,
+                auto_edges: given.is_none(),
             });
 
             seat.op_start_pending = true;
         }
 
         self.focus_and_raise(window);
+        self.set_cursor(seat_id, Some(resize_cursor(edges)));
+    }
+
+    /// River starts the pending move or resize of the seat at `index` in
+    /// this manage sequence: bring it in line with where the pointer is now.
+    ///
+    /// River measures the deltas from where the pointer is at this moment,
+    /// and only now is `Seat::pointer_pos` sure to be current. What
+    /// `start_move` and `start_resize` saw can be older: the press of a
+    /// pointer binding and a client's own move request arrive before this
+    /// sequence's pointer position, and the one before it may date from
+    /// when the pointer entered the window. A snapped window would be
+    /// pulled loose around a spot the pointer left long ago, and a resize
+    /// would drag the edges that were nearest to that spot.
+    pub(super) fn settle_op_start(&mut self, index: usize) {
+        let Some(seat) = self.seats.get_mut(index) else {
+            return;
+        };
+
+        let (seat_id, pos) = (seat.id, seat.pointer_pos);
+
+        let (window, edges) = match &mut seat.op {
+            Some(Op::Move { start_ptr, .. }) => {
+                *start_ptr = pos;
+                return;
+            }
+            Some(Op::Resize {
+                window,
+                edges,
+                start,
+                auto_edges: true,
+            }) => {
+                *edges = edges_near(*start, pos);
+                (*window, *edges)
+            }
+            _ => return,
+        };
+
+        if let Some(w) = self.window_mut(window) {
+            w.resize_edges = Some(edges);
+        }
+
         self.set_cursor(seat_id, Some(resize_cursor(edges)));
     }
 
@@ -117,6 +161,7 @@ impl Wm {
                 window,
                 edges,
                 start,
+                ..
             }) => self.resize_delta(window, edges, start, dx, dy),
             Some(&Op::Move {
                 window,
