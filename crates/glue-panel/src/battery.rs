@@ -35,6 +35,11 @@ const RESCAN_EVERY: u32 = 20;
 /// the moments when next to no current flows, and mean nothing.
 const LONGEST_ESTIMATE: f64 = 48.0 * 60.0;
 
+/// Seconds after the start of the panel before a warning is sent. By then
+/// the panel's own notification service has its name on the bus; a call
+/// made earlier would be lost, or make the bus start some other service.
+const STARTUP_GRACE: u32 = 3;
+
 /// Icon when the theme has none of the more telling ones.
 const FALLBACK_ICON: &str = "battery-symbolic";
 
@@ -174,9 +179,6 @@ impl Battery {
 
         let weak = Rc::downgrade(&battery);
 
-        // The first warning is left to the first tick: right now, at
-        // startup, the panel's notification service is not on the bus yet.
-        //
         // Second granularity lets GLib fire this together with the system
         // monitors' timer instead of waking the process up on its own.
         glib::timeout_add_seconds_local(cfg.monitor_interval, move || {
@@ -726,6 +728,9 @@ async fn notify(
 /// Pass the warnings on to the notification service, one after the other,
 /// so that taking a warning down never overtakes putting it up.
 async fn post_alerts(posts: async_channel::Receiver<Post>) {
+    // This task is started with the panel; warnings wait in the channel.
+    glib::timeout_future_seconds(STARTUP_GRACE).await;
+
     let mut conn: Option<Connection> = None;
 
     // Id of the warning that was shown last; 0 for none.
