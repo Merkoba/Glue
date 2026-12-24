@@ -28,6 +28,7 @@ impl Wm {
             Action::Workspace(dir) => self.switch_workspace(dir),
             Action::FocusNext => self.cycle_focus(1),
             Action::FocusPrev => self.cycle_focus(-1),
+            Action::ShowDesktop => self.show_desktop(),
             Action::NextLayout => {
                 let n = self.cfg.keyboard.layouts.len() as u32;
                 self.set_layout((self.layout + 1) % n.max(1));
@@ -128,6 +129,7 @@ impl Wm {
             | Action::Workspace(_)
             | Action::FocusNext
             | Action::FocusPrev
+            | Action::ShowDesktop
             | Action::NextLayout
             | Action::Layout(_)
             | Action::Spawn(_)
@@ -235,6 +237,49 @@ impl Wm {
 
         if self.focus == Some(id) {
             let next = out.and_then(|o| self.top_visible_on(o));
+            self.set_focus(next);
+        }
+    }
+
+    /// Clear the active output's workspace in two steps: the first minimizes
+    /// every window but the focused one, the second (nothing else is left on
+    /// screen, or nothing has the focus) minimizes the rest. Nothing is
+    /// remembered between the two: the step is read off what is on screen.
+    fn show_desktop(&mut self) {
+        let Some(out) = self.fallback_output() else {
+            return;
+        };
+
+        let visible: Vec<Id> = self
+            .windows
+            .iter()
+            .filter(|w| w.output == Some(out) && self.is_visible(w))
+            .map(|w| w.id)
+            .collect();
+
+        // The focused window stays in the first step, together with the
+        // windows it is a dialog of and its own dialogs.
+        let kept = self.focus.filter(|id| visible.contains(id));
+
+        let others: Vec<Id> = visible
+            .iter()
+            .copied()
+            .filter(|&id| {
+                !kept.is_some_and(|k| id == k || self.is_ancestor(id, k) || self.is_ancestor(k, id))
+            })
+            .collect();
+
+        let targets = if others.is_empty() { visible } else { others };
+
+        for id in &targets {
+            if let Some(w) = self.window_mut(*id) {
+                w.minimized = true;
+                w.fullscreen = false;
+            }
+        }
+
+        if self.focus.is_some_and(|id| targets.contains(&id)) {
+            let next = self.top_visible_on(out);
             self.set_focus(next);
         }
     }

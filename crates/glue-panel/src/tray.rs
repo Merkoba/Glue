@@ -845,8 +845,15 @@ impl TrayView {
 
     fn build(self: &Rc<Self>, item: &TrayItem) -> Entry {
         let image = gtk::Image::new();
+
+        // The button fills the panel height, so it works with the pointer on
+        // the screen edge; the highlight is drawn on this inner body.
+        let body = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        body.add_css_class("tray-body");
+        body.append(&image);
+
         let button = gtk::Button::new();
-        button.set_child(Some(&image));
+        button.set_child(Some(&body));
         button.add_css_class("flat");
         button.add_css_class("tray-item");
         let current = Rc::new(RefCell::new(item.clone()));

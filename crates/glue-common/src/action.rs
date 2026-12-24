@@ -97,6 +97,9 @@ pub enum Action {
     Activate,
     /// What a taskbar click does: activate, or minimize if already focused.
     ActivateOrMinimize,
+    /// Minimize the windows on screen in two steps: first all but the focused
+    /// one, then that one too.
+    ShowDesktop,
     NextLayout,
     Layout(u32),
     Spawn(String),
@@ -151,6 +154,7 @@ impl Action {
             "focus-prev" => no_arg(Action::FocusPrev),
             "activate" => no_arg(Action::Activate),
             "activate-or-minimize" => no_arg(Action::ActivateOrMinimize),
+            "show-desktop" => no_arg(Action::ShowDesktop),
             "next-layout" => no_arg(Action::NextLayout),
             "layout" => parse_index(arg)
                 .map(Action::Layout)

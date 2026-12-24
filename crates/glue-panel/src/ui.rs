@@ -191,7 +191,11 @@ pub struct Indicator {
 
 impl Indicator {
     pub fn new(with_icon: bool) -> Indicator {
+        // The button fills the panel height; the highlight is drawn on this
+        // inner body (see the stylesheet).
         let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        row.add_css_class("indicator-body");
+
         let icon = gtk::Image::new();
         icon.set_pixel_size(22);
         icon.set_visible(with_icon);

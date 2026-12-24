@@ -57,17 +57,35 @@ button.task.active .task-line { min-width: 30px; background-color: @ACCENT@; }
 }
 
 /* Right side */
-.modules { margin-right: 6px; }
-button.indicator { padding: 0 8px; margin: 7px 2px; border-radius: 9px; font-weight: 500; }
-button.indicator:hover, button.tray-item:hover { background-color: @FG_08@; }
+/* As on the taskbar, the buttons fill the whole panel height with no gaps
+   between them, so they work with the pointer on the screen edge; the
+   highlight is the inner body. */
+button.indicator, button.tray-item { padding: 0; margin: 0; border-radius: 0; }
+button.indicator, button.indicator:hover, button.indicator:active, button.indicator:checked,
+button.tray-item, button.tray-item:hover, button.tray-item:active, button.tray-item:checked { background: none; }
+button.indicator { font-weight: 500; }
+.indicator-body { padding: 0 8px; margin: 7px 2px; border-radius: 9px; }
+.tray-body { padding: 0 9px; margin: 7px 0; border-radius: 9px; }
+button.indicator:hover .indicator-body, button.tray-item:hover .tray-body { background-color: @FG_08@; }
 button.indicator.muted label { opacity: 0.55; }
 button.indicator.warning { color: #ffb454; }
 .tray { margin: 0 4px; }
+/* The bar in the screen corner; it names the panel to outweigh the reset of
+   the panel's buttons above. */
+window.glue-panel button.show-desktop {
+  min-width: 10px;
+  min-height: 0;
+  padding: 0;
+  margin: 0 0 0 6px;
+  border-radius: 0;
+  border-left: 1px solid @FG_12@;
+}
+window.glue-panel button.show-desktop:hover { background-color: @FG_10@; }
+window.glue-panel button.show-desktop:active { background-color: @FG_18@; }
 /* System monitors; tabular digits keep the numbers from shifting. */
 .monitor { padding: 0 7px; font-weight: 500; }
 .monitor-name { opacity: 0.6; }
 .monitor-value { font-feature-settings: "tnum"; }
-button.tray-item { padding: 0 9px; margin: 7px 0; border-radius: 9px; }
 
 /* Popups */
 popover.glue-menu, popover.glue-applet { font-size: @FONT@px; }

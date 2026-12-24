@@ -133,6 +133,7 @@ its keys to `"none"`.
 | `move-to-workspace <prev\|next\|N>` | Move the focused window there, and follow it. |
 | `move-to-output <prev\|next>` | Move the focused window to another monitor. |
 | `focus-next`, `focus-prev` | Cycle focus through the windows on the current workspace, most recently used first. Repeating it within a second keeps going through the list; after a pause the cycle starts over, so a single press switches between the last two windows. |
+| `show-desktop` | Minimize every window on the current workspace except the focused one; run again (or with nothing focused) it minimizes that one too. What the bar at the right end of the panel does. |
 | `activate` | Show and focus a window (used with `gluectl -w ID`). |
 | `next-layout`, `layout N` | Switch keyboard layout. |
 | `spawn <command>` | Run a shell command. |
@@ -371,7 +372,7 @@ a wallpaper needs no panel restart.
 `~/.config/glue/panel.css` is loaded after the built-in style, so any GTK CSS
 there wins. Useful selectors: `window.glue-panel`, `button.task`,
 `button.task.active`, `button.indicator`, `button.indicator.volume`,
-`button.indicator.clock`, `.clock-time`, `.clock-date`, `.more-shortcuts`, `button.tray-item`, `popover.glue-menu`, `popover.glue-applet`,
+`button.indicator.clock`, `.clock-time`, `.clock-date`, `.more-shortcuts`, `button.tray-item`, `button.show-desktop`, `popover.glue-menu`, `popover.glue-applet`,
 `window.glue-desktop`, `window.glue-dialog`, `.dialog-box`, `window.glue-picker` (the dimmed backdrop of the launcher and of the clipboard history; `window.glue-launcher` and `window.glue-clipboard` for one of them), `.picker-box`, `.picker-entry`, `.picker-row`, `.picker-footer`, `.launcher-name`, `.launcher-about`, `.clip-text`, `.clip-title`, `.clip-about`, `window.glue-notify`, `.notify-card`, `.notify-card.critical`, `.notify-summary`,
 `.notify-body`, `.notify-row`.
 

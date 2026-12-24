@@ -65,9 +65,9 @@ pub fn volume(hub: &Rc<Hub>) -> gtk::Widget {
     let mixer = hub.cfg.panel.mixer_command.clone();
 
     ind.button.set_tooltip_text(Some(if mixer.is_empty() {
-        "Scroll to change volume, click or middle click to mute"
+        "Scroll to change, click or middle click to mute"
     } else {
-        "Scroll to change volume, click for the mixer, middle click to mute"
+        "Scroll to change, click for the mixer, middle click to mute"
     }));
 
     let update = {
@@ -152,7 +152,8 @@ fn volume_scroll(
 /// Lets the wheel change the volume anywhere from the volume indicator's
 /// left edge to the screen's right edge, over the full panel height, so the
 /// bottom-right corner works without aiming at the indicator itself.
-/// `volume` must be the rightmost widget of `bar`.
+/// `volume` must be the last module of `bar`; the show desktop bar after it
+/// does nothing with the wheel, so scrolls over it end up here too.
 pub fn volume_corner(hub: &Rc<Hub>, bar: &gtk::Widget, volume: &gtk::Widget) {
     let Some(audio) = hub.audio.clone() else {
         return;
@@ -185,6 +186,18 @@ pub fn volume_corner(hub: &Rc<Hub>, bar: &gtk::Widget, volume: &gtk::Widget) {
     };
 
     bar.add_controller(volume_scroll(hub, &audio, accept));
+}
+
+/// The thin bar at the far end of the panel, in the screen corner: a click
+/// minimizes every window but the focused one, a second click that one too.
+pub fn show_desktop(hub: &Rc<Hub>) -> gtk::Widget {
+    let button = gtk::Button::new();
+    button.add_css_class("flat");
+    button.add_css_class("show-desktop");
+    button.set_tooltip_text(Some("Show desktop"));
+    let hub = hub.clone();
+    button.connect_clicked(move |_| hub.wm.action("show-desktop", None));
+    button.upcast()
 }
 
 // ----- shared applet pieces -----------------------------------------------

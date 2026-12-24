@@ -123,6 +123,9 @@ Volume and media keys work out of the box (through `wpctl` and `playerctl`).
   as music players and browsers), the application's own actions from its
   desktop file, pin/unpin, *keep above others*, *show on all workspaces*,
   move to workspace, maximize, minimize, close.
+- **Show desktop** – the thin bar at the right end of the panel, down to the
+  screen corner. A click minimizes every window except the focused one, a
+  second click minimizes that one too. Also the `show-desktop` action.
 - **Pinned applications** stay on the panel when closed and start with a double click.
   Drag one sideways to change their order.
 - **Wallpaper** – glue comes with one. Set `wallpaper` in the `[desktop]`

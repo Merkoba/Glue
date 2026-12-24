@@ -110,6 +110,7 @@ pointer_speed = 0.0
 #   move-to-workspace <prev|next|1..N>     takes the focused window along
 #   move-to-output <prev|next>             move window to another monitor
 #   focus-next / focus-prev                cycle windows on the workspace, last used first
+#   show-desktop          minimize all windows but the focused one; again for that one too
 #   next-layout           cycle keyboard layout
 #   spawn <shell command>
 #   launcher              show (or hide) the application launcher

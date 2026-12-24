@@ -146,11 +146,15 @@ fn build_panel(
         last_module = Some((module.as_str(), widget));
     }
 
+    // The far end of the panel, down to the screen corner.
+    right.append(&modules::show_desktop(hub));
+
     let bar = gtk::CenterBox::new();
     bar.set_start_widget(Some(&taskbar.widget));
     bar.set_end_widget(Some(&right));
 
-    // With volume in the corner, the wheel works anywhere in that corner.
+    // With volume as the last module, the wheel works anywhere in that
+    // corner, the show desktop bar included.
     if let Some(("volume", volume)) = &last_module {
         modules::volume_corner(hub, bar.upcast_ref(), volume);
     }
