@@ -563,7 +563,7 @@ dependencies = [
 
 [[package]]
 name = "glue-calendar"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "glue-common",
  "gtk4",
@@ -573,7 +573,7 @@ dependencies = [
 
 [[package]]
 name = "glue-common"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "libc",
  "log",
@@ -584,7 +584,7 @@ dependencies = [
 
 [[package]]
 name = "glue-lock"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "glue-common",
  "glue-services",
@@ -597,7 +597,7 @@ dependencies = [
 
 [[package]]
 name = "glue-panel"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "async-channel",
  "futures-util",
@@ -616,7 +616,7 @@ dependencies = [
 
 [[package]]
 name = "glue-services"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "futures-util",
  "gtk4",
@@ -629,7 +629,7 @@ dependencies = [
 
 [[package]]
 name = "gluectl"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "glue-common",
  "serde_json",
@@ -637,7 +637,7 @@ dependencies = [
 
 [[package]]
 name = "gluewm"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "bitflags",
  "cairo-rs",
