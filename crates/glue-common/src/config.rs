@@ -128,6 +128,11 @@ pub struct Panel {
     /// Shell command run on a click on the network monitors, and behind the
     /// network monitor button of the clock's popup.
     pub network_command: String,
+    /// Battery charge in percent from which the low battery warning is
+    /// given; 0 for no warning.
+    pub battery_low: u32,
+    /// The same for the critical warning.
+    pub battery_critical: u32,
     /// Briefly show the new workspace in the middle of the monitor on a switch.
     pub workspace_indicator: bool,
     pub accent: Color,
@@ -537,6 +542,8 @@ impl Config {
         self.panel.volume_step = self.panel.volume_step.clamp(1, 50);
         self.panel.volume_max = self.panel.volume_max.clamp(10, 200);
         self.panel.monitor_interval = self.panel.monitor_interval.clamp(1, 60);
+        self.panel.battery_low = self.panel.battery_low.clamp(0, 100);
+        self.panel.battery_critical = self.panel.battery_critical.clamp(0, 100);
         self.launcher.width = self.launcher.width.clamp(320, 2000);
         self.launcher.rows = self.launcher.rows.clamp(1, 30);
         self.clipboard.width = self.clipboard.width.clamp(320, 4000);

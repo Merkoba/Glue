@@ -17,19 +17,19 @@ gtk = { package = "gtk4", version = "0.11", features = ["v4_12"] }
 zbus = "5"
 futures-util = "0.3"
 
+# No LTO: it redoes the optimization of every dependency for each binary on
+# every build, for a gain nobody would notice in a window manager and panel.
 [profile.release]
 opt-level = 3
-lto = "thin"
 codegen-units = 4
 panic = "abort"
 strip = true
 
 # Optimized but fast to rebuild, for trying changes at release speed
-# (`cargo build --profile quick`); LTO and few codegen units are what make
-# `--release` rebuilds slow.
+# (`cargo build --profile quick`); few codegen units and no incremental
+# compilation are what make `--release` rebuilds slower.
 [profile.quick]
 inherits = "release"
-lto = false
 codegen-units = 16
 incremental = true
 

@@ -1,6 +1,7 @@
 //! glue-panel: the dark bottom panel of glue.
 
 mod apps;
+mod battery;
 mod bluetooth;
 mod clipboard;
 mod clipboard_view;
@@ -50,6 +51,9 @@ pub struct Hub {
     pub notify: Rc<notify::Notifications>,
     /// Only there when a system monitor is among the panel's modules.
     pub sysmon: Option<Rc<sysmon::Sysmon>>,
+    /// Only there when the battery module is on the panel and the machine
+    /// has a battery.
+    pub battery: Option<Rc<battery::Battery>>,
 }
 
 /// Kept alive for as long as its monitor exists.
@@ -131,6 +135,11 @@ fn build_panel(
             "layout" => modules::layout(hub),
             "wifi" => modules::wifi(hub),
             "bluetooth" => modules::bluetooth(hub),
+            battery::MODULE => match &hub.battery {
+                Some(battery) => battery::view(battery),
+                // A machine without a battery has nothing to show here.
+                None => continue,
+            },
             // The volume used to be a module of its own and is part of the
             // clock now; a list from before that names both.
             "volume" if cfg.modules.iter().any(|m| m == "clock") => continue,
@@ -349,6 +358,7 @@ fn main() -> glib::ExitCode {
             bt: bluetooth::Bluetooth::new(),
             notify: notify::Notifications::new(&cfg.notifications),
             sysmon: sysmon::Sysmon::new(&cfg.panel),
+            battery: battery::Battery::new(&cfg.panel),
             backdrop: desktop::Backdrop::new(&display, &cfg.desktop),
             cfg: cfg.clone(),
         });

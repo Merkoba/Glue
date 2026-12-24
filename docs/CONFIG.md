@@ -194,10 +194,12 @@ its keys to `"none"`.
 | `volume_step`    | `1`     | Percent per mouse-wheel notch on the clock, which shows the volume. |
 | `volume_max`     | `100`   | Highest volume the wheel goes to, in percent (up to 200 to allow amplification). |
 | `mixer_command`  | `"pwvucontrol"` | Shell command behind the mixer button in the top left corner of the clock's popup: `"pwvucontrol"`, `"pavucontrol"`, `"alacritty -e wiremix"`, ... `""` leaves the button out. |
-| `modules`        | `["cpu", "ram", "temp", "net-down", "net-up", "tray", "layout", "wifi", "bluetooth", "clock"]` | What appears on the right side, in order. Remove entries to hide them. Available: `cpu`, `ram`, `temp`, `net-down`, `net-up`, `tray`, `layout`, `wifi`, `bluetooth`, `clock`. The clock also shows the volume (`Vol: 88%`): scroll to change it, middle click to mute, right click to show the desktop. `volume`, once a module of its own, still stands for the clock in a list without one. |
-| `monitor_interval` | `3`   | Seconds between two updates of the system monitors (1 to 60). |
+| `modules`        | `["cpu", "ram", "temp", "net-down", "net-up", "tray", "layout", "wifi", "bluetooth", "battery", "clock"]` | What appears on the right side, in order. Remove entries to hide them. Available: `cpu`, `ram`, `temp`, `net-down`, `net-up`, `tray`, `layout`, `wifi`, `bluetooth`, `battery`, `clock`. The clock also shows the volume (`Vol: 88%`): scroll to change it, middle click to mute, right click to show the desktop. `volume`, once a module of its own, still stands for the clock in a list without one. |
+| `monitor_interval` | `3`   | Seconds between two updates of the system monitors and of the battery (1 to 60). |
 | `monitor_command` | `"alacritty -e htop"` | Shell command run on a click on `cpu`, `ram` or `temp`, and behind the system monitor button in the top right corner of the clock's popup. `""` for nothing, and no button. A program for a terminal needs the terminal in front, as here. |
 | `network_command` | `"alacritty -e nethogs"` | The same for `net-down` and `net-up`, and for the network monitor button right of the system monitor one in the clock's popup. nethogs must be allowed to capture packets without being root (NixOS: `programs.nethogs.enable`). |
+| `battery_low`    | `15`    | Battery charge in percent at which a notification warns that the battery is low. `0` for no warning. |
+| `battery_critical` | `5`   | The same for a second warning, which stays up until dismissed and shows through do-not-disturb. `0` for no warning. |
 | `workspace_indicator` | `true` | Briefly show the workspace numbers, with the new one highlighted, in the middle of the monitor when its workspace changes. |
 | `accent`         | `"#4c9df3"` | Accent color (active task, highlights). |
 | `background`     | `"#17191d"` | Panel background. |
@@ -207,6 +209,15 @@ The layout indicator hides itself when only one layout is configured. The
 Wi-Fi and Bluetooth indicators are always shown (they do not look at
 NetworkManager / BlueZ until clicked); remove them from `modules` on machines
 without Wi-Fi or Bluetooth.
+
+`battery` shows the charge of a laptop's battery: an icon for the level and
+the percentage, colored once it is low. Hover it for the state and the time
+left. It hides itself on a machine without a battery, so it can stay in the
+list; a `modules` list of your own from before it existed needs it added.
+Wireless mice and the like are not counted, and two batteries are shown as
+one. The warnings (`battery_low`, `battery_critical`) are only given while
+the module is on the panel, and are taken down when the charger is plugged
+in. Needs nothing but the kernel (`/sys/class/power_supply`), no UPower.
 
 `cpu`, `ram`, `temp`, `net-down` and `net-up` are the system monitors, shown
 as text: CPU and memory use in percent, the CPU temperature in °C, and the

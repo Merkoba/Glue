@@ -6,8 +6,8 @@ A fast, opinionated floating desktop for Wayland.
   Nothing is tiled automatically, but any window can be snapped to a half or
   a quarter of the screen by dragging it to an edge or with the numpad.
 - **glue-panel** – a dark bottom panel: icon-only taskbar, system monitors,
-  tray, keyboard layout, Wi-Fi, Bluetooth, clock and volume. It also draws
-  the wallpaper.
+  tray, keyboard layout, Wi-Fi, Bluetooth, battery, clock and volume. It also
+  draws the wallpaper.
 - **gluectl** – command line control and scripting.
 - **glue-calendar** – a calendar window: months, what there is to know
   about a day (week, moon phase, zodiac signs, season) and a note for
@@ -25,6 +25,7 @@ glue is licensed under the GNU General Public License, version 3 only. See
 [LICENSE](LICENSE).
 
 [river]: https://codeberg.org/river/river
+[crane]: https://github.com/ipetkov/crane
 
 ## How it works
 
@@ -168,6 +169,9 @@ Volume and media keys work out of the box (through `wpctl` and `playerctl`).
 - Wi-Fi and Bluetooth only work while their popup is open: nothing is
   watched, scanned or refreshed in the background, so the panel icons do not
   show the connection state.
+- **Battery** – on laptops, an icon and the percentage; hover for the time
+  left. A notification warns at 15% and again at 5% (`battery_low` and
+  `battery_critical` in the config). Hidden on machines without a battery.
 - **Clock and volume** – one element at the end of the panel, which shows
   no time but the volume (`Vol: 88%`). Click it for the date
   and the time, down to the second (`26th October 2026`, `1:32:33 pm`), and
@@ -295,12 +299,19 @@ The repository is a flake.
 
 ```sh
 nix build            # builds ./result with gluewm, glue-panel, gluectl, glue-calendar, glue-lock, glue-session
+nix flake check      # runs the tests
 nix develop          # shell with everything needed for `cargo build`
 ```
 
+The package is built in steps ([crane]): the dependencies are compiled once
+and kept in the store until `Cargo.lock` or a `Cargo.toml` changes, so a
+rebuild after a change only compiles glue's own crates, and a change to the
+session files or the docs compiles nothing.
+
 While hacking, `cargo build --profile quick` gives optimized binaries in
-`target/quick/` that rebuild in about a second (`--release` adds LTO, which
-makes every rebuild take 10–20 s). The dev shell links with `mold`.
+`target/quick/` that rebuild in about a second (`--release` takes longer,
+with fewer codegen units and no incremental compilation). The dev shell
+links with `mold`.
 
 To try your changes, run `scripts/dev-session [debug|quick|release]` from a
 TTY (or inside another session, where river opens as a window). It enters

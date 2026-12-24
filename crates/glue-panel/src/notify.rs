@@ -21,8 +21,9 @@ use zbus::object_server::SignalEmitter;
 use zbus::zvariant::Value;
 use zbus::Connection;
 
-const NAME: &str = "org.freedesktop.Notifications";
-const PATH: &str = "/org/freedesktop/Notifications";
+// Also used by battery.rs, which sends its warning like any application.
+pub(crate) const NAME: &str = "org.freedesktop.Notifications";
+pub(crate) const PATH: &str = "/org/freedesktop/Notifications";
 
 // Why a notification went away, as the protocol numbers the reasons.
 const EXPIRED: u32 = 1;

@@ -228,7 +228,7 @@ volume_max = 100
 mixer_command = "pwvucontrol"
 # Parts shown on the right side of the panel, in order. Remove entries to
 # hide them. Available: cpu, ram, temp, net-down, net-up, tray, layout,
-# wifi, bluetooth, clock.
+# wifi, bluetooth, battery, clock.
 # The clock shows no time on the panel, but the volume ("Vol: 88%"): scroll
 # over it to change it, middle click to mute. Click it for the date and
 # time (click those for the calendar), buttons for the mixer, the clipboard
@@ -237,6 +237,8 @@ mixer_command = "pwvucontrol"
 # memory use in percent, CPU temperature in degrees Celsius, and the
 # download and upload rate in Mbps of the connection in use (the Wi-Fi or
 # Ethernet interface of the default route, not VPN tunnels).
+# battery shows the charge of a laptop's battery and hides itself on a
+# machine without one.
 modules = [
     "cpu",
     "ram",
@@ -247,9 +249,11 @@ modules = [
     "layout",
     "wifi",
     "bluetooth",
+    "battery",
     "clock",
 ]
-# Seconds between two updates of the system monitors (1 to 60).
+# Seconds between two updates of the system monitors and of the battery
+# (1 to 60).
 monitor_interval = 3
 # Commands run when a system monitor is clicked ("" = nothing):
 # monitor_command for cpu, ram and temp, network_command for net-down and
@@ -258,6 +262,12 @@ monitor_interval = 3
 # the system monitor and, right of it, the network monitor.
 monitor_command = "alacritty -e htop"
 network_command = "alacritty -e nethogs"
+# Battery charge in percent at which a notification warns that it is low,
+# and at which a second one, which stays up until dismissed, warns that it
+# is critically low. Given while the battery module is on the panel and the
+# machine runs on battery; 0 = no such warning.
+battery_low = 15
+battery_critical = 5
 # Briefly show the workspace numbers in the middle of the monitor when its
 # workspace changes.
 workspace_indicator = true

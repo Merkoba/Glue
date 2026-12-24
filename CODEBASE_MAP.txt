@@ -12,7 +12,8 @@ PROCESSES
 
 TOP LEVEL
   Cargo.toml                 workspace members, shared deps, build profiles
-  flake.nix                  nix package + devShell (system libs in buildDeps)
+  flake.nix                  nix package (crane: dependencies, binaries, wrapped package), checks, devShell
+                             (system libs in buildDeps)
   session/glue-session       starts river; --inner supervises gluewm and glue-panel, logs, wallet unlock handoff
   session/glue.desktop       display-manager session entry
   session/glue-portals.conf  xdg-desktop-portal backends for the session (wallet as the Secret portal)
@@ -102,6 +103,8 @@ crates/glue-panel
   src/power.rs               suspend, reboot and power off, asked of logind (system D-Bus)
   src/sysmon.rs              system monitor modules (cpu, ram, temp, net-up, net-down): shared sampler of
                              /proc and /sys, text labels
+  src/battery.rs             battery module: sampler of /sys/class/power_supply, icon + percent, low battery
+                             warning sent to the notification service (session D-Bus)
   src/tray.rs                StatusNotifierItem host (and watcher if none running)
   src/network.rs             NetworkManager Wi-Fi (D-Bus)
   src/bluetooth.rs           BlueZ (D-Bus)
@@ -160,6 +163,8 @@ FLOWS
                       (or a gluewm reconnect) -> glue-panel main.rs re-reads [desktop] -> desktop.rs
   notifications       applications -> D-Bus Notify -> notify.rs -> notify_view.rs popups / clock.rs history;
                       clicks -> notify.rs -> ActionInvoked / NotificationClosed signals
+  battery warning     battery.rs sampler -> D-Bus Notify / CloseNotification -> notify.rs (or another
+                      notification service)
   launcher            key binding / gluectl -> `launcher` action (wm/actions.rs) -> IPC launcher reply ->
                       wmclient.rs -> launcher_view.rs (toggle) -> picker.rs, launcher.rs ranking over apps.rs
                       -> spawn

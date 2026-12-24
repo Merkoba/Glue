@@ -73,6 +73,9 @@ button.indicator.warning { color: #ffb454; }
 .monitor { padding: 0 7px; font-weight: 500; }
 .monitor-name { opacity: 0.6; }
 .monitor-value { font-feature-settings: "tnum"; }
+/* Battery: the colors of the low and the critical warning. */
+.battery.low { color: #ffb454; }
+.battery.critical { color: #ff7b72; }
 
 /* Popups */
 popover.glue-menu, popover.glue-applet { font-size: @FONT@px; }
