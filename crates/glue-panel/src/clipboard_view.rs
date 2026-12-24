@@ -123,7 +123,7 @@ impl Clipboard {
             row_height: self.row_height,
             placeholder: "Search the clipboard history",
             nothing: "Nothing found",
-            hint: "Copy  ↵",
+            hint: "",
             footer: KEYS,
         };
 

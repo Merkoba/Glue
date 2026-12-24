@@ -60,7 +60,7 @@ pub struct Options {
     pub placeholder: &'static str,
     /// Shown in place of the list when nothing matches.
     pub nothing: &'static str,
-    /// Says on the selected row what Enter does.
+    /// Says on the selected row what Enter does; none when empty.
     pub hint: &'static str,
     /// A line under the list; none when empty.
     pub footer: &'static str,
@@ -302,10 +302,13 @@ impl Picker {
         row.set_margin_bottom(ROW_GAP);
         self.source.build_row(&row);
 
-        // Only the selected row shows it (style.rs).
-        let hint = gtk::Label::new(Some(hint));
-        hint.add_css_class("picker-hint");
-        row.append(&hint);
+        // Only the selected row shows it (style.rs), but every row keeps
+        // the room for it.
+        if !hint.is_empty() {
+            let hint = gtk::Label::new(Some(hint));
+            hint.add_css_class("picker-hint");
+            row.append(&hint);
+        }
 
         let click = gtk::GestureClick::new();
         let (picker, item) = (Rc::downgrade(self), item.downgrade());

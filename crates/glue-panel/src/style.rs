@@ -307,7 +307,7 @@ listview.picker-list > row:selected .picker-hint { opacity: 0.5; }
 .clip-mark.clip-line { color: #57c785; }
 .clip-mark.clip-lines { color: #ef6b73; }
 .clip-mark.clip-link { color: @ACCENT@; }
-.clip-about { opacity: 0.4; font-size: @FONT_SMALL@px; }
+.clip-about { opacity: 0.5; }
 
 /* Password prompt */
 window.glue-dialog { background: transparent; font-size: @FONT@px; color: @FG@; }
