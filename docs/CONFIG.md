@@ -430,16 +430,14 @@ selectors: `window.glue-calendar`, `.cal-title`, `button.cal-nav`, `.month`,
 
 `glue-lock` is a program of its own: the lock screen, started by the
 **Super + L** binding (`spawn glue-lock`). It locks the session through the
-compositor, shows the time and the date over the wallpaper, and unlocks when
-the password typed into its field is right. This section is read every time
+compositor, shows a password field over the wallpaper, and unlocks when the
+password typed into it is right. This section is read every time
 the screen is locked.
 
 | Key         | Default        | Meaning |
 |-------------|----------------|---------|
 | `wallpaper` | `true`         | Show the wallpaper of `[desktop]` behind it all, blurred and dimmed: the one of the workspace each monitor is on. `false` gives the plain `background` color of `[panel]`, and so does a workspace without a wallpaper. |
 | `media`     | `true`         | Show a card with what is playing (title and artist, **previous / play / next**) and the volume of the default output (slider, mute button). `false` leaves it out, which also keeps titles off a locked screen. The slider goes up to `volume_max` of `[panel]`. |
-| `clock`     | `"%H:%M"`      | How the time is written, in the notation of `strftime(3)`: `"%-I:%M %p"` gives `2:05 PM`. |
-| `date`      | `"%A, %-d %B"` | How the date under it is written (`Thursday, 24 December`, in the language of the locale). `""` leaves the date out. |
 
 | Key | What it does |
 |-----|--------------|
@@ -457,8 +455,7 @@ is PAM's delay against guessing.
 
 The lock screen uses the colors and the text size of `[panel]`.
 `~/.config/glue/lock.css` is loaded after its built-in style. Useful
-selectors: `window.glue-lock`, `.lock-clock`, `.lock-date`,
-`entry.lock-entry`, `.lock-status`, `.lock-status.error`, `.lock-media`,
+selectors: `window.glue-lock`, `entry.lock-entry`, `.lock-status`, `.lock-status.error`, `.lock-media`,
 `.lock-track-title`, `.lock-track-artist`, `button.lock-button`,
 `button.lock-button.play`, `scale.lock-slider`, `.lock-volume-value`.
 

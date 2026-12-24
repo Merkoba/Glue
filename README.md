@@ -12,8 +12,8 @@ A fast, opinionated floating desktop for Wayland.
 - **glue-calendar** – a calendar window: months, what there is to know
   about a day (week, moon phase, zodiac signs, season) and a note for
   every day.
-- **glue-lock** – the lock screen: the time, a password field, and buttons
-  for what is playing and the volume.
+- **glue-lock** – the lock screen: a password field, and buttons for what
+  is playing and the volume.
 
 No animations, no clock, no start menu. Applications that draw their own
 header keep it; the others get a plain title bar (drag to move, double-click
@@ -223,8 +223,8 @@ days, the week numbers and the hemisphere.
 ### The lock screen
 
 **Super + L** locks the session with `glue-lock`: the wallpaper of the
-desktop, blurred and dimmed, with the time and the date over it and a field
-for your password. Type it and press **Enter**; **Escape** empties the field.
+desktop, blurred and dimmed, with a field for your password in the middle.
+Type it and press **Enter**; **Escape** empties the field.
 
 - At the bottom is what is playing, with **previous / play / next**, and the
   **volume** of the default output (drag the slider or turn the wheel over
@@ -246,8 +246,7 @@ a TTY (Ctrl + Alt + F3) and start another one on the session's display,
 `WAYLAND_DISPLAY=wayland-1 glue-lock` (the name is that of the `wayland-N`
 socket in `$XDG_RUNTIME_DIR`), then unlock as usual.
 
-See `[lock]` in the config to leave out the wallpaper or the media buttons
-and for how the time and the date are written.
+See `[lock]` in the config to leave out the wallpaper or the media buttons.
 
 ## Installing
 

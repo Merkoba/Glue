@@ -3,7 +3,7 @@ name = "glue-lock"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Lock screen for glue: clock, password field, media controls and volume"
+description = "Lock screen for glue: password field, media controls and volume"
 
 [dependencies]
 glue-common = { path = "../glue-common" }

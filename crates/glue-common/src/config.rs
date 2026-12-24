@@ -297,14 +297,10 @@ pub struct Calendar {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Lock {
-    /// Show the desktop's wallpaper, blurred and dimmed, behind the clock.
+    /// Show the desktop's wallpaper, blurred and dimmed, behind it all.
     pub wallpaper: bool,
     /// Show what is playing, with its buttons, and the volume.
     pub media: bool,
-    /// How the time is written, in the notation of `strftime`.
-    pub clock: String,
-    /// How the date under it is written; empty leaves the date out.
-    pub date: String,
 }
 
 /// A day of the week.
@@ -659,9 +655,8 @@ mod tests {
         let c = Config::defaults();
         assert_eq!(c.bindings["Super+l"], "spawn glue-lock");
         assert!(c.lock.wallpaper && c.lock.media);
-        let c = Config::from_user_str("[lock]\nmedia = false\nclock = \"%I:%M\"\n").unwrap();
-        assert!(!c.lock.media);
-        assert_eq!(c.lock.clock, "%I:%M");
+        let c = Config::from_user_str("[lock]\nmedia = false\n").unwrap();
+        assert!(c.lock.wallpaper && !c.lock.media);
         assert!(Config::from_user_str("[lock]\nblur = 3\n").is_err());
     }
 

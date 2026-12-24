@@ -119,7 +119,7 @@ crates/glue-lock
                              monitor, unlock
   src/pam.rs                 libpam bindings: PAM service lookup, password check (blocking), wiped password
   src/auth.rs                unlock state shared by the views: check on a worker thread, failure message
-  src/view.rs                lock surface of one monitor: clock, date, password field, status line, popup guard
+  src/view.rs                lock surface of one monitor: password field, status line, popup guard
   src/media.rs               media card: shown player with previous / play / next, volume slider and mute
   src/backdrop.rs            blurred, dimmed wallpaper of the workspace a monitor is on (asks gluewm once)
   src/style.rs               stylesheet generated from [panel] colors and font size

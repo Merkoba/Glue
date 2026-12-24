@@ -354,9 +354,9 @@ week_numbers = true
 hemisphere = "north"
 
 [lock]
-# glue-lock, a program of its own: the lock screen behind Super+L. It shows
-# the time and the date, asks for your password, and lets you pause, skip
-# and turn down what is playing without unlocking. This section is read
+# glue-lock, a program of its own: the lock screen behind Super+L. It asks
+# for your password, and lets you pause, skip and turn down what is playing
+# without unlocking. This section is read
 # every time the screen is locked. `glue-lock --preview` shows the lock
 # screen in a window, without locking anything.
 # Show the wallpaper of the desktop behind it all, blurred and dimmed.
@@ -365,7 +365,3 @@ wallpaper = true
 # Show what is playing, with previous / play / next buttons, and the volume
 # of the default output. Turn this off to keep titles off a locked screen.
 media = true
-# How the time and the date are written, in the notation of strftime(3):
-# "%H:%M" is 14:05, "%-I:%M %p" is 2:05 PM. An empty date leaves it out.
-clock = "%H:%M"
-date = "%A, %-d %B"

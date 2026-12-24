@@ -1,5 +1,5 @@
-//! The lock screen of one monitor: the time and the date, the password
-//! field, and the media card at the bottom.
+//! The lock screen of one monitor: the password field in the middle, and
+//! the media card at the bottom.
 //!
 //! Nothing here may open a popup (menu, tooltip, emoji chooser): a lock
 //! surface is all a locked session shows, so the few ways GTK has of
@@ -13,30 +13,12 @@ use gtk::{gdk, glib};
 use std::cell::RefCell;
 use std::rc::Rc;
 
-/// How the time is written when the configured way cannot be used.
-const CLOCK_FALLBACK: &str = "%H:%M";
-
 pub struct View {
     pub window: gtk::ApplicationWindow,
-    clock: gtk::Label,
-    date: gtk::Label,
     entry: gtk::Entry,
     status: gtk::Label,
     shared: Rc<Shared>,
     _media: Option<Rc<Media>>,
-}
-
-/// The current local time written by `pattern` (strftime notation), or by
-/// `fallback` when the pattern is not one that can be used.
-fn now_text(pattern: &str, fallback: &str) -> String {
-    let Ok(now) = glib::DateTime::now_local() else {
-        return String::new();
-    };
-
-    now.format(pattern)
-        .or_else(|_| now.format(fallback))
-        .map(|text| text.to_string())
-        .unwrap_or_default()
 }
 
 /// Whether an event is one GTK answers with a popup of its own: the context
@@ -86,15 +68,10 @@ impl View {
             window.connect_close_request(|_| glib::Propagation::Stop);
         }
 
-        // The time, the date and the password, in the middle.
+        // The password, in the middle.
         let middle = gtk::Box::new(gtk::Orientation::Vertical, 0);
         middle.set_halign(gtk::Align::Center);
         middle.set_valign(gtk::Align::Center);
-        let clock = gtk::Label::new(None);
-        clock.add_css_class("lock-clock");
-        let date = gtk::Label::new(None);
-        date.add_css_class("lock-date");
-        date.set_visible(!shared.cfg.lock.date.is_empty());
 
         // A plain entry with hidden text rather than a GtkPasswordEntry,
         // whose Caps Lock icon comes with a tooltip, which is a popup. The
@@ -110,8 +87,6 @@ impl View {
 
         let status = gtk::Label::new(None);
         status.add_css_class("lock-status");
-        middle.append(&clock);
-        middle.append(&date);
         middle.append(&entry);
         middle.append(&status);
 
@@ -144,8 +119,6 @@ impl View {
 
         let view = Rc::new(View {
             window,
-            clock,
-            date,
             entry,
             status,
             shared: shared.clone(),
@@ -153,9 +126,13 @@ impl View {
         });
 
         view.connect();
-        view.tick();
         view.update_status();
-        view.entry.grab_focus();
+
+        // Typing goes to the password field from the start. Not with
+        // `grab_focus`, here or anywhere: that one also selects what is in
+        // the field, and the next key typed would replace it.
+        view.entry.grab_focus_without_selecting();
+
         view
     }
 
@@ -227,17 +204,6 @@ impl View {
             });
         }
 
-        // The clock, for as long as the view is there.
-        let weak = Rc::downgrade(self);
-
-        glib::timeout_add_seconds_local(1, move || match weak.upgrade() {
-            Some(view) => {
-                view.tick();
-                glib::ControlFlow::Continue
-            }
-            None => glib::ControlFlow::Break,
-        });
-
         // The window keeps the view alive until it is destroyed, which is
         // when the screen is unlocked or its monitor is gone.
         let keep = RefCell::new(Some(self.clone()));
@@ -245,23 +211,6 @@ impl View {
         self.window.connect_destroy(move |_| {
             keep.borrow_mut().take();
         });
-    }
-
-    /// Show the current time and date.
-    fn tick(&self) {
-        let lock = &self.shared.cfg.lock;
-
-        let pattern = if lock.clock.is_empty() {
-            CLOCK_FALLBACK
-        } else {
-            &lock.clock
-        };
-
-        self.clock.set_text(&now_text(pattern, CLOCK_FALLBACK));
-
-        if !lock.date.is_empty() {
-            self.date.set_text(&now_text(&lock.date, "%x"));
-        }
     }
 
     /// Hand what was typed to be checked, and take it out of the field.
@@ -314,11 +263,15 @@ impl View {
             }
         }
 
+        let was_checking = !self.entry.get_sensitive();
         self.entry.set_sensitive(!checking);
 
-        // A field that was insensitive has lost the focus.
-        if !checking {
-            self.entry.grab_focus();
+        // The field lost the focus when it went insensitive for the check;
+        // give it back once, when the check is over. This also runs while
+        // the user types (a failure cleared, Caps Lock), and must leave the
+        // field alone then.
+        if was_checking && !checking {
+            self.entry.grab_focus_without_selecting();
         }
     }
 }

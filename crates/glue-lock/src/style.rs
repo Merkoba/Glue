@@ -14,23 +14,8 @@ window.glue-lock {
   font-size: @FONT@px;
 }
 
-/* The time and the date. Tabular digits keep the time from shifting as it
-   changes; the shadow keeps both readable on a bright wallpaper. */
-.lock-clock {
-  font-size: @FONT_CLOCK@px;
-  font-weight: 300;
-  font-feature-settings: "tnum";
-  text-shadow: 0 2px 20px rgba(0, 0, 0, 0.35);
-}
-.lock-date {
-  font-size: @FONT_DATE@px;
-  opacity: 0.85;
-  text-shadow: 0 1px 12px rgba(0, 0, 0, 0.35);
-}
-
 /* The password field: a pill whose border tells its state. */
 window.glue-lock entry.lock-entry {
-  margin-top: 40px;
   min-height: 46px;
   padding: 0 22px;
   border-radius: 999px;
@@ -143,8 +128,6 @@ pub fn css(cfg: &Config) -> String {
         ("@ACCENT@", p.accent.css()),
         ("@ACCENT_40@", alpha(p.accent, 0.40)),
         ("@ERROR@", "#ff7b72".to_string()),
-        ("@FONT_CLOCK@", (font * 6).to_string()),
-        ("@FONT_DATE@", (font * 5 / 4).to_string()),
         ("@FONT_SMALL@", (font * 7 / 8).to_string()),
         ("@FONT@", font.to_string()),
     ];
