@@ -14,8 +14,11 @@ use std::process::{Command, Stdio};
 use std::rc::Rc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// How much of a web page is read to find its title.
-const TITLE_BYTES: u64 = 256 * 1024;
+/// How much of a web page is read, at most, to find its title.
+const TITLE_BYTES: usize = 3 * 1024 * 1024;
+
+/// What ends the title of a page, in lower case.
+const TITLE_END: &[u8] = b"</title";
 
 /// Seconds a web page may take to answer.
 const TITLE_TIMEOUT: &str = "6";
@@ -400,9 +403,33 @@ fn fetch_title(url: &str) -> std::io::Result<Option<String>> {
 
     let mut page = Vec::new();
 
-    if let Some(stdout) = curl.stdout.take() {
-        // The title is near the top; the rest of a long page is not waited for.
-        let _ = stdout.take(TITLE_BYTES).read_to_end(&mut page);
+    if let Some(mut stdout) = curl.stdout.take() {
+        let mut chunk = [0u8; 16 * 1024];
+
+        // Read until the title has ended, and not the rest of a long page.
+        // A small fixed amount is not enough: some sites (YouTube) have
+        // most of a megabyte of scripts above the title.
+        while page.len() < TITLE_BYTES {
+            let read = match stdout.read(&mut chunk) {
+                Ok(0) => break,
+                Ok(read) => read,
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(_) => break,
+            };
+
+            // The end of the title may be split between two reads.
+            let from = page.len().saturating_sub(TITLE_END.len());
+
+            page.extend_from_slice(&chunk[..read]);
+
+            let ended = page[from..]
+                .windows(TITLE_END.len())
+                .any(|window| window.eq_ignore_ascii_case(TITLE_END));
+
+            if ended {
+                break;
+            }
+        }
     }
 
     let _ = curl.kill();
