@@ -88,6 +88,7 @@ down shrinks it.
 | Super + Backspace            | maximize / restore                       |
 | Super + F                    | fullscreen                               |
 | Super + M                    | minimize (click its panel icon to return)|
+| Super + D                    | show the desktop                         |
 | Super + A                    | keep above other windows                 |
 | Super + S                    | show on all workspaces                   |
 | Alt + Tab, Alt + Shift + Tab | cycle through windows, last used first   |
@@ -139,9 +140,11 @@ Volume and media keys work out of the box (through `wpctl` and `playerctl`).
   when it has one, the application's own actions from its
   desktop file, pin/unpin, *keep above others*, *show on all workspaces*,
   move to workspace, maximize, minimize, close.
-- **Show desktop** – the thin bar at the right end of the panel, down to the
-  screen corner. A click minimizes every window except the focused one, a
-  second click minimizes that one too. Also the `show-desktop` action.
+- **Show desktop** – **Super + D**, or a right click on the clock and volume
+  at the right end of the panel. The first time minimizes every window
+  except the focused one, the second time that one too. With the focused
+  window maximized or fullscreen, which hides the others anyway, everything
+  is minimized at once. Also the `show-desktop` action.
 - **Pinned applications** stay on the panel when closed and start with a double click.
   Drag one sideways to change their order.
 - **Wallpaper** – glue comes with one. Set `wallpaper` in the `[desktop]`
@@ -173,8 +176,10 @@ Volume and media keys work out of the box (through `wpctl` and `playerctl`).
   `pwvucontrol` by default) and the clipboard history, in the top right one
   a system monitor (`monitor_command`, `htop` by default) and a network
   monitor (`network_command`, `nethogs` by default); below them is the
-  notification history. Scroll over it to change the
-  volume, middle click to mute. When it is the last module, scrolling
+  notification history, and at the bottom **Exit**: click it for Lock,
+  Log out, Suspend, Reboot and Shut down (the last three need logind). Scroll over it to change the
+  volume, middle click to mute, right click to show the desktop. When it is
+  the last module, it reaches into the screen corner, and scrolling
   anywhere in the bottom-right corner (right of its left edge) changes the
   volume too. Uses the PulseAudio API, which PipeWire provides.
 - **Launcher** – **Super + Space** puts a search field in the middle of the
@@ -257,6 +262,9 @@ the lock screen ever die, the screen stays locked. To get back in, log in on
 a TTY (Ctrl + Alt + F3) and start another one on the session's display,
 `WAYLAND_DISPLAY=wayland-1 glue-lock` (the name is that of the `wayland-N`
 socket in `$XDG_RUNTIME_DIR`), then unlock as usual.
+
+The screen is also locked before the computer sleeps, so that it wakes up
+asking for the password (`on_sleep` in `[lock]` turns that off).
 
 See `[lock]` in the config to leave out the wallpaper or the media buttons.
 
@@ -449,8 +457,9 @@ object per line) is what the panel uses; see
 - Wi-Fi supports open, WPA2 and WPA3 personal networks. Enterprise (802.1X)
   networks must be created once with `nmtui` or `nm-connection-editor`;
   afterwards they connect from the panel like any saved network.
-- The screen is only locked when you ask for it (Super + L). Locking after
-  some idle time takes a tool such as `swayidle` that runs `glue-lock`.
+- The screen is locked when you ask for it (Super + L) and before the
+  computer sleeps. Locking after some idle time takes a tool such as
+  `swayidle` that runs `glue-lock`.
 - Window positions are not remembered across a restart of gluewm itself;
   windows are re-centered in that case.
 

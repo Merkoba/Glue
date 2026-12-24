@@ -32,7 +32,7 @@ Colors are written `"#rrggbb"` or `"#rrggbbaa"` (the last pair is opacity).
 | Key               | Default | Meaning |
 |-------------------|---------|---------|
 | `workspaces`      | `4`     | Workspaces per monitor (1–32). Every monitor switches independently. |
-| `wrap_workspaces` | `false` | Going past the last workspace wraps around to the first, and back. |
+| `wrap_workspaces` | `true` | Going past the last workspace wraps around to the first, and back. |
 | `remember_windows` | `true` | New windows open maximized or snapped if the last window of the same application was left that way. Dialogs are not affected. |
 | `autostart`       | `[]`    | Shell commands run once per session, e.g. `["nm-applet", "mako"]`. Not run again when gluewm restarts. |
 | `cursor_theme`    | `""`    | XCursor theme name. Empty leaves river's default. |
@@ -136,7 +136,7 @@ its keys to `"none"`.
 | `move-to-workspace <prev\|next\|N>` | Move the focused window there, and follow it. |
 | `move-to-output <prev\|next>` | Move the focused window to another monitor. |
 | `focus-next`, `focus-prev` | Cycle focus through the windows on the current workspace, most recently used first. Repeating it within a second keeps going through the list; after a pause the cycle starts over, so a single press switches between the last two windows. |
-| `show-desktop` | Minimize every window on the current workspace except the focused one; run again (or with nothing focused) it minimizes that one too. What the bar at the right end of the panel does. |
+| `show-desktop` | Minimize every window on the current workspace except the focused one; run again (or with nothing focused) it minimizes that one too. A focused window that is maximized or fullscreen covers the others anyway, so everything is minimized at once. What a right click on the clock does. |
 | `activate` | Show and focus a window (used with `gluectl -w ID`). |
 | `next-layout`, `layout N` | Switch keyboard layout. |
 | `spawn <command>` | Run a shell command. |
@@ -161,6 +161,7 @@ its keys to `"none"`.
 | Super + q, Alt + F4 | `close` |
 | Super + f | `fullscreen` |
 | Super + m | `minimize` |
+| Super + d | `show-desktop` |
 | Super + a | `toggle-above` |
 | Super + s | `toggle-sticky` |
 | Alt + Tab / Alt + Shift + Tab | `focus-next` / `focus-prev` |
@@ -193,7 +194,7 @@ its keys to `"none"`.
 | `volume_step`    | `1`     | Percent per mouse-wheel notch on the clock, which shows the volume. |
 | `volume_max`     | `100`   | Highest volume the wheel goes to, in percent (up to 200 to allow amplification). |
 | `mixer_command`  | `"pwvucontrol"` | Shell command behind the mixer button in the top left corner of the clock's popup: `"pwvucontrol"`, `"pavucontrol"`, `"alacritty -e wiremix"`, ... `""` leaves the button out. |
-| `modules`        | `["cpu", "ram", "temp", "net-down", "net-up", "tray", "layout", "wifi", "bluetooth", "clock"]` | What appears on the right side, in order. Remove entries to hide them. Available: `cpu`, `ram`, `temp`, `net-down`, `net-up`, `tray`, `layout`, `wifi`, `bluetooth`, `clock`. The clock also shows the volume (`Vol: 88%`): scroll to change it, middle click to mute. `volume`, once a module of its own, still stands for the clock in a list without one. |
+| `modules`        | `["cpu", "ram", "temp", "net-down", "net-up", "tray", "layout", "wifi", "bluetooth", "clock"]` | What appears on the right side, in order. Remove entries to hide them. Available: `cpu`, `ram`, `temp`, `net-down`, `net-up`, `tray`, `layout`, `wifi`, `bluetooth`, `clock`. The clock also shows the volume (`Vol: 88%`): scroll to change it, middle click to mute, right click to show the desktop. `volume`, once a module of its own, still stands for the clock in a list without one. |
 | `monitor_interval` | `3`   | Seconds between two updates of the system monitors (1 to 60). |
 | `monitor_command` | `"alacritty -e htop"` | Shell command run on a click on `cpu`, `ram` or `temp`, and behind the system monitor button in the top right corner of the clock's popup. `""` for nothing, and no button. A program for a terminal needs the terminal in front, as here. |
 | `network_command` | `"alacritty -e nethogs"` | The same for `net-down` and `net-up`, and for the network monitor button right of the system monitor one in the clock's popup. nethogs must be allowed to capture packets without being root (NixOS: `programs.nethogs.enable`). |
@@ -376,7 +377,7 @@ a wallpaper needs no panel restart.
 `~/.config/glue/panel.css` is loaded after the built-in style, so any GTK CSS
 there wins. Useful selectors: `window.glue-panel`, `button.task`,
 `button.task.active`, `button.indicator`, `button.indicator.volume`,
-`button.indicator.clock`, `.clock-time`, `.clock-date`, `button.clock-now`, `.more-head`, `button.more-corner`, `button.tray-item`, `button.show-desktop`, `popover.glue-menu`, `popover.glue-applet`,
+`button.indicator.clock`, `.clock-time`, `.clock-date`, `button.clock-now`, `.more-head`, `button.more-corner`, `button.tray-item`, `popover.glue-menu`, `popover.glue-applet`,
 `window.glue-desktop`, `window.glue-dialog`, `.dialog-box`, `window.glue-picker` (the dimmed backdrop of the launcher and of the clipboard history; `window.glue-launcher` and `window.glue-clipboard` for one of them), `.picker-box`, `.picker-entry`, `.picker-row`, `.picker-footer`, `.launcher-name`, `.launcher-about`, `.clip-text`, `.clip-title`, `.clip-about`, `window.glue-notify`, `.notify-card`, `.notify-card.critical`, `.notify-summary`,
 `.notify-body`, `.notify-row`.
 
@@ -440,6 +441,7 @@ the screen is locked.
 |-------------|----------------|---------|
 | `wallpaper` | `true`         | Show the wallpaper of `[desktop]` behind it all, blurred and dimmed: the one of the workspace each monitor is on. `false` gives the plain `background` color of `[panel]`, and so does a workspace without a wallpaper. |
 | `media`     | `true`         | Show a card with what is playing (title and artist, **previous / play / next**) and the volume of the default output (slider, mute button). `false` leaves it out, which also keeps titles off a locked screen. The slider goes up to `volume_max` of `[panel]`. |
+| `on_sleep`  | `true`         | Lock the screen before the computer sleeps (suspend, hibernate), so that it wakes up asking for the password. glue-panel does this: it starts `glue-lock` when logind announces the sleep and holds the sleep back until the screen is locked. Takes effect at the next sleep, without a restart. |
 
 | Key | What it does |
 |-----|--------------|

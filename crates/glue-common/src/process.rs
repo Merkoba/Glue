@@ -5,6 +5,11 @@ use std::ffi::CStr;
 use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
 
+/// What glue-lock writes on a line of its standard output once the session
+/// is locked. glue-panel, which starts it before the machine sleeps, waits
+/// for it.
+pub const LOCKED_NOTE: &str = "locked";
+
 /// Run a shell command detached from the calling program.
 pub fn spawn_shell(cmd: &str) {
     let mut command = Command::new("/bin/sh");

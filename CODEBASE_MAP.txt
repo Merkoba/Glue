@@ -4,7 +4,8 @@ PROCESSES
   river        compositor; runs glue-session --inner as its init
   gluewm       window manager (river-window-management client) + IPC server
   glue-panel   GTK4 layer-shell panel and desktop background, one each per monitor; IPC client;
-               application launcher; clipboard history; notification service; polkit authentication agent
+               application launcher; clipboard history; notification service; polkit authentication agent;
+               lock before sleep
   gluectl      CLI IPC client
   glue-calendar  calendar window (plain GTK4 application, single instance); no IPC, started as a command
   glue-lock    lock screen (ext-session-lock client, one lock surface per monitor); PAM; started as a command
@@ -31,7 +32,8 @@ crates/glue-common  (shared by all binaries)
   default-config.toml        embedded defaults: general, appearance, snap, mouse, keyboard, input, bindings, panel,
                              launcher, clipboard, notifications, polkit, desktop, calendar, lock
   src/ipc.rs                 Request / Reply / State wire types, line encoding, socket path
-  src/process.rs             detached shell commands (spawn action, autostart, panel launches), process name
+  src/process.rs             detached shell commands (spawn action, autostart, panel launches), process name,
+                             what glue-lock says once locked
   src/logging.rs             stderr logger, level from GLUE_LOG
   src/wallpaper.rs           the built-in wallpaper, and what a [desktop] wallpaper name stands for
 
@@ -84,9 +86,10 @@ crates/glue-panel
                              setting the clipboard
   src/clipboard_view.rs      clipboard history: a picker over the copied texts
   src/modules.rs             right-side indicators: keyboard layout, Wi-Fi, Bluetooth (+ popups), volume on the clock,
-                             show desktop bar, modifier + wheel to grow/shrink the focused window
-  src/clock.rs               clock module: volume on the panel, "more" popup with live date and time,
-                             buttons (calendar, mixer, clipboard history, system and network monitors), hosts the notification history
+                             modifier + wheel to grow/shrink the focused window
+  src/clock.rs               clock module: volume on the panel, right click to show the desktop, "more" popup with live date and time,
+                             buttons (calendar, mixer, clipboard history, system and network monitors), hosts the notification history,
+                             exit row (lock, log out, suspend, reboot, shut down)
   src/notify.rs              org.freedesktop.Notifications server (D-Bus), popups that are up, history,
                              do-not-disturb, body markup
   src/notify_view.rs         notification popups (overlay layer surface on the focused monitor) and the
@@ -94,6 +97,8 @@ crates/glue-panel
   src/polkit.rs              polkit authentication agent (system D-Bus): registration, requests, conversation
                              with polkit's helper that checks the password
   src/polkit_view.rs         the agent's password dialog (overlay layer surface on the focused monitor)
+  src/sleep.rs               lock before sleep: logind delay inhibitor (system D-Bus), starts glue-lock
+  src/power.rs               suspend, reboot and power off, asked of logind (system D-Bus)
   src/sysmon.rs              system monitor modules (cpu, ram, temp, net-up, net-down): shared sampler of
                              /proc and /sys, text labels
   src/tray.rs                StatusNotifierItem host (and watcher if none running)
@@ -134,13 +139,14 @@ IPC  (JSON lines over $XDG_RUNTIME_DIR/glue-$WAYLAND_DISPLAY.sock or $GLUE_SOCKE
   launcher        reply pushed to subscribers when the `launcher` action runs -> glue-panel wmclient.rs
   clipboard       reply pushed to subscribers when the `clipboard` action runs -> glue-panel wmclient.rs
   dismiss         reply pushed to subscribers when a layer surface takes exclusive keyboard focus (dispatch.rs)
+                  or a window opens (wm.rs)
                   -> glue-panel wmclient.rs -> ui.rs (open popups close)
   clients         glue-panel/src/wmclient.rs, gluectl/src/main.rs, glue-lock/src/backdrop.rs (one `get`)
 
 ACTIONS  (grammar: glue-common/src/action.rs; execution: Wm::run_action in gluewm/src/wm/actions.rs)
   sources         key bindings + mouse bindings ([bindings], [mouse] via wm/manage.rs manage_seats),
-                  gluectl, glue-panel (taskbar.rs window menu/clicks, modules.rs layout button, show desktop bar and modifier + wheel,
-                  clock.rs clipboard button),
+                  gluectl, glue-panel (taskbar.rs window menu/clicks, modules.rs layout button and modifier + wheel,
+                  clock.rs clipboard button, right click and log out),
                   title bar buttons and double click (gluewm deco.rs)
 
 FLOWS
@@ -166,4 +172,8 @@ FLOWS
                       start activates the first over the session bus); reads [calendar] and [panel] colors
   lock                `spawn glue-lock` binding -> glue-lock -> river (ext-session-lock) -> view.rs per monitor;
                       password -> auth.rs -> pam.rs -> unlock; media.rs -> glue-services mpris.rs / audio.rs
+  lock on sleep       logind PrepareForSleep -> glue-panel sleep.rs -> glue-lock, which says on its stdout when
+                      the session is locked (process.rs LOCKED_NOTE) -> sleep.rs lets logind go on
+  exit                clock.rs exit row -> glue-lock (lock) / `exit` action (log out) / power.rs -> logind
+                      (suspend, reboot, power off)
   session             glue-session -> river -> glue-session --inner -> gluewm + glue-panel (restarted on exit)

@@ -287,6 +287,9 @@ impl Wm {
     /// every window but the focused one, the second (nothing else is left on
     /// screen, or nothing has the focus) minimizes the rest. Nothing is
     /// remembered between the two: the step is read off what is on screen.
+    /// A focused window that is maximized or fullscreen hides the others
+    /// already, so there the first step would show no change and both are
+    /// done at once.
     fn show_desktop(&mut self) {
         let Some(out) = self.fallback_output() else {
             return;
@@ -303,6 +306,10 @@ impl Wm {
         // windows it is a dialog of and its own dialogs.
         let kept = self.focus.filter(|id| visible.contains(id));
 
+        let covers = kept
+            .and_then(|id| self.window(id))
+            .is_some_and(|w| w.fullscreen || w.mode == Mode::Maximized);
+
         let others: Vec<Id> = visible
             .iter()
             .copied()
@@ -311,7 +318,11 @@ impl Wm {
             })
             .collect();
 
-        let targets = if others.is_empty() { visible } else { others };
+        let targets = if others.is_empty() || covers {
+            visible
+        } else {
+            others
+        };
 
         for id in &targets {
             if let Some(w) = self.window_mut(*id) {

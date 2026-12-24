@@ -42,8 +42,9 @@ pub enum Reply {
     /// keeps a clipboard history (glue-panel) shows it, or hides it.
     Clipboard,
     /// Pushed to subscribers when a layer surface takes the keyboard for
-    /// itself (a screenshot overlay, the launcher, a password prompt): the
-    /// one that has popups open (glue-panel) closes them.
+    /// itself (a screenshot overlay, the launcher, a password prompt) or a
+    /// new window opens: the one that has popups open (glue-panel) closes
+    /// them.
     Dismiss,
     Ok,
     Error {

@@ -17,6 +17,8 @@ mod osd;
 mod picker;
 mod polkit;
 mod polkit_view;
+mod power;
+mod sleep;
 mod style;
 mod sysmon;
 mod taskbar;
@@ -146,15 +148,12 @@ fn build_panel(
         last_module = Some((module.as_str(), widget));
     }
 
-    // The far end of the panel, down to the screen corner.
-    right.append(&modules::show_desktop(hub));
-
     let bar = gtk::CenterBox::new();
     bar.set_start_widget(Some(&taskbar.widget));
     bar.set_end_widget(Some(&right));
 
     // With the clock, which shows the volume, as the last module, the wheel
-    // works anywhere in that corner, the show desktop bar included.
+    // works anywhere in that corner.
     if let Some(("clock" | "volume", volume)) = &last_module {
         modules::volume_corner(hub, bar.upcast_ref(), volume);
     }
@@ -370,6 +369,9 @@ fn main() -> glib::ExitCode {
         if cfg.polkit.enabled {
             polkit_view::Prompts::start(app, &hub);
         }
+
+        // Always on: whether to lock is read from [lock] at each sleep.
+        sleep::start();
 
         // One panel per monitor, following monitors as they come and go.
         let panels: RefCell<Vec<Panel>> = RefCell::new(Vec::new());

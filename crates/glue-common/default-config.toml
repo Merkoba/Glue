@@ -13,7 +13,7 @@
 # Number of workspaces per monitor. Every monitor switches independently.
 workspaces = 4
 # Going past the last workspace wraps to the first, and vice versa.
-wrap_workspaces = false
+wrap_workspaces = true
 # New windows open maximized or snapped if the last window of the same
 # application was left that way.
 remember_windows = true
@@ -118,6 +118,7 @@ pointer_speed = 0.0
 #   move-to-output <prev|next>             move window to another monitor
 #   focus-next / focus-prev                cycle windows on the workspace, last used first
 #   show-desktop          minimize all windows but the focused one; again for that one too
+#                         (all at once when the focused one is maximized or fullscreen)
 #   next-layout           cycle keyboard layout
 #   spawn <shell command>
 #   launcher              show (or hide) the application launcher
@@ -157,6 +158,7 @@ pointer_speed = 0.0
 "Alt+F4" = "close"
 "Super+f" = "fullscreen"
 "Super+m" = "minimize"
+"Super+d" = "show-desktop"
 "Super+a" = "toggle-above"
 "Super+s" = "toggle-sticky"
 "Alt+Tab" = "focus-next"
@@ -375,3 +377,6 @@ wallpaper = true
 # Show what is playing, with previous / play / next buttons, and the volume
 # of the default output. Turn this off to keep titles off a locked screen.
 media = true
+# Lock the screen before the computer sleeps (suspend, hibernate), so that it
+# wakes up asking for the password. glue-panel does this.
+on_sleep = true

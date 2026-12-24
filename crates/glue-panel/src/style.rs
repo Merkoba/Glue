@@ -69,18 +69,6 @@ button.indicator:hover .indicator-body, button.tray-item:hover .tray-body { back
 button.indicator.muted label { opacity: 0.55; }
 button.indicator.warning { color: #ffb454; }
 .tray { margin: 0 4px; }
-/* The bar in the screen corner; it names the panel to outweigh the reset of
-   the panel's buttons above. */
-window.glue-panel button.show-desktop {
-  min-width: 10px;
-  min-height: 0;
-  padding: 0;
-  margin: 0 0 0 6px;
-  border-radius: 0;
-  border-left: 1px solid @FG_12@;
-}
-window.glue-panel button.show-desktop:hover { background-color: @FG_10@; }
-window.glue-panel button.show-desktop:active { background-color: @FG_18@; }
 /* System monitors; tabular digits keep the numbers from shifting. */
 .monitor { padding: 0 7px; font-weight: 500; }
 .monitor-name { opacity: 0.6; }
@@ -167,6 +155,29 @@ button.applet-row:active .row-action { background-color: @ACCENT@; }
 .clock-date { opacity: 0.75; padding: 0 12px 2px 12px; }
 .more-head { margin-bottom: 4px; }
 button.clock-now { padding: 6px 4px; border-radius: 8px; }
+/* The way out, at the bottom of the clock popup: "Exit", filled in red so
+   that it reads as a button, and the ways out it turns into, which only go
+   red under the pointer. Those are kept narrow, for the five of them to fit
+   the width of the popup. These name the popup so that they outweigh the
+   reset of flat buttons above. */
+.exit-row { margin-top: 8px; }
+popover.glue-applet button.exit-toggle,
+popover.glue-applet button.exit-option {
+  border-radius: 8px;
+  transition: background-color 120ms ease-out, color 120ms ease-out;
+}
+popover.glue-applet button.exit-toggle {
+  padding: 9px 8px;
+  font-weight: bold;
+  font-size: @FONT_MID@px;
+  color: #ff7b72;
+  background-color: rgba(255, 123, 114, 0.14);
+}
+popover.glue-applet button.exit-option { padding: 10px 2px; min-width: 0; font-size: @FONT@px; font-weight: 500; }
+popover.glue-applet button.exit-option:hover { color: #ff7b72; background-color: rgba(255, 123, 114, 0.16); }
+popover.glue-applet button.exit-toggle:hover { background-color: rgba(255, 123, 114, 0.26); }
+popover.glue-applet button.exit-toggle:active,
+popover.glue-applet button.exit-option:active { background-color: rgba(255, 123, 114, 0.38); }
 
 /* Notifications: the popups, and the history in the clock popup */
 window.glue-notify { background: transparent; font-size: @FONT@px; color: @FG@; }
@@ -314,6 +325,7 @@ pub fn css(cfg: &Config) -> String {
         .replace("@FONT_HUGE@", &(panel.font_size * 2).to_string())
         .replace("@FONT_LARGE@", &(panel.font_size * 3 / 2).to_string())
         .replace("@FONT_BIG@", &(panel.font_size + 3).to_string())
+        .replace("@FONT_MID@", &(panel.font_size + 1).to_string())
         .replace("@FONT_SMALL@", &(panel.font_size - 2).max(8).to_string())
         .replace("@FONT@", &panel.font_size.to_string())
         .replace("@ITEM_FIRST@", &(panel.item_width + 4).to_string())

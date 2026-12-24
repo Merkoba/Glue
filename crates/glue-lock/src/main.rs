@@ -21,6 +21,7 @@ use gtk::prelude::*;
 use gtk::{gdk, gio, glib};
 use gtk4_session_lock as session_lock;
 use std::cell::Cell;
+use std::io::Write;
 use std::rc::Rc;
 
 /// What the lock surfaces of all monitors share.
@@ -113,6 +114,15 @@ fn preview(app: &gtk::Application, shared: &Rc<Shared>) {
     view.window.present();
 }
 
+/// Tell whoever started the lock screen and reads its output that the
+/// session is locked: glue-panel holds the machine back from sleeping until
+/// then.
+fn announce_locked() {
+    // Not `println!`, which panics when the reader is gone: nothing may
+    // panic once the session is locked.
+    let _ = writeln!(std::io::stdout(), "{}", process::LOCKED_NOTE);
+}
+
 /// Lock the session, with a lock surface on every monitor, until the
 /// password is right. `failed` is set when the session could not be locked.
 fn lock(
@@ -136,7 +146,10 @@ fn lock(
         });
     }
 
-    lock.connect_locked(|_| log::info!("session locked"));
+    lock.connect_locked(|_| {
+        log::info!("session locked");
+        announce_locked();
+    });
 
     {
         let (app, display) = (app.clone(), display.clone());

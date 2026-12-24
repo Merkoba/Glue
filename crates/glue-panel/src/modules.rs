@@ -54,7 +54,7 @@ pub fn layout(hub: &Rc<Hub>) -> gtk::Widget {
 
 /// Put the volume on `ind`, the indicator of the clock: its label shows the
 /// volume, the wheel over it changes it and a middle click mutes. The left
-/// click stays with the indicator's popup. Returns whether there is a
+/// and right clicks stay with the clock (clock.rs). Returns whether there is a
 /// volume to show; without one the label stays hidden.
 pub(crate) fn show_volume(hub: &Rc<Hub>, ind: &Indicator) -> bool {
     let Some(audio) = hub.audio.clone() else {
@@ -148,9 +148,7 @@ fn volume_scroll(
 /// Lets the wheel change the volume anywhere from the left edge of `volume`
 /// (the indicator that shows it) to the screen's right edge, over the full
 /// panel height, so the bottom-right corner works without aiming at the
-/// indicator itself. `volume` must be the last module of `bar`; the show
-/// desktop bar after it does nothing with the wheel, so scrolls over it end
-/// up here too.
+/// indicator itself. `volume` must be the last module of `bar`.
 pub fn volume_corner(hub: &Rc<Hub>, bar: &gtk::Widget, volume: &gtk::Widget) {
     let Some(audio) = hub.audio.clone() else {
         return;
@@ -228,18 +226,6 @@ pub fn window_size_wheel(hub: &Rc<Hub>, bar: &gtk::Widget) {
     });
 
     bar.add_controller(scroll);
-}
-
-/// The thin bar at the far end of the panel, in the screen corner: a click
-/// minimizes every window but the focused one, a second click that one too.
-pub fn show_desktop(hub: &Rc<Hub>) -> gtk::Widget {
-    let button = gtk::Button::new();
-    button.add_css_class("flat");
-    button.add_css_class("show-desktop");
-    button.set_tooltip_text(Some("Show desktop"));
-    let hub = hub.clone();
-    button.connect_clicked(move |_| hub.wm.action("show-desktop", None));
-    button.upcast()
 }
 
 // ----- shared applet pieces -----------------------------------------------

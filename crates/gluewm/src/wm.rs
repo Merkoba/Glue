@@ -382,6 +382,12 @@ impl Wm {
         self.stack.push(id);
         self.stack_dirty = true;
         self.set_focus(Some(id));
+
+        // A popup of the panel that is open now holds a grab on the input,
+        // which keeps the keyboard from the new window: typing into a
+        // password dialog that just came up would go to the window used
+        // before it.
+        self.ipc.broadcast(&ipc::Reply::Dismiss);
     }
 
     pub fn remove_window(&mut self, id: Id) {

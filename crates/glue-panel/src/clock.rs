@@ -1,16 +1,19 @@
 //! The clock module: shows no time on the panel itself but the volume
-//! (modules.rs), or an icon when there is none. A click opens the panel's
+//! (modules.rs), or an icon when there is none. A right click shows the
+//! desktop. A click opens the panel's
 //! "more" popup: the date and the time, live down to the second, which open
 //! the calendar; icons in the corners next to them for what has no place of
 //! its own on the panel (the mixer, the clipboard history, the system and
-//! network monitors); and the notification history.
+//! network monitors); the notification history; and at the bottom the way
+//! out (lock, log out, suspend, reboot, shut down).
 
 use crate::notify_view::History;
+use crate::power::{self, Power};
 use crate::ui::{self, Indicator};
 use crate::{modules, Hub};
 use glue_common::process;
-use gtk::glib;
 use gtk::prelude::*;
+use gtk::{gdk, glib};
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
@@ -18,6 +21,10 @@ use std::time::Duration;
 /// What a click on the date and time runs; a binding with the action
 /// `spawn glue-calendar` does the same and is named in their tooltip.
 const CALENDAR_COMMAND: &str = "glue-calendar";
+
+/// What "Lock" in the exit row runs; a binding with the action
+/// `spawn glue-lock` does the same and is named in its tooltip.
+const LOCK_COMMAND: &str = "glue-lock";
 
 // English names, to go with the English ordinal suffix of the day.
 const MONTHS: [&str; 12] = [
@@ -168,11 +175,9 @@ pub fn clock(hub: &Rc<Hub>) -> gtk::Widget {
     content.append(&head);
     let history = with_history.then(|| History::new(&hub.notify, &hub.wm));
 
-    ind.button.set_tooltip_text(Some(if with_volume {
-        "Date, time and more. Scroll to change the volume, middle click to mute"
-    } else {
-        "Date, time and more"
-    }));
+    // Kept to a few words, so that it never wraps onto a second line; what
+    // the wheel and the other buttons do is in the README.
+    ind.button.set_tooltip_text(Some("Date, time and more"));
 
     if let Some(history) = &history {
         content.append(&history.widget);
@@ -187,6 +192,7 @@ pub fn clock(hub: &Rc<Hub>) -> gtk::Widget {
         });
     }
 
+    content.append(&exit_row(hub, &popover));
     popover.set_child(Some(&content));
 
     let clock = Rc::new(Clock {
@@ -222,6 +228,22 @@ pub fn clock(hub: &Rc<Hub>) -> gtk::Widget {
             clock.stop();
         }
     });
+
+    let secondary = gtk::GestureClick::new();
+    secondary.set_button(gdk::BUTTON_SECONDARY);
+    let wm = hub.wm.clone();
+    let weak = ind.button.downgrade();
+
+    // A right click shows the desktop. Clicks inside the open popup bubble
+    // up to the button it hangs on, so only while it is closed.
+    secondary.connect_pressed(move |gesture, _, _, _| {
+        if weak.upgrade().is_some_and(|b| !ui::popup_open(&b)) {
+            gesture.set_state(gtk::EventSequenceState::Claimed);
+            wm.action("show-desktop", None);
+        }
+    });
+
+    ind.button.add_controller(secondary);
 
     // The click handler owns the clock; the popup only refers back weakly.
     ind.button.connect_clicked(move |_| clock.popover.popup());
@@ -288,6 +310,98 @@ fn corner(
     button.add_css_class("row-extra");
     button.add_css_class("more-corner");
     button.set_valign(gtk::Align::Start);
+    button
+}
+
+/// Names of the two faces of the exit row.
+const EXIT_CLOSED: &str = "closed";
+const EXIT_OPEN: &str = "open";
+
+/// The bottom row of the popup: "Exit", which a click turns into the ways
+/// out. Two steps, so that no single stray click ends anything; it is back
+/// to "Exit" the next time the popup opens.
+fn exit_row(hub: &Rc<Hub>, popover: &gtk::Popover) -> gtk::Stack {
+    let stack = gtk::Stack::new();
+    stack.add_css_class("exit-row");
+    stack.set_transition_type(gtk::StackTransitionType::Crossfade);
+    stack.set_transition_duration(120);
+    let toggle = gtk::Button::with_label("Exit");
+    toggle.add_css_class("flat");
+    toggle.add_css_class("exit-toggle");
+    toggle.set_tooltip_text(Some("Lock, log out, suspend, reboot or shut down"));
+    stack.add_named(&toggle, Some(EXIT_CLOSED));
+    let options = gtk::Box::new(gtk::Orientation::Horizontal, 2);
+    options.set_homogeneous(true);
+    let wm = hub.wm.clone();
+    let lock = hint(hub, "Lock the screen", &format!("spawn {LOCK_COMMAND}"));
+    let logout = hint(hub, "End the session", "exit");
+
+    // From the mildest to the most final. The lock screen is a program of
+    // its own and ending the session is gluewm's to do, as with their key
+    // bindings; the rest is asked of logind, and a suspend locks the screen
+    // on its way (sleep.rs).
+    options.append(&exit_option(popover, "Lock", &lock, || {
+        process::spawn_shell(LOCK_COMMAND)
+    }));
+
+    options.append(&exit_option(popover, "Log out", &logout, move || {
+        wm.action("exit", None)
+    }));
+
+    options.append(&exit_option(
+        popover,
+        "Suspend",
+        "Sleep, to wake up where you left",
+        || power::request(Power::Suspend),
+    ));
+
+    options.append(&exit_option(
+        popover,
+        "Reboot",
+        "Restart the computer",
+        || power::request(Power::Reboot),
+    ));
+
+    options.append(&exit_option(
+        popover,
+        "Shut down",
+        "Turn the computer off",
+        || power::request(Power::Off),
+    ));
+
+    stack.add_named(&options, Some(EXIT_OPEN));
+
+    // Weak, as the button is inside the stack.
+    let weak = stack.downgrade();
+
+    toggle.connect_clicked(move |_| {
+        if let Some(stack) = weak.upgrade() {
+            stack.set_visible_child_name(EXIT_OPEN);
+        }
+    });
+
+    let weak = stack.downgrade();
+
+    // Before it is seen again, without the fade.
+    popover.connect_show(move |_| {
+        if let Some(stack) = weak.upgrade() {
+            stack.set_visible_child_full(EXIT_CLOSED, gtk::StackTransitionType::None);
+        }
+    });
+
+    stack
+}
+
+/// One of the ways out in the exit row: a click closes `popover` and runs
+/// `run`.
+fn exit_option(
+    popover: &gtk::Popover,
+    name: &str,
+    tooltip: &str,
+    run: impl Fn() + 'static,
+) -> gtk::Button {
+    let button = popup_button(popover, &gtk::Label::new(Some(name)), tooltip, run);
+    button.add_css_class("exit-option");
     button
 }
 
