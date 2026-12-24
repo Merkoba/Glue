@@ -44,7 +44,7 @@ Colors are written `"#rrggbb"` or `"#rrggbbaa"` (the last pair is opacity).
 | `border_focused`   | `"#4c9df3"` | Border color of the focused window. |
 | `border_unfocused` | `"#3b3f47"` | Border color of all other windows. |
 | `gap`              | `0`         | Space in pixels around snapped windows (between them and around the screen edge). |
-| `titlebar_height`  | `30`        | Height in pixels of the title bar drawn for windows that leave decoration to the desktop; `0` turns title bars off. |
+| `titlebar_height`  | `30`        | Height in pixels of the title bar drawn for windows that leave decoration to the desktop (programs that ask to draw their own title bar keep it); `0` turns title bars off. |
 | `titlebar_font`    | `"sans-serif"` | Title font as a Pango font description, e.g. `"Inter"` or `"Noto Sans Bold 11"`. Without a size the text scales with the height. |
 | `titlebar_background` | `"#17191d"` | Title bar color. |
 | `titlebar_foreground` | `"#e8eaed"` | Title and button color; dimmed on unfocused windows. |

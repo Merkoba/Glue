@@ -76,6 +76,8 @@ impl Output {
 #[derive(Default)]
 pub struct Sent {
     pub init: bool,
+    /// Server side decoration (our title bar) was asked for, rather than the client's own.
+    pub ssd: Option<bool>,
     pub bounds: Option<(i32, i32)>,
     pub proposed: Option<(i32, i32)>,
     pub fullscreen: Option<Id>,

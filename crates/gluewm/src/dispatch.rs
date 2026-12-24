@@ -291,10 +291,17 @@ impl Dispatch<RiverWindowV1, ()> for Wm {
             Event::DecorationHint { hint } => {
                 use river_window_v1::DecorationHint;
 
-                // Everyone is told to use server side decoration; only
-                // clients that cannot do that keep drawing their own.
+                // Clients that draw their own title bar keep it: those that
+                // cannot do otherwise, and those that ask for it (a browser
+                // with its tabs in the title bar would end up with ours
+                // stacked on top of its own). The rest get ours. The hint
+                // can change while the window lives; manage_windows passes
+                // the new choice on.
                 if let Some(w) = state.window_mut(id) {
-                    w.wants_titlebar = hint != WEnum::Value(DecorationHint::OnlySupportsCsd);
+                    w.wants_titlebar = !matches!(
+                        hint,
+                        WEnum::Value(DecorationHint::OnlySupportsCsd | DecorationHint::PrefersCsd)
+                    );
                 }
             }
             Event::MaximizeRequested => {

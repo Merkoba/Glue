@@ -228,11 +228,19 @@ impl Wm {
 
             let w = &mut self.windows[i];
 
-            if !w.sent.init {
-                // Ask every client that can to drop its own title bar; those
-                // that do get ours (see the decoration_hint handler).
-                w.proxy.use_ssd();
+            // Tell the client who draws the title bar, again whenever its
+            // preference changes (see the decoration_hint handler).
+            if w.sent.ssd != Some(w.wants_titlebar) {
+                if w.wants_titlebar {
+                    w.proxy.use_ssd();
+                } else {
+                    w.proxy.use_csd();
+                }
 
+                w.sent.ssd = Some(w.wants_titlebar);
+            }
+
+            if !w.sent.init {
                 w.proxy.set_capabilities(
                     Capabilities::Maximize | Capabilities::Fullscreen | Capabilities::Minimize,
                 );
