@@ -67,10 +67,19 @@ pub fn clock(hub: &Rc<Hub>) -> gtk::Widget {
     let date = gtk::Label::new(None);
     date.add_css_class("clock-date");
     content.append(&date);
-    let history = with_history.then(|| History::new(&hub.notify));
+    let history = with_history.then(|| History::new(&hub.notify, &hub.wm));
 
     if let Some(history) = &history {
         content.append(&history.widget);
+
+        // Weak, as the entries inside the popup hold on to this handler.
+        let weak = popover.downgrade();
+
+        history.chosen.connect(move || {
+            if let Some(popover) = weak.upgrade() {
+                popover.popdown();
+            }
+        });
     }
 
     popover.set_child(Some(&content));

@@ -151,8 +151,12 @@ window.glue-notify button.notify-action:hover { background-color: @ACCENT_30@; }
 .notify-summary { font-weight: bold; }
 .notify-body { opacity: 0.85; }
 .notify-history { margin-top: 8px; }
-.notify-row { padding: 8px 4px 8px 8px; border-radius: 8px; }
+.notify-row { padding: 0 4px 0 0; border-radius: 8px; }
 .notify-row:hover { background-color: @FG_08@; }
+/* The whole entry is the button; the row does the highlighting. */
+popover.glue-applet .notify-row button.notify-main,
+popover.glue-applet .notify-row button.notify-main:hover { padding: 8px 4px 8px 8px; background: none; }
+popover.glue-applet .notify-row button.notify-close { margin: 8px 0; }
 
 /* Workspace switch indicator */
 window.glue-osd { background: transparent; }

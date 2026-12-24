@@ -2,6 +2,7 @@
 //! corner of the focused monitor, and the history shown in the clock's popup.
 
 use crate::notify::{Icon, Note, Notifications};
+use crate::util::Signal;
 use crate::wmclient::{focused_monitor, WmClient};
 use crate::{clock, ui, Hub};
 use gtk::glib;
@@ -166,6 +167,14 @@ fn close_button(tooltip: &str) -> gtk::Button {
     button
 }
 
+/// Bring up the window a notification came from, if it can be found.
+/// Applications cannot raise their own windows here, so it is done for them.
+fn go_to_window(wm: &WmClient, note: &Note) {
+    if let Some(id) = note.window(&wm.state().windows) {
+        wm.action("activate", Some(id));
+    }
+}
+
 /// The popups: one layer surface holding a card per notification.
 pub struct Popups {
     window: gtk::ApplicationWindow,
@@ -254,8 +263,9 @@ impl Popups {
         self.window.set_visible(true);
     }
 
-    /// The card of one notification: a click on it runs the default action
-    /// and closes it, the cross only closes it.
+    /// The card of one notification: a click on it brings up the window it
+    /// came from, runs the default action and closes it; the cross only
+    /// closes it.
     fn card(&self, note: &Rc<Note>) -> gtk::Box {
         let card = gtk::Box::new(gtk::Orientation::Vertical, 8);
         card.add_css_class("notify-card");
@@ -267,8 +277,13 @@ impl Popups {
         main.add_css_class("notify-main");
         main.set_hexpand(true);
         main.set_child(Some(&content(note, &note.app, POPUP_ICON, POPUP_LINES)));
-        let (notes, n) = (self.notes.clone(), note.clone());
-        main.connect_clicked(move |_| notes.activate(&n));
+        let (notes, wm, n) = (self.notes.clone(), self.wm.clone(), note.clone());
+
+        main.connect_clicked(move |_| {
+            go_to_window(&wm, &n);
+            notes.activate(&n);
+        });
+
         top.append(&main);
         let close = close_button("Dismiss");
         let (notes, id) = (self.notes.clone(), note.id);
@@ -309,6 +324,10 @@ pub struct History {
     rows: Cards,
     note: gtk::Label,
     notes: Rc<Notifications>,
+    wm: Rc<WmClient>,
+    /// An entry was clicked, which is when the popup should get out of the
+    /// way of the window that came up.
+    pub chosen: Rc<Signal>,
     /// Set while the switch is being brought in line with the state, as
     /// opposed to flipped by the user.
     updating_switch: Cell<bool>,
@@ -317,7 +336,7 @@ pub struct History {
 impl History {
     /// Build the section. It shows nothing until `refresh`, which is up to
     /// the owner of the popup to call while that is open.
-    pub fn new(notes: &Rc<Notifications>) -> Rc<History> {
+    pub fn new(notes: &Rc<Notifications>, wm: &Rc<WmClient>) -> Rc<History> {
         let widget = gtk::Box::new(gtk::Orientation::Vertical, 6);
         widget.add_css_class("notify-history");
         widget.set_size_request(HISTORY_WIDTH, -1);
@@ -367,6 +386,8 @@ impl History {
             rows,
             note,
             notes: notes.clone(),
+            wm: wm.clone(),
+            chosen: Rc::default(),
             updating_switch: Cell::new(false),
         });
 
@@ -416,7 +437,8 @@ impl History {
         self.switch.set_sensitive(!self.notes.is_foreign());
     }
 
-    /// One entry of the history, with a button to remove it.
+    /// One entry of the history: a click on it brings up the window it came
+    /// from, the cross removes it.
     fn row(&self, note: &Rc<Note>, now: Option<&glib::DateTime>) -> gtk::Box {
         let when = match (&note.time, now) {
             (Some(time), Some(now)) => clock::format_stamp(time, now),
@@ -431,7 +453,21 @@ impl History {
 
         let row = gtk::Box::new(gtk::Orientation::Horizontal, 4);
         row.add_css_class("notify-row");
-        row.append(&content(note, &detail, HISTORY_ICON, HISTORY_LINES));
+        let main = gtk::Button::new();
+        main.add_css_class("flat");
+        main.add_css_class("notify-main");
+        main.set_hexpand(true);
+        main.set_child(Some(&content(note, &detail, HISTORY_ICON, HISTORY_LINES)));
+        let (notes, wm, n) = (self.notes.clone(), self.wm.clone(), note.clone());
+        let chosen = self.chosen.clone();
+
+        main.connect_clicked(move |_| {
+            go_to_window(&wm, &n);
+            notes.revisit(&n);
+            chosen.emit();
+        });
+
+        row.append(&main);
         let remove = close_button("Remove");
         let (notes, id) = (self.notes.clone(), note.id);
         remove.connect_clicked(move |_| notes.forget(id));

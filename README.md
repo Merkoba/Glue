@@ -150,7 +150,7 @@ Volume and media keys work out of the box (through `wpctl` and `playerctl`).
 - **Notifications** – the panel is the session's notification service
   (`org.freedesktop.Notifications`), so `notify-send` and applications just
   work, with no other daemon. Popups appear in a corner of the focused
-  monitor: click one to open it in its application (or to dismiss it), the
+  monitor: click one to go to the window it came from, the
   cross to dismiss it. Past notifications are listed in the clock's popup,
   next to a do-not-disturb switch (critical notifications still pop up).
   See `[notifications]` in the config; `enabled = false` leaves the job to

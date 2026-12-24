@@ -222,9 +222,12 @@ glue-panel is the session's notification service
 | `width`       | `400`            | Popup width in pixels (240 to 1000). |
 | `history`     | `50`             | Notifications kept in the history (0 to 500; `0` keeps none). |
 
-A click on a popup runs the notification's default action in its application
-(usually: show the window it is about) and closes it; without such an action
-it only closes it. The cross closes it without doing anything. Buttons the
+A click on a popup brings up the window the notification came from, runs
+the notification's default action in its application if it has one, and
+closes the popup. The window is the sender's own, or the one it runs in (the
+terminal, for a program in one); failing that, a window whose app id or title
+names the application. The cross closes the popup without doing anything. A click on an entry of
+the history brings up its window in the same way. Buttons the
 application added are shown below the text. Critical notifications have a red
 outline and stay until clicked.
 

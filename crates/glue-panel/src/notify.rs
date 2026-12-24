@@ -5,6 +5,7 @@
 use crate::dbus::{self, Props};
 use crate::util::Signal;
 use glue_common::config;
+use glue_common::ipc::WindowState;
 use gtk::gdk_pixbuf::{Colorspace, InterpType, Pixbuf};
 use gtk::prelude::*;
 use gtk::{gdk, gio, glib, pango};
@@ -15,6 +16,7 @@ use std::rc::{Rc, Weak};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 use zbus::fdo::RequestNameFlags;
+use zbus::message::Header;
 use zbus::object_server::SignalEmitter;
 use zbus::zvariant::Value;
 use zbus::Connection;
@@ -45,6 +47,12 @@ const MAX_LABEL: usize = 60;
 
 /// Buttons a popup has room for.
 const MAX_ACTIONS: usize = 3;
+
+/// How far up the process tree the sender of a notification is followed.
+const MAX_ANCESTORS: usize = 32;
+
+/// An application name shorter than this is not looked for in window titles.
+const MIN_TITLE_NAME: usize = 3;
 
 /// Tags of a notification body that are passed on to Pango.
 const KEPT_TAGS: [&str; 9] = ["b", "i", "u", "s", "tt", "small", "big", "sub", "sup"];
@@ -182,11 +190,58 @@ fn cut(text: &str, max: usize) -> &str {
     }
 }
 
+/// The parent process, read from the contents of a `/proc/<pid>/stat`.
+fn parent_in_stat(stat: &str) -> Option<i32> {
+    // The process name, in brackets, may itself hold spaces and brackets.
+    let (_, rest) = stat.rsplit_once(')')?;
+
+    rest.split_whitespace().nth(1)?.parse().ok()
+}
+
+/// A process and its ancestors, nearest first, leaving out init.
+fn ancestry(mut pid: i32) -> Vec<i32> {
+    let mut pids = Vec::new();
+
+    while pid > 1 && pids.len() < MAX_ANCESTORS {
+        pids.push(pid);
+
+        pid = std::fs::read_to_string(format!("/proc/{pid}/stat"))
+            .ok()
+            .and_then(|stat| parent_in_stat(&stat))
+            .unwrap_or(0);
+    }
+
+    pids
+}
+
+/// The process that made a bus call and its ancestors, nearest first. Empty
+/// if the bus does not tell.
+async fn caller_pids(conn: &Connection, header: &Header<'_>) -> Vec<i32> {
+    let Some(sender) = header.sender() else {
+        return Vec::new();
+    };
+
+    let pid: zbus::Result<u32> =
+        dbus::daemon_call(conn, "GetConnectionUnixProcessID", &(sender.as_str(),)).await;
+
+    match pid {
+        Ok(pid) => ancestry(i32::try_from(pid).unwrap_or(0)),
+        Err(e) => {
+            log::debug!("notifications: no process for {sender}: {e}");
+            Vec::new()
+        }
+    }
+}
+
 /// A `Notify` call as it came over the bus. Plain data, as it is handed
 /// from the D-Bus thread to the main loop.
 struct Incoming {
     id: u32,
     app: String,
+    /// The `desktop-entry` hint, which usually is the app id of the windows.
+    desktop: String,
+    /// The sending process and its ancestors, nearest first.
+    pids: Vec<i32>,
     icon: String,
     summary: String,
     body: String,
@@ -232,6 +287,8 @@ impl Server {
         actions: Vec<String>,
         hints: Props,
         expire_timeout: i32,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] conn: &Connection,
     ) -> u32 {
         let mut id = replaces_id;
 
@@ -254,15 +311,23 @@ impl Server {
             .iter()
             .find_map(|n| dbus::p_str(&hints, n));
 
+        let desktop = dbus::p_str(&hints, "desktop-entry").unwrap_or_default();
+
         let app = if app_name.is_empty() {
-            dbus::p_str(&hints, "desktop-entry").unwrap_or_default()
+            desktop.clone()
         } else {
             app_name
         };
 
+        // Read now, while the sender is still there: a helper such as
+        // notify-send is gone long before anybody clicks.
+        let pids = caller_pids(conn, &header).await;
+
         let incoming = Incoming {
             id,
             app,
+            desktop,
+            pids,
             icon: app_icon,
             summary,
             body,
@@ -375,6 +440,9 @@ pub struct Note {
     /// Different for every notification received, also for one that
     /// replaced another under the same id.
     pub stamp: u64,
+    desktop: String,
+    /// The sending process and its ancestors, nearest first.
+    pids: Vec<i32>,
     transient: bool,
     /// How long the popup stays up; `None` for until it is dismissed.
     stays: Option<Duration>,
@@ -420,9 +488,44 @@ impl Note {
             critical: incoming.critical,
             time: glib::DateTime::now_local().ok(),
             stamp,
+            desktop: incoming.desktop,
+            pids: incoming.pids,
             transient: incoming.transient,
             stays,
         }
+    }
+
+    /// The window to bring up when the notification is clicked, if one of
+    /// `windows` can be told to belong to it.
+    pub fn window(&self, windows: &[WindowState]) -> Option<u64> {
+        let name = self.app.to_lowercase();
+
+        let titled = |w: &&WindowState| {
+            name.chars().count() >= MIN_TITLE_NAME && w.title.to_lowercase().contains(&name)
+        };
+
+        // A window of the sender itself, or of the nearest process it runs
+        // under: the terminal, for a program in one. A process with several
+        // windows is asked for the one that names the application.
+        for pid in &self.pids {
+            let own: Vec<&WindowState> = windows.iter().filter(|w| w.pid == *pid).collect();
+
+            if let Some(first) = own.first() {
+                return Some(own.iter().copied().find(titled).unwrap_or(first).id);
+            }
+        }
+
+        // Senders that are not near any window (a background service, a
+        // program inside tmux) are looked for by name.
+        let is_app = |w: &&WindowState| {
+            [&self.desktop, &self.app]
+                .iter()
+                .any(|n| !n.is_empty() && n.eq_ignore_ascii_case(&w.app_id))
+        };
+
+        let found = windows.iter().find(is_app);
+
+        found.or_else(|| windows.iter().find(titled)).map(|w| w.id)
     }
 }
 
@@ -800,6 +903,17 @@ impl Notifications {
         }
     }
 
+    /// The user clicked an entry of the history, which counts as a click
+    /// on its popup if that is still up. Later the application has been
+    /// told that the notification is gone, and no longer listens.
+    pub fn revisit(&self, note: &Note) {
+        let up = self.popups.borrow().iter().any(|n| n.stamp == note.stamp);
+
+        if up {
+            self.activate(note);
+        }
+    }
+
     /// Remove one notification from the history.
     pub fn forget(&self, id: u32) {
         self.history.borrow_mut().retain(|n| n.id != id);
@@ -816,6 +930,13 @@ impl Notifications {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parents() {
+        assert_eq!(parent_in_stat("42 (a) b) c) S 7 42 42 0"), Some(7));
+        assert_eq!(parent_in_stat("42 (sh) R 1 1"), Some(1));
+        assert_eq!(parent_in_stat("garbage"), None);
+    }
 
     #[test]
     fn markup() {
