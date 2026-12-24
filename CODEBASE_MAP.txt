@@ -17,10 +17,11 @@ TOP LEVEL
   session/glue.desktop       display-manager session entry
   session/glue-portals.conf  xdg-desktop-portal backends for the session (wallet as the Secret portal)
   session/glue-session.target  systemd user target binding graphical-session.target; started by glue-session
-  session/org.glue.Calendar.desktop  application entry of glue-calendar (launcher, taskbar icon)
+  session/org.glue.Calendar.desktop  application entry of glue-calendar (launcher, taskbar)
   session/glue-lock.pam      PAM service of glue-lock, for distributions that install it by hand
   scripts/dev-session        build this checkout and start a session with it (dev testing)
   img/wallpaper.jpg          default wallpaper, compiled into glue-panel and glue-lock (glue-common wallpaper.rs)
+  img/org.glue.Calendar.svg  icon of glue-calendar, installed into the hicolor icon theme under its application id
   protocols/*.xml            river protocol definitions (bindings generated in gluewm/src/protocol.rs)
   docs/CONFIG.md             user-facing config reference
   README.md                  overview, install, usage

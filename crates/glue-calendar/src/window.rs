@@ -406,7 +406,7 @@ impl Window {
         let window = gtk::ApplicationWindow::builder()
             .application(app)
             .title("Calendar")
-            .icon_name("x-office-calendar")
+            .icon_name("org.glue.Calendar")
             .default_width(1200)
             .default_height(780)
             .build();

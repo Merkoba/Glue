@@ -346,6 +346,7 @@ sudo install -Dm755 target/release/gluewm target/release/glue-panel \
     session/glue-session -t /usr/local/bin
 sudo install -Dm644 session/glue-lock.pam /etc/pam.d/glue-lock
 sudo install -Dm644 session/org.glue.Calendar.desktop -t /usr/local/share/applications
+sudo install -Dm644 img/org.glue.Calendar.svg -t /usr/local/share/icons/hicolor/scalable/apps
 sudo install -Dm644 session/glue.desktop -t /usr/local/share/wayland-sessions
 sudo install -Dm644 session/glue-portals.conf -t /etc/xdg/xdg-desktop-portal
 sudo install -Dm644 session/glue-session.target -t /usr/local/lib/systemd/user

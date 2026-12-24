@@ -39,6 +39,7 @@
             install -Dm644 session/glue-portals.conf -t $out/share/xdg-desktop-portal
             install -Dm644 session/glue-session.target -t $out/lib/systemd/user
             install -Dm644 session/org.glue.Calendar.desktop -t $out/share/applications
+            install -Dm644 img/org.glue.Calendar.svg -t $out/share/icons/hicolor/scalable/apps
             install -Dm644 docs/CONFIG.md README.md -t $out/share/doc/glue
           '';
           # The session script needs river; everything else it starts is
