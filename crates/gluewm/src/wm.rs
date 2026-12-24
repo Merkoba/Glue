@@ -14,6 +14,7 @@ mod model;
 mod pointer;
 mod remember;
 mod render;
+mod rules;
 
 pub use model::*;
 pub use pointer::resize_cursor;
@@ -31,6 +32,7 @@ use crate::protocol::wm::river_window_v1::RiverWindowV1;
 use crate::protocol::xkb_bindings::river_xkb_bindings_v1::RiverXkbBindingsV1;
 use crate::protocol::xkb_config::river_xkb_config_v1::RiverXkbConfigV1;
 use glue_common::ipc;
+use glue_common::rules::RuleSet;
 use glue_common::{Action, Config, SnapZone};
 use std::time::Instant;
 use wayland_client::protocol::wl_compositor::WlCompositor;
@@ -44,7 +46,7 @@ pub type Id = u64;
 
 // Linux input event codes of the mouse buttons.
 pub const BTN_LEFT: u32 = 0x110;
-const BTN_RIGHT: u32 = 0x111;
+pub const BTN_RIGHT: u32 = 0x111;
 
 // river_window_v1.edges
 pub const EDGE_TOP: u32 = 1;
@@ -99,6 +101,12 @@ pub struct Wm {
     pub preview: Preview,
     /// Modes new windows open in, by application.
     remembered: remember::Remembered,
+    /// The window rules of rules.toml.
+    rules: RuleSet,
+    /// What is wrong with rules.toml, if anything (no rules are in use then).
+    rules_error: Option<String>,
+    /// Floating geometry new windows open with, by application.
+    geometries: rules::Geometries,
     /// When the manage sequence in progress began and when our part of it
     /// was sent, for the slow sequence report in `render`.
     sequence: Option<(Instant, Instant)>,
@@ -124,6 +132,12 @@ impl Wm {
         config_error: Option<String>,
         ipc: IpcServer,
     ) -> Wm {
+        let (rules, rules_error) = RuleSet::load();
+
+        if let Some(e) = &rules_error {
+            log::error!("rules: {e}");
+        }
+
         Wm {
             qh,
             cfg,
@@ -158,6 +172,9 @@ impl Wm {
             pending_close: Vec::new(),
             preview: Preview::default(),
             remembered: remember::Remembered::load(),
+            rules,
+            rules_error,
+            geometries: rules::Geometries::load(),
             sequence: None,
             stall_reported: None,
             next_id: 1,
@@ -310,9 +327,9 @@ impl Wm {
 
     /// Height of the title bar we draw above a window's content, 0 if it
     /// has none. Only clients that hand decoration over get one; the others
-    /// draw their own header, or want none.
+    /// draw their own header, or want none. A window rule can take it away.
     fn titlebar(&self, w: &Window) -> i32 {
-        if w.wants_titlebar && !w.fullscreen {
+        if w.has_titlebar() && !w.fullscreen {
             self.cfg.appearance.titlebar_height
         } else {
             0
@@ -401,6 +418,7 @@ impl Wm {
 
         let w = self.windows.remove(pos);
         self.remember_closed(&w);
+        self.remember_geometry(&w);
         self.focus_history.retain(|x| *x != id);
 
         if let Some(deco) = w.deco {
@@ -773,6 +791,10 @@ impl Wm {
                     above: w.above,
                     sticky: w.sticky,
                     maximized: w.mode == Mode::Maximized,
+                    snap: match w.mode {
+                        Mode::Snapped(zone) => Some(zone),
+                        Mode::Floating | Mode::Maximized => None,
+                    },
                     fullscreen: w.fullscreen,
                     minimized: w.minimized,
                     has_parent: w.parent.is_some(),
@@ -784,7 +806,9 @@ impl Wm {
                 .map(|i| self.cfg.keyboard.label(i))
                 .collect(),
             layout: self.layout,
-            config_error: self.config_error.clone(),
+            // The panel's warning is for whatever keeps the configuration
+            // from being used, rules.toml included.
+            config_error: self.config_error.clone().or(self.rules_error.clone()),
             config_serial: self.config_serial,
         }
     }

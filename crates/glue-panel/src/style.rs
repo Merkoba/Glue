@@ -96,7 +96,7 @@ popover.glue-menu button, popover.glue-applet button.flat {
   font-weight: normal;
 }
 button.menu-item { padding: 10px 16px 10px 14px; border-radius: 8px; }
-button.menu-item:hover, .media-button:hover, .workspace-button:hover { background-color: @FG_10@; }
+button.menu-item:hover, .media-button:hover, .workspace-button:hover, .snap-button:hover { background-color: @FG_10@; }
 button.menu-item:disabled { opacity: 0.45; }
 .menu-header { padding: 10px 14px 4px 14px; font-weight: bold; }
 popover.glue-menu separator, popover.glue-applet separator {
@@ -112,6 +112,9 @@ popover.glue-menu scale highlight { background-color: @ACCENT@; }
 .workspace-row { padding: 4px 8px 4px 14px; }
 popover.glue-menu button.workspace-button { min-width: 42px; min-height: 40px; padding: 0; border-radius: 8px; }
 popover.glue-menu button.workspace-button.current { background-color: @ACCENT_30@; opacity: 1; }
+.snap-grid { padding: 4px 14px 10px 14px; }
+popover.glue-menu button.snap-button { min-width: 64px; min-height: 46px; padding: 0; border-radius: 8px; }
+popover.glue-menu button.snap-button.current { background-color: @ACCENT_30@; }
 
 .applet-title { font-size: @FONT_BIG@px; font-weight: bold; }
 button.applet-row { padding: 11px 12px; border-radius: 8px; }
@@ -224,6 +227,11 @@ window.glue-notify button.notify-action:hover { background-color: @ACCENT_30@; }
 popover.glue-applet .notify-row button.notify-main,
 popover.glue-applet .notify-row button.notify-main:hover { padding: 8px 4px 8px 8px; background: none; }
 popover.glue-applet .notify-row button.notify-close { margin: 8px 0; }
+
+/* What the menu of a window hangs on when a title bar asks for it */
+/* Painted, if too faintly to see: like the picker's backdrop, which is the
+   surface known to get the clicks that land on it. */
+window.glue-window-menu { background-color: rgba(0, 0, 0, 0.01); }
 
 /* Workspace switch indicator */
 window.glue-osd { background: transparent; }

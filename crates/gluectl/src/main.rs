@@ -12,6 +12,7 @@ Usage:
   gluectl state                  print the current state as JSON
   gluectl watch                  print the state every time it changes
   gluectl layout                 print where the monitors and windows are as JSON
+  gluectl rules                  print the window rules in use as JSON
   gluectl default-config         print the built-in default configuration
 
 Actions are the same as in config.toml key bindings, for example:
@@ -64,6 +65,8 @@ fn run() -> Result<(), String> {
         Request::Get
     } else if args[0] == "layout" && args.len() == 1 {
         Request::Layout
+    } else if args[0] == "rules" && args.len() == 1 {
+        Request::Rules
     } else {
         Request::Action {
             action: args.join(" "),
@@ -95,8 +98,14 @@ fn run() -> Result<(), String> {
 
                 println!("{text}");
             }
+            Ok(Reply::Rules { rules }) => {
+                let text = serde_json::to_string_pretty(&rules)
+                    .map_err(|e| format!("cannot print the rules: {e}"))?;
+
+                println!("{text}");
+            }
             // For the panel; nothing to print.
-            Ok(Reply::Launcher | Reply::Clipboard | Reply::Dismiss) => {}
+            Ok(Reply::Launcher | Reply::Clipboard | Reply::Dismiss | Reply::WindowMenu { .. }) => {}
             Ok(Reply::Ok) => {}
             Ok(Reply::Error { message }) => return Err(message),
             Err(e) => return Err(format!("unexpected reply from gluewm: {e}")),

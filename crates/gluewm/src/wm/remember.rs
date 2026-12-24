@@ -91,9 +91,10 @@ impl Remembered {
 
 /// Whether the mode of a window is remembered for its application. Dialogs
 /// are left out: they share the app id of their main window, and closing one
-/// would overwrite what is remembered for it.
+/// would overwrite what is remembered for it. So are windows a rule gives
+/// their mode: the rule decides, each time.
 fn eligible(w: &Window) -> bool {
-    w.parent.is_none() && !w.app_id.is_empty() && !w.app_id.contains('\n')
+    w.parent.is_none() && !w.ruled.mode && !w.app_id.is_empty() && !w.app_id.contains('\n')
 }
 
 impl Wm {

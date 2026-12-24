@@ -60,7 +60,8 @@ window pulls it loose at its previous floating size.
 
 Maximized and snapped are remembered per application: a new window opens the
 way the last window of that application was left (`remember_windows` in
-`[general]` turns this off).
+`[general]` turns this off). A [window rule](#window-rules) says it once
+and for all.
 
 The numpad does the same from the keyboard, laid out like the screen:
 
@@ -97,6 +98,30 @@ down shrinks it.
 Windows have a thin border, accent colored on the focused one. Maximized and
 fullscreen windows have none, and neither do floating windows that draw their
 own title bar and shadow. Focus follows clicks.
+
+### Window menu
+
+A right click on a title bar, or on a window's icon on the panel, opens the
+menu of the window. **Snap…** in it shows the places the numpad bindings put
+a window at, as small pictures of the screen to click on: the halves and
+quarters around, and the middle, which floats the window centered.
+
+### Window rules
+
+**Window rules…** in the menu of a window sets how the windows of that
+application open from now on: put the window where and how you want it, then
+tick what should stick.
+
+- **Open on workspace N**: the workspace the window is on.
+- **Open maximized / snapped … / floating**: the mode it is in.
+- **Remember size and position**: open where the last window was closed.
+- **Keep above others**, **Show on all workspaces**.
+- **No title bar**.
+
+The rules are kept in `~/.config/glue/rules.toml`, where more can be written
+by hand: a monitor, a fixed size and position, fullscreen, minimized, not
+taking the focus, and rules for windows with a certain title. See
+[docs/CONFIG.md](docs/CONFIG.md#window-rules).
 
 ### Workspaces
 
@@ -437,7 +462,7 @@ complete default file. A mistake in the file never breaks the session: glue
 falls back to the defaults and shows a warning with the reason on the panel.
 
 Apply changes with `gluectl reload` (or Super + Shift + R); that includes
-the wallpaper. Panel settings need a panel restart: `pkill glue-panel`.
+the wallpaper and the [window rules](#window-rules) of `rules.toml`. Panel settings need a panel restart: `pkill glue-panel`.
 
 The panel's look can be adjusted further with GTK CSS in
 `~/.config/glue/panel.css`.
@@ -451,6 +476,7 @@ gluectl -w 12 toggle-above       # act on a specific window id
 gluectl state                    # windows, monitors, workspaces as JSON
 gluectl watch                    # one JSON line per change, for scripts
 gluectl layout                   # where the monitors and the windows on screen are, as JSON
+gluectl rules                    # the window rules in use, as JSON
 ```
 
 The same socket (`$XDG_RUNTIME_DIR/glue-$WAYLAND_DISPLAY.sock`, one JSON

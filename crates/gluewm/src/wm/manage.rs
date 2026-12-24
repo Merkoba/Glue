@@ -14,6 +14,7 @@ impl Wm {
         let started = Instant::now();
         self.ensure_layer_objects();
         self.adopt_orphans();
+        self.apply_rules();
         let actions = std::mem::take(&mut self.pending_actions);
 
         for (action, window) in actions {
@@ -226,15 +227,17 @@ impl Wm {
             let w = &mut self.windows[i];
 
             // Tell the client who draws the title bar, again whenever its
-            // preference changes (see the decoration_hint handler).
-            if w.sent.ssd != Some(w.wants_titlebar) {
-                if w.wants_titlebar {
+            // preference (see the decoration_hint handler) or a rule changes.
+            let ssd = w.ssd();
+
+            if w.sent.ssd != Some(ssd) {
+                if ssd {
                     w.proxy.use_ssd();
                 } else {
                     w.proxy.use_csd();
                 }
 
-                w.sent.ssd = Some(w.wants_titlebar);
+                w.sent.ssd = Some(ssd);
             }
 
             if !w.sent.init {
@@ -320,9 +323,10 @@ impl Wm {
             }
 
             if !w.fullscreen {
-                // A new floating window picks its own size first (0x0).
+                // A new floating window picks its own size first (0x0),
+                // unless a rule has one for it.
                 let want = if !w.placed && w.mode == Mode::Floating {
-                    (0, 0)
+                    w.ruled.size.unwrap_or((0, 0))
                 } else {
                     (target.w.max(1), target.h.max(1))
                 };

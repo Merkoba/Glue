@@ -2,6 +2,7 @@
 
 use crate::util::Signal;
 use glue_common::ipc::{self, OutputState, Reply, Request, State};
+use glue_common::rules::Rule;
 use gtk::gdk;
 use gtk::prelude::*;
 use std::cell::{Cell, RefCell};
@@ -23,6 +24,10 @@ pub struct WmClient {
     pub clipboard: Signal,
     /// A layer surface took the keyboard for itself: popups are to close.
     pub dismiss: Signal,
+    /// The menu of a window was asked for; `take_menu_request` says which.
+    pub window_menu: Signal,
+    /// The window whose menu was asked for last, and where on screen.
+    menu_request: Cell<Option<(u64, i32, i32)>>,
 }
 
 /// What the connection to gluewm brings.
@@ -31,6 +36,7 @@ enum Update {
     Launcher,
     Clipboard,
     Dismiss,
+    WindowMenu(u64, i32, i32),
     /// The connection is gone.
     Lost,
 }
@@ -51,15 +57,20 @@ pub fn output_of<'a>(state: &'a State, connector: &Option<String>) -> Option<&'a
         .or_else(|| state.outputs.first())
 }
 
-/// The gdk monitor of the output gluewm's keyboard actions go to.
-pub fn focused_monitor(wm: &WmClient) -> Option<gdk::Monitor> {
-    let state = wm.state();
-    let name = state.outputs.iter().find(|o| o.active)?.name.clone()?;
+/// The gdk monitor of one of gluewm's outputs.
+pub fn monitor_of(output: &OutputState) -> Option<gdk::Monitor> {
+    let name = output.name.as_deref()?;
     let monitors = gdk::Display::default()?.monitors();
 
     (0..monitors.n_items())
         .filter_map(|i| monitors.item(i).and_downcast::<gdk::Monitor>())
-        .find(|m| connector_of(m).as_deref() == Some(name.as_str()))
+        .find(|m| connector_of(m).as_deref() == Some(name))
+}
+
+/// The gdk monitor of the output gluewm's keyboard actions go to.
+pub fn focused_monitor(wm: &WmClient) -> Option<gdk::Monitor> {
+    let state = wm.state();
+    monitor_of(state.outputs.iter().find(|o| o.active)?)
 }
 
 /// Forward what gluewm announces, and tell whenever the connection to it is
@@ -79,6 +90,7 @@ fn subscription_thread(tx: async_channel::Sender<Update>) {
                         Ok(Reply::Launcher) => Update::Launcher,
                         Ok(Reply::Clipboard) => Update::Clipboard,
                         Ok(Reply::Dismiss) => Update::Dismiss,
+                        Ok(Reply::WindowMenu { window, x, y }) => Update::WindowMenu(window, x, y),
                         _ => continue,
                     };
 
@@ -107,6 +119,8 @@ impl WmClient {
             launcher: Signal::default(),
             clipboard: Signal::default(),
             dismiss: Signal::default(),
+            window_menu: Signal::default(),
+            menu_request: Cell::new(None),
         });
 
         let (tx, rx) = async_channel::unbounded();
@@ -139,6 +153,11 @@ impl WmClient {
                         client.dismiss.emit();
                         continue;
                     }
+                    Update::WindowMenu(window, x, y) => {
+                        client.menu_request.set(Some((window, x, y)));
+                        client.window_menu.emit();
+                        continue;
+                    }
                 }
 
                 client.changed.emit();
@@ -156,31 +175,65 @@ impl WmClient {
         self.connected.get()
     }
 
-    /// Run an action in gluewm. The round trip over the local socket takes
-    /// well under a millisecond, so this is done synchronously.
+    /// The window whose menu was asked for and where on screen, once.
+    pub fn take_menu_request(&self) -> Option<(u64, i32, i32)> {
+        self.menu_request.take()
+    }
+
+    /// Ask gluewm something and wait for its answer. The round trip over
+    /// the local socket takes well under a millisecond, so this is done
+    /// synchronously. `what` names the request in the log.
+    fn request(&self, request: &Request, what: &str) -> Option<Reply> {
+        let result = (|| -> std::io::Result<Option<Reply>> {
+            let mut stream = UnixStream::connect(ipc::socket_path())?;
+            stream.set_write_timeout(Some(ACTION_TIMEOUT))?;
+            stream.set_read_timeout(Some(ACTION_TIMEOUT))?;
+            stream.write_all(&ipc::to_line(request)?)?;
+            let mut reply = String::new();
+            BufReader::new(stream).read_line(&mut reply)?;
+            Ok(serde_json::from_str::<Reply>(&reply).ok())
+        })();
+
+        match result {
+            Ok(Some(Reply::Error { message })) => {
+                log::warn!("gluewm rejected {what}: {message}");
+                None
+            }
+            Ok(reply) => reply,
+            Err(e) => {
+                log::warn!("cannot send {what} to gluewm: {e}");
+                None
+            }
+        }
+    }
+
+    /// Run an action in gluewm.
     pub fn action(&self, action: &str, window: Option<u64>) {
         let request = Request::Action {
             action: action.to_string(),
             window,
         };
 
-        let result = (|| -> std::io::Result<()> {
-            let mut stream = UnixStream::connect(ipc::socket_path())?;
-            stream.set_write_timeout(Some(ACTION_TIMEOUT))?;
-            stream.set_read_timeout(Some(ACTION_TIMEOUT))?;
-            stream.write_all(&ipc::to_line(&request)?)?;
-            let mut reply = String::new();
-            BufReader::new(stream).read_line(&mut reply)?;
+        self.request(&request, &format!("{action:?}"));
+    }
 
-            if let Ok(Reply::Error { message }) = serde_json::from_str::<Reply>(&reply) {
-                log::warn!("gluewm rejected {action:?}: {message}");
-            }
+    /// The rule for all windows of an application, one that sets nothing
+    /// when there is none; `None` when gluewm does not answer.
+    pub fn rule_for_app(&self, app_id: &str) -> Option<Rule> {
+        let Reply::Rules { rules } = self.request(&Request::Rules, "the rules request")? else {
+            return None;
+        };
 
-            Ok(())
-        })();
+        let rule = rules
+            .into_iter()
+            .find(|r| r.app_id == app_id && r.title.is_none());
 
-        if let Err(e) = result {
-            log::warn!("cannot send {action:?} to gluewm: {e}");
-        }
+        Some(rule.unwrap_or_else(|| Rule::for_app(app_id)))
+    }
+
+    /// Put a window rule in the place of the one for the same windows; one
+    /// that sets nothing removes it.
+    pub fn set_rule(&self, rule: Rule) {
+        self.request(&Request::SetRule { rule }, "a window rule");
     }
 }

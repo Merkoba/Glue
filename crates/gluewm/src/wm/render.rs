@@ -120,7 +120,7 @@ impl Wm {
             // border cannot follow: the desktop would show through between
             // the two at every corner. Snapped, it is told it is tiled and
             // squares itself, so the border fits again.
-            let own_frame = !w.wants_titlebar && w.mode == Mode::Floating;
+            let own_frame = !w.ssd() && w.mode == Mode::Floating;
 
             let width = if w.fullscreen || w.mode == Mode::Maximized || own_frame {
                 0
@@ -280,9 +280,10 @@ impl Wm {
             let (fw, fh) = if w.mode == Mode::Floating {
                 (aw.min(inner.w), ah.min(inner.h))
             } else {
-                // Started maximized or snapped: invent a floating size to
-                // return to later.
-                (inner.w * 2 / 3, inner.h * 2 / 3)
+                // Started maximized or snapped: the floating size to return
+                // to later is the one a rule has, or an invented one.
+                let (rw, rh) = w.ruled.size.unwrap_or((inner.w * 2 / 3, inner.h * 2 / 3));
+                (rw.min(inner.w), rh.min(inner.h))
             };
 
             // Dialogs open centered on their parent, others on the monitor.
@@ -301,6 +302,12 @@ impl Wm {
                 fw,
                 fh,
             );
+
+            // A rule's position counts from the corner of what the window
+            // may fill, so that it means the same on every monitor.
+            if let Some((x, y)) = w.ruled.position {
+                (rect.x, rect.y) = (inner.x + x, inner.y + y);
+            }
 
             if !has_parent {
                 // Do not stack new windows exactly on top of existing ones.

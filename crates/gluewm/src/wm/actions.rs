@@ -59,7 +59,8 @@ impl Wm {
             | Action::MoveToWorkspace(_)
             | Action::MoveToOutput(_)
             | Action::Activate
-            | Action::ActivateOrMinimize => {
+            | Action::ActivateOrMinimize
+            | Action::WindowMenu => {
                 if let Some(id) = target {
                     self.run_window_action(action, id);
                 }
@@ -127,6 +128,7 @@ impl Wm {
                     self.activate(id);
                 }
             }
+            Action::WindowMenu => self.window_menu(id, None),
             // Not window actions; `run_action` handles them itself.
             Action::None
             | Action::Workspace(_)
@@ -253,7 +255,7 @@ impl Wm {
 
         // Leaving fullscreen brings the title bar back, so its height is
         // not the one the window has now.
-        let bar = if w.wants_titlebar {
+        let bar = if w.has_titlebar() {
             self.cfg.appearance.titlebar_height
         } else {
             0
@@ -446,6 +448,15 @@ impl Wm {
         order
     }
 
+    /// Have the panel show the menu of a window: at `at`, or at the top left
+    /// corner of the window.
+    pub fn window_menu(&mut self, id: Id, at: Option<(i32, i32)>) {
+        let Some(w) = self.window(id) else { return };
+        let rect = w.shown_or_float_rect();
+        let (x, y) = at.unwrap_or((rect.x, rect.y));
+        self.ipc.broadcast(&Reply::WindowMenu { window: id, x, y });
+    }
+
     pub fn reload_config(&mut self) {
         let (cfg, error) = Config::load();
 
@@ -472,6 +483,7 @@ impl Wm {
         }
 
         self.apply_input_config();
+        self.reload_rules();
         log::info!("configuration reloaded");
     }
 

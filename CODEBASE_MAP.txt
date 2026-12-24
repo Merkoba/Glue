@@ -34,6 +34,7 @@ crates/glue-common  (shared by all binaries)
   default-config.toml        embedded defaults: general, appearance, snap, mouse, keyboard, input, bindings, panel,
                              launcher, clipboard, notifications, polkit, desktop, calendar, lock
   src/ipc.rs                 Request / Reply / State wire types, line encoding, socket path
+  src/rules.rs               window rules: Rule / RuleSet, rules.toml (load, save), which rules match a window
   src/process.rs             detached shell commands (spawn action, autostart, panel launches), process name,
                              what glue-lock says once locked
   src/logging.rs             stderr logger, level from GLUE_LOG
@@ -50,6 +51,8 @@ crates/gluewm
   src/wm/pointer.rs          pointer move/resize/drag-to-snap, cursor shape
   src/wm/manage.rs           manage sequence: queued actions, focus, key/pointer bindings, window state
   src/wm/remember.rs         window modes remembered per application (state dir): restore on open, save on change
+  src/wm/rules.rs            window rules: applied to new windows, changed over IPC; floating geometry remembered
+                             for the applications whose rule asks for it (state dir)
   src/wm/render.rs           render sequence: first placement, positions, borders, title bars, stacking,
                              snap preview
   src/deco.rs                title bars and resize grips: decoration surfaces, drawing (cairo/pango), buttons,
@@ -60,7 +63,7 @@ crates/gluewm
   src/ipc_server.rs          Unix socket server: clients, subscriptions, replies
 
 crates/gluectl
-  src/main.rs                commands: state, watch, layout, default-config, [-w id] <action ...>
+  src/main.rs                commands: state, watch, layout, rules, default-config, [-w id] <action ...>
 
 crates/glue-services  (shared by the GTK programs that talk to the session: glue-panel, glue-lock)
   src/dbus.rs                zbus helpers, bookkeeping for services that only run while an applet is open
@@ -74,9 +77,11 @@ crates/glue-panel
   src/desktop.rs             background layer surface per monitor: per-workspace wallpaper / desktop color,
                              live reload of [desktop]
   src/osd.rs                 workspace switch indicator (overlay layer surface per monitor)
-  src/wmclient.rs            gluewm connection: state subscription, launcher and clipboard events, one-shot actions,
-                             monitor <-> output lookup
-  src/taskbar.rs             pinned apps + windows of the monitor's workspace, window menus, drag to reorder pins
+  src/wmclient.rs            gluewm connection: state subscription, launcher, clipboard and window menu events,
+                             one-shot actions and rule requests, monitor <-> output lookup
+  src/taskbar.rs             pinned apps + windows of the monitor's workspace, item menus, drag to reorder pins
+  src/window_menu.rs         menu of a window: its entries (also in the taskbar's menus), snap and window rules pages,
+                             the menu shown at a title bar (overlay layer surface on that monitor)
   src/apps.rs                .desktop index (what menus list, terminal programs), icons, pinned list (pin, unpin,
                              reorder), launching
   src/launcher.rs            launcher search: matching and ranking of applications, launch counts (state dir)
@@ -145,11 +150,16 @@ IPC  (JSON lines over $XDG_RUNTIME_DIR/glue-$WAYLAND_DISPLAY.sock or $GLUE_SOCKE
   dismiss         reply pushed to subscribers when a layer surface takes exclusive keyboard focus (dispatch.rs)
                   or a window opens (wm.rs)
                   -> glue-panel wmclient.rs -> ui.rs (open popups close)
+  rules           -> Wm::ipc_rules (wm/rules.rs): the window rules, asked by glue-panel window_menu.rs and gluectl
+  set-rule        -> Wm::set_rule (wm/rules.rs): replaces a rule and saves rules.toml; sent by glue-panel
+                  window_menu.rs
+  window-menu     reply pushed to subscribers on a right click on a title bar (deco.rs) or the `window-menu`
+                  action -> glue-panel wmclient.rs -> window_menu.rs
   clients         glue-panel/src/wmclient.rs, gluectl/src/main.rs, glue-lock/src/backdrop.rs (one `get`)
 
 ACTIONS  (grammar: glue-common/src/action.rs; execution: Wm::run_action in gluewm/src/wm/actions.rs)
   sources         key bindings + mouse bindings ([bindings], [mouse] via wm/manage.rs manage_seats),
-                  gluectl, glue-panel (taskbar.rs window menu/clicks, modules.rs layout button and modifier + wheel,
+                  gluectl, glue-panel (taskbar.rs clicks, window_menu.rs entries, modules.rs layout button and modifier + wheel,
                   clock.rs clipboard button, right click and log out),
                   title bar buttons and double click (gluewm deco.rs)
 
@@ -161,6 +171,9 @@ FLOWS
   config              config.rs load in both gluewm and glue-panel; reload action -> Wm::reload_config (wm/actions.rs);
                       errors surface via State.config_error to the panel warning; State.config_serial
                       (or a gluewm reconnect) -> glue-panel main.rs re-reads [desktop] -> desktop.rs
+  window rules        rules.toml -> glue-common rules.rs -> gluewm wm/rules.rs (new window, in manage());
+                      window menu (taskbar.rs item / title bar via the window-menu reply) -> window_menu.rs rules
+                      page -> IPC rules / set-rule -> wm/rules.rs -> rules.toml; `reload` reads it again
   notifications       applications -> D-Bus Notify -> notify.rs -> notify_view.rs popups / clock.rs history;
                       clicks -> notify.rs -> ActionInvoked / NotificationClosed signals
   battery warning     battery.rs sampler -> D-Bus Notify / CloseNotification -> notify.rs (or another

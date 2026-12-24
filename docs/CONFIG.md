@@ -33,7 +33,7 @@ Colors are written `"#rrggbb"` or `"#rrggbbaa"` (the last pair is opacity).
 |-------------------|---------|---------|
 | `workspaces`      | `4`     | Workspaces per monitor (1–32). Every monitor switches independently. |
 | `wrap_workspaces` | `true` | Going past the last workspace wraps around to the first, and back. |
-| `remember_windows` | `true` | New windows open maximized or snapped if the last window of the same application was left that way. Dialogs are not affected. |
+| `remember_windows` | `true` | New windows open maximized or snapped if the last window of the same application was left that way. Dialogs are not affected. A [window rule](#window-rules) that sets `mode` comes first. |
 | `autostart`       | `[]`    | Shell commands run once per session, e.g. `["nm-applet", "mako"]`. Not run again when gluewm restarts. |
 | `cursor_theme`    | `""`    | XCursor theme name. Empty leaves river's default. |
 | `cursor_size`     | `24`    | Cursor size, used together with `cursor_theme`. |
@@ -137,6 +137,7 @@ its keys to `"none"`.
 | `move-to-output <prev\|next>` | Move the focused window to another monitor. |
 | `focus-next`, `focus-prev` | Cycle focus through the windows on the current workspace, most recently used first. Repeating it within a second keeps going through the list; after a pause the cycle starts over, so a single press switches between the last two windows. |
 | `show-desktop` | Minimize every window on the current workspace except the focused one; run again (or with nothing focused) it minimizes that one too. A focused window that is maximized or fullscreen covers the others anyway, so everything is minimized at once. What a right click on the clock does. |
+| `window-menu` | Show the menu of the window at its top left corner: the one a right click on its title bar or its taskbar icon shows, with the places to snap the window to and the [window rules](#window-rules). |
 | `activate` | Show and focus a window (used with `gluectl -w ID`). |
 | `next-layout`, `layout N` | Switch keyboard layout. |
 | `spawn <command>` | Run a shell command. |
@@ -478,15 +479,80 @@ selectors: `window.glue-lock`, `.lock-icon`, `.lock-status`, `.lock-status.error
 
 ---
 
+## Window rules
+
+How the windows of an application open is set by rules, kept in their own
+file: `~/.config/glue/rules.toml`. There are two ways to make one:
+
+- **From the window menu.** Right click a title bar or a taskbar icon and
+  choose **Window rules…**. Arrange the window the way it should open, then
+  tick what should stick: the workspace it is on, its mode (maximized,
+  snapped to a zone, floating), remembering its size and position, keeping it
+  above others, showing it on all workspaces, or having no title bar. A
+  ticked entry shows what the rule holds; choosing it again takes it out.
+  **Forget these rules** removes the rule.
+- **By hand**, for everything the menu does not offer:
+
+```toml
+[[rule]]
+app_id = "firefox"
+workspace = 2
+mode = "maximized"
+
+[[rule]]
+app_id = "mpv"
+above = true
+sticky = true
+size = [1280, 720]
+position = [40, 40]
+
+[[rule]]
+app_id = "org.keepassxc.KeePassXC"
+title = "Unlock*"
+focus = false
+```
+
+| Key | Meaning |
+|-----|---------|
+| `app_id` | Required. The application id of the windows, exactly as `gluectl state` shows it. |
+| `title` | Only windows with this title, as it is when they open. `*` stands for any text; without one the whole title has to match. |
+| `workspace` | Workspace to open on, counted from 1. The view does not follow: a window sent to another workspace opens there in the background. |
+| `output` | Connector name of the monitor to open on (`"DP-1"`, see `gluectl state`). Ignored while that monitor is not connected. |
+| `mode` | `"floating"`, `"maximized"` or a snap zone (`"left"`, `"top-right"`, …). Comes before what the window asks for itself and before `remember_windows`. |
+| `size` | `[width, height]` of the window content while floating. Applications with a fixed or minimum size have the last word. |
+| `position` | `[x, y]` of the window content while floating, from the top left corner of the monitor's work area. |
+| `remember_geometry` | `true` opens the window with the floating size and position the last window of the application was closed with. `size` and `position` come first when given too. |
+| `above` | Keep the window above others. |
+| `sticky` | Show the window on all workspaces. |
+| `fullscreen` | Open fullscreen. |
+| `minimized` | Open minimized. |
+| `titlebar` | `false` takes away the title bar glue draws (the border stays); `true` asks an application that prefers its own title bar for glue's instead, which not all of them honor. The only key that also changes windows that are already open. |
+| `focus` | `false` opens the window without giving it the focus. |
+
+Every rule that matches a window counts, and each key is taken from the last
+one that sets it; rules with a `title` come after those without, so they
+override them. Rules apply once, when a window opens, and dialogs are left
+alone. Unknown keys are an error, shown on the panel like a mistake in
+`config.toml`; no rules are in use until it is fixed, and the menu does not
+write the file meanwhile.
+
+`gluectl reload` reads the file again, and `gluectl rules` prints the rules
+in use. When the menu changes a rule the file is written anew: comments in
+it are lost, hand-written rules are kept.
+
+---
+
 ## Files
 
 | Path | Purpose |
 |------|---------|
 | `~/.config/glue/config.toml` | Your settings. |
+| `~/.config/glue/rules.toml` | [Window rules](#window-rules), written by hand or by the window menu. |
 | `~/.config/glue/panel.css` | Optional extra panel CSS. |
 | `~/.config/glue/calendar.css` | Optional extra calendar CSS. |
 | `~/.config/glue/lock.css` | Optional extra lock screen CSS. |
 | `~/.local/share/glue/calendar-notes.json` | The notes of the days, written by the calendar. |
+| `~/.local/state/glue/window-geometry` | Size and position of the windows whose rule has `remember_geometry`, written by gluewm. |
 | `~/.local/state/glue/pinned` | Pinned applications, written by the panel. |
 | `~/.local/state/glue/launcher-usage` | How often each application was started from the launcher, written by the panel. |
 | `~/.local/state/glue/clipboard.json` | The clipboard history, written by the panel. |

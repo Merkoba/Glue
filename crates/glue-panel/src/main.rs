@@ -26,6 +26,7 @@ mod taskbar;
 mod tray;
 mod ui;
 mod util;
+mod window_menu;
 mod wmclient;
 
 use glue_common::{logging, process, Config};
@@ -367,6 +368,7 @@ fn main() -> glib::ExitCode {
         hub.wm.dismiss.connect(ui::close_popups);
 
         launcher_view::Launcher::start(app, &hub);
+        window_menu::start(app, &hub);
 
         if cfg.clipboard.enabled {
             clipboard_view::Clipboard::start(app, &hub);

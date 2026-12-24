@@ -91,6 +91,26 @@ pub struct Sent {
     pub shown: Option<bool>,
 }
 
+/// What the window rules ask of a window (see `rules.rs`).
+#[derive(Default)]
+pub struct Ruled {
+    /// The rules were looked up; `false` until the window said what it is.
+    pub looked_up: bool,
+    /// A rule takes our title bar away (`false`) or asks for it (`true`).
+    pub titlebar: Option<bool>,
+    /// A rule says which mode the window opens in, so the mode it is left
+    /// in is not remembered for its application.
+    pub mode: bool,
+    /// The floating geometry the window closes with is the one the next
+    /// window of the application opens with.
+    pub remember_geometry: bool,
+    /// Size of the content the window opens with while floating.
+    pub size: Option<(i32, i32)>,
+    /// Where it opens, from the top left corner of what a floating window
+    /// may fill on its output.
+    pub position: Option<(i32, i32)>,
+}
+
 pub struct Window {
     pub id: Id,
     pub proxy: RiverWindowV1,
@@ -120,8 +140,10 @@ pub struct Window {
     pub actual: Option<(i32, i32)>,
     /// Edges being dragged by an interactive resize, if one is running.
     pub resize_edges: Option<u32>,
-    /// The client leaves its title bar to us (see `Wm::titlebar`).
+    /// The client would leave its title bar to us; `ssd` says whether it
+    /// is asked to.
     pub wants_titlebar: bool,
+    pub ruled: Ruled,
     pub deco: Option<Deco>,
     pub sent: Sent,
 }
@@ -150,9 +172,22 @@ impl Window {
             actual: None,
             resize_edges: None,
             wants_titlebar: false,
+            ruled: Ruled::default(),
             deco: None,
             sent: Sent::default(),
         }
+    }
+
+    /// Whether the client is asked to leave its decoration to us: when it
+    /// would rather not draw it itself, or a rule wants our title bar.
+    pub(super) fn ssd(&self) -> bool {
+        self.wants_titlebar || self.ruled.titlebar == Some(true)
+    }
+
+    /// Whether the window has our title bar while it is not fullscreen
+    /// (see `Wm::titlebar`).
+    pub(super) fn has_titlebar(&self) -> bool {
+        self.ssd() && self.ruled.titlebar != Some(false)
     }
 
     /// Where the window content is on screen right now, as far as river has

@@ -9,7 +9,9 @@
 
 use crate::protocol::wm::river_decoration_v1::RiverDecorationV1;
 use crate::protocol::wm::river_window_v1::RiverWindowV1;
-use crate::wm::{resize_cursor, Id, Wm, BTN_LEFT, EDGE_BOTTOM, EDGE_LEFT, EDGE_RIGHT, EDGE_TOP};
+use crate::wm::{
+    resize_cursor, Id, Wm, BTN_LEFT, BTN_RIGHT, EDGE_BOTTOM, EDGE_LEFT, EDGE_RIGHT, EDGE_TOP,
+};
 use glue_common::config::{Appearance, Color};
 use glue_common::Action;
 use std::io::Write;
@@ -711,6 +713,16 @@ impl Wm {
         let Some((window, part, x, y)) = self.pointer_state(wl_seat).and_then(|p| p.over) else {
             return;
         };
+
+        // A right click on the title bar asks for the menu of the window,
+        // which the panel shows where the click was.
+        if button == BTN_RIGHT && pressed && part == Part::Bar {
+            self.focus_and_raise(window);
+            let at = self.deco_to_global(window, part, x, y);
+            self.window_menu(window, at);
+            self.dirty();
+            return;
+        }
 
         if button != BTN_LEFT {
             return;

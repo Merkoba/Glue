@@ -45,6 +45,14 @@ fn handle_incoming(wm: &mut Wm, incoming: Incoming) {
             action,
             window,
         } => (client, queue_ipc_action(wm, &action, window)),
+        Incoming::Rules { client } => {
+            let rules = wm.ipc_rules();
+            (client, Reply::Rules { rules })
+        }
+        Incoming::SetRule { client, rule } => match wm.set_rule(rule) {
+            Ok(()) => (client, Reply::Ok),
+            Err(message) => (client, Reply::error(message)),
+        },
     };
 
     wm.ipc.reply(client, &reply);

@@ -1,8 +1,11 @@
 //! The action grammar used by key bindings, gluectl and the panel.
 
+use serde::{Deserialize, Serialize};
 use std::fmt;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// On the wire and in files a zone goes by its `name`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum SnapZone {
     TopLeft,
     Top,
@@ -107,6 +110,8 @@ pub enum Action {
     /// Minimize the windows on screen in two steps: first all but the focused
     /// one, then that one too.
     ShowDesktop,
+    /// Show the panel's menu of a window, at the window.
+    WindowMenu,
     NextLayout,
     Layout(u32),
     Spawn(String),
@@ -174,6 +179,7 @@ impl Action {
             "activate" => no_arg(Action::Activate),
             "activate-or-minimize" => no_arg(Action::ActivateOrMinimize),
             "show-desktop" => no_arg(Action::ShowDesktop),
+            "window-menu" => no_arg(Action::WindowMenu),
             "next-layout" => no_arg(Action::NextLayout),
             "layout" => parse_index(arg)
                 .map(Action::Layout)

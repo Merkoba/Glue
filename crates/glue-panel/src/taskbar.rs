@@ -3,6 +3,7 @@
 
 use crate::apps::{icon_image, App};
 use crate::ui::{self, set_class, Menu};
+use crate::window_menu::{self, Home};
 use crate::Hub;
 use glue_common::ipc::{State, WindowState};
 use glue_common::process;
@@ -567,8 +568,14 @@ impl Taskbar {
     }
 
     fn context_menu(self: &Rc<Self>, key: &Key, parent: &gtk::Widget) {
-        let hub = &self.hub;
         let menu = Menu::new(parent);
+        self.fill_menu(&menu, key);
+        menu.popup();
+    }
+
+    /// Put the entries of an item's menu into it.
+    fn fill_menu(self: &Rc<Self>, menu: &Rc<Menu>, key: &Key) {
+        let hub = &self.hub;
         let app = self.app_for(key);
 
         let window = match key {
@@ -675,72 +682,21 @@ impl Taskbar {
             );
         }
 
-        if let Some(w) = window {
-            menu.separator();
-            let id = w.id;
+        if let Some(w) = &window {
+            // Going back from the pages of the window's part shows all of
+            // this again.
+            let weak = Rc::downgrade(self);
+            let key = key.clone();
 
-            let act = |action: &'static str| {
-                let wm = hub.wm.clone();
-                move || wm.action(action, Some(id))
-            };
-
-            menu.check("Keep above others", w.above, act("toggle-above"));
-            menu.check("Show on all workspaces", w.sticky, act("toggle-sticky"));
-            let count = hub.wm.state().workspaces;
-
-            if count > 1 && !w.sticky {
-                let row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-                row.add_css_class("workspace-row");
-                let label = gtk::Label::new(Some("Move to workspace"));
-                label.set_xalign(0.0);
-                label.set_hexpand(true);
-                row.append(&label);
-
-                for n in 0..count {
-                    let b = gtk::Button::with_label(&(n + 1).to_string());
-                    b.add_css_class("flat");
-                    b.add_css_class("workspace-button");
-
-                    if n == w.workspace {
-                        b.add_css_class("current");
-                        b.set_sensitive(false);
-                    }
-
-                    let wm = hub.wm.clone();
-                    let popover = menu.popover.clone();
-
-                    b.connect_clicked(move |_| {
-                        popover.popdown();
-                        wm.action(&format!("move-to-workspace {}", n + 1), Some(id));
-                    });
-
-                    row.append(&b);
+            let home: Home = Rc::new(move |menu| {
+                if let Some(bar) = weak.upgrade() {
+                    ui::clear(&menu.list);
+                    bar.fill_menu(menu, &key);
                 }
+            });
 
-                menu.list.append(&row);
-            }
-
-            menu.separator();
-
-            menu.item(
-                if w.maximized { "Restore" } else { "Maximize" },
-                Some("window-maximize-symbolic"),
-                act("maximize"),
-            );
-
-            if !w.minimized {
-                menu.item(
-                    "Minimize",
-                    Some("window-minimize-symbolic"),
-                    act("minimize"),
-                );
-            }
-
-            menu.separator();
-            menu.item("Close", Some("window-close-symbolic"), act("close"));
+            window_menu::window_section(hub, menu, w, &home);
         }
-
-        menu.popup();
     }
 }
 

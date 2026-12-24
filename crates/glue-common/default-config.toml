@@ -15,7 +15,8 @@ workspaces = 4
 # Going past the last workspace wraps to the first, and vice versa.
 wrap_workspaces = true
 # New windows open maximized or snapped if the last window of the same
-# application was left that way.
+# application was left that way. A window rule (rules.toml) that sets the
+# mode of an application comes first.
 remember_windows = true
 # Programs started once per session, after the window manager is up.
 # (glue-panel itself is started by glue-session, not from here.)
@@ -119,11 +120,12 @@ pointer_speed = 0.0
 #   focus-next / focus-prev                cycle windows on the workspace, last used first
 #   show-desktop          minimize all windows but the focused one; again for that one too
 #                         (all at once when the focused one is maximized or fullscreen)
+#   window-menu           show the menu of the window (what a right click on its title bar does)
 #   next-layout           cycle keyboard layout
 #   spawn <shell command>
 #   launcher              show (or hide) the application launcher
 #   clipboard             show (or hide) the clipboard history
-#   reload                re-read config.toml
+#   reload                re-read config.toml and rules.toml
 #   exit                  end the session
 #   none                  do nothing (unbinds a default)
 [bindings]

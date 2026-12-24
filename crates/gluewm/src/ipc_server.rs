@@ -1,6 +1,7 @@
 //! The Unix socket that glue-panel and gluectl talk to.
 
 use glue_common::ipc::{self, Reply, Request};
+use glue_common::rules::Rule;
 use std::io::{ErrorKind, Read, Write};
 use std::os::fd::{AsRawFd, RawFd};
 use std::os::unix::fs::PermissionsExt;
@@ -85,6 +86,13 @@ pub enum Incoming {
         client: usize,
         action: String,
         window: Option<u64>,
+    },
+    Rules {
+        client: usize,
+    },
+    SetRule {
+        client: usize,
+        rule: Rule,
     },
 }
 
@@ -218,6 +226,8 @@ impl IpcServer {
                     action,
                     window,
                 }),
+                Ok(Request::Rules) => out.push(Incoming::Rules { client: slot }),
+                Ok(Request::SetRule { rule }) => out.push(Incoming::SetRule { client: slot, rule }),
                 Err(e) => client.queue(&Reply::error(format!("bad request: {e}"))),
             }
         }

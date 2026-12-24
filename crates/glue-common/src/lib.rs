@@ -7,6 +7,7 @@ pub mod config;
 pub mod ipc;
 pub mod logging;
 pub mod process;
+pub mod rules;
 pub mod wallpaper;
 
 pub use action::{Action, Direction, SnapZone};

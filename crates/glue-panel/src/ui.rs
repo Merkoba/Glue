@@ -203,7 +203,30 @@ pub struct Menu {
     pub list: gtk::Box,
 }
 
+/// A menu that is not kept alive by this: what the entries of a menu hold
+/// of it, since they are inside of it and the two would keep each other
+/// alive for good.
+pub struct WeakMenu {
+    popover: glib::WeakRef<gtk::Popover>,
+    list: glib::WeakRef<gtk::Box>,
+}
+
+impl WeakMenu {
+    /// The menu, while it is still there.
+    pub fn upgrade(&self) -> Option<Rc<Menu>> {
+        let (popover, list) = (self.popover.upgrade()?, self.list.upgrade()?);
+        Some(Rc::new(Menu { popover, list }))
+    }
+}
+
 impl Menu {
+    pub fn downgrade(&self) -> WeakMenu {
+        WeakMenu {
+            popover: self.popover.downgrade(),
+            list: self.list.downgrade(),
+        }
+    }
+
     pub fn new(parent: &impl IsA<gtk::Widget>) -> Rc<Menu> {
         let popover = popover(parent, "glue-menu");
         let list = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -252,6 +275,21 @@ impl Menu {
     /// An entry with a check mark showing whether it is on.
     pub fn check(&self, label: &str, active: bool, f: impl Fn() + 'static) -> gtk::Button {
         self.add(menu_button(label, None, Some(active)), f)
+    }
+
+    /// Append an entry that leaves the menu open when chosen, for those that
+    /// change what the menu shows. `f` runs once GTK is done with the click,
+    /// so it may take the entry itself out of the menu.
+    pub fn stay(&self, button: gtk::Button, f: impl Fn() + 'static) -> gtk::Button {
+        let f = Rc::new(f);
+
+        button.connect_clicked(move |_| {
+            let f = f.clone();
+            glib::idle_add_local_once(move || f());
+        });
+
+        self.list.append(&button);
+        button
     }
 
     /// Append an entry that closes the menu and runs `f` when chosen.

@@ -5,8 +5,12 @@
 //! [`Reply`]; after `subscribe` it additionally pushes a `state` reply every
 //! time something changes, a `launcher` or `clipboard` reply every time the
 //! action of that name runs, and a `dismiss` reply every time a layer surface
-//! takes the keyboard for itself. `layout` is answered with one `layout` reply.
+//! takes the keyboard for itself. `layout` is answered with one `layout` reply,
+//! `rules` with one `rules` reply. A `window-menu` reply is pushed when the
+//! menu of a window is asked for.
 
+use crate::rules::Rule;
+use crate::SnapZone;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
@@ -28,6 +32,12 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         window: Option<u64>,
     },
+    /// Send the window rules once.
+    Rules,
+    /// Put a window rule in the place of the one for the same windows (same
+    /// app id and title), and save the rules. A rule that sets nothing
+    /// removes the one it stands for.
+    SetRule { rule: Rule },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -46,6 +56,19 @@ pub enum Reply {
     /// new window opens: the one that has popups open (glue-panel) closes
     /// them.
     Dismiss,
+    /// Pushed to subscribers when the menu of a window is asked for (right
+    /// click on its title bar, the `window-menu` action): the one that has
+    /// window menus (glue-panel) shows it at this place, in the coordinates
+    /// the outputs are positioned in.
+    WindowMenu {
+        window: u64,
+        x: i32,
+        y: i32,
+    },
+    /// The window rules, in the order of rules.toml.
+    Rules {
+        rules: Vec<Rule>,
+    },
     Ok,
     Error {
         message: String,
@@ -115,6 +138,9 @@ pub struct WindowState {
     pub above: bool,
     pub sticky: bool,
     pub maximized: bool,
+    /// The zone the window is snapped to, if it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snap: Option<SnapZone>,
     pub fullscreen: bool,
     pub minimized: bool,
     /// Windows with a parent are dialogs; taskbars usually skip them.
