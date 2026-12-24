@@ -1,14 +1,14 @@
 //! The indicators on the right side of the panel: keyboard layout, Wi-Fi,
 //! Bluetooth and volume.
 
-use crate::bluetooth::BtDevice;
+use crate::bluetooth::{Bluetooth, BtDevice};
 use crate::network::{signal_icon, AccessPoint, Security};
 use crate::ui::{self, Indicator};
 use crate::Hub;
 use glue_common::process;
 use gtk::prelude::*;
 use gtk::{gdk, glib};
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 // ----- keyboard layout ----------------------------------------------------
@@ -596,102 +596,92 @@ pub fn bluetooth(hub: &Rc<Hub>) -> gtk::Widget {
         }
     });
 
+    // The popup's content is built once and updated in place. BlueZ reports
+    // changes all the time while it discovers, and replacing a row that the
+    // pointer is over would take its hover state (and with it the action
+    // shown on the row) away until the pointer moves again.
+    let message = info_label("", "applet-error");
+    let list = gtk::Box::new(gtk::Orientation::Vertical, 2);
+    let scroller = scrolled(&list);
+    let note = info_label("", "applet-note");
+    body.append(&message);
+    body.append(&scroller);
+    body.append(&note);
+
+    // The rows in the list, each with what it was built from.
+    let rows: RefCell<Vec<(BtDevice, bool, gtk::Box)>> = RefCell::new(Vec::new());
+
     let rebuild: Rc<dyn Fn()> = {
         let bt = hub.bt.clone();
-        let (switch, body, u) = (switch.clone(), body.clone(), updating_switch.clone());
+        let (switch, u) = (switch.clone(), updating_switch.clone());
 
         Rc::new(move || {
             let state = bt.state();
             let loaded = bt.loaded();
             switch.set_sensitive(loaded && state.available);
-            ui::clear(&body);
 
-            // Just opened: the state is still being read from BlueZ.
-            if !loaded {
-                body.append(&info_label("Checking Bluetooth…", "applet-note"));
-                return;
+            if loaded {
+                show_switch(&switch, &u, state.powered);
             }
 
-            show_switch(&switch, &u, state.powered);
+            let error = bt.message.borrow().clone().filter(|_| loaded);
+            message.set_text(error.as_deref().unwrap_or_default());
+            message.set_visible(error.is_some());
 
-            if let Some(message) = bt.message.borrow().as_ref() {
-                body.append(&info_label(message, "applet-error"));
-            }
+            let devices: &[BtDevice] = if loaded && state.available && state.powered {
+                &state.devices
+            } else {
+                &[]
+            };
 
-            if !state.available {
-                body.append(&info_label("No Bluetooth adapter found.", "applet-note"));
-                return;
-            }
+            // Rows whose device looks the same as before are kept (and moved
+            // if the order changed); only the others are built or dropped.
+            let mut old = rows.take();
+            let mut new = Vec::with_capacity(devices.len());
+            let mut previous: Option<gtk::Box> = None;
 
-            if !state.powered {
-                body.append(&info_label("Bluetooth is turned off.", "applet-note"));
-                return;
-            }
+            for device in devices {
+                let busy = bt.is_busy(&device.path);
+                let kept = old.iter().position(|(d, b, _)| d == device && *b == busy);
 
-            let list = gtk::Box::new(gtk::Orientation::Vertical, 2);
-
-            for device in &state.devices {
-                let status = if bt.is_busy(&device.path) {
-                    if device.connected {
-                        "Disconnecting…"
-                    } else {
-                        "Connecting…"
+                let line = match kept {
+                    Some(i) => old.swap_remove(i).2,
+                    None => {
+                        let line = device_row(&bt, device, busy);
+                        list.append(&line);
+                        line
                     }
-                } else if device.connected {
-                    "Connected"
-                } else if device.paired {
-                    "Paired"
-                } else {
-                    ""
                 };
 
-                // Clicks do nothing while the device is busy.
-                let action = if bt.is_busy(&device.path) {
-                    ""
-                } else if device.connected {
-                    "Disconnect"
-                } else if device.paired {
-                    "Connect"
-                } else {
-                    "Pair"
-                };
-
-                let (button, line) = applet_row(
-                    &device_icon(device),
-                    &device.name,
-                    status,
-                    action,
-                    device.connected,
-                );
-
-                let (b, d) = (bt.clone(), device.clone());
-                button.connect_clicked(move |_| b.toggle(&d));
-
-                if device.paired {
-                    let forget = forget_button("Forget this device");
-                    let (b, d) = (bt.clone(), device.clone());
-                    forget.connect_clicked(move |_| b.forget(&d));
-                    line.append(&forget);
-                }
-
-                list.append(&line);
+                list.reorder_child_after(&line, previous.as_ref());
+                previous = Some(line.clone());
+                new.push((device.clone(), busy, line));
             }
 
-            if !state.devices.is_empty() {
-                body.append(&scrolled(&list));
+            for (_, _, line) in old {
+                list.remove(&line);
             }
 
-            let note = if state.discovering {
+            rows.replace(new);
+            scroller.set_visible(!devices.is_empty());
+
+            // Just opened, the state is still being read from BlueZ.
+            let text = if !loaded {
+                "Checking Bluetooth…"
+            } else if !state.available {
+                "No Bluetooth adapter found."
+            } else if !state.powered {
+                "Bluetooth is turned off."
+            } else if state.discovering {
                 "Searching for nearby devices…"
-            } else if state.devices.is_empty() {
+            } else if devices.is_empty() {
                 "No devices."
             } else {
                 ""
             };
 
-            if !note.is_empty() {
-                body.append(&info_label(note, "applet-note"));
-            }
+            note.set_text(text);
+            note.set_visible(!text.is_empty());
         })
     };
 
@@ -715,6 +705,49 @@ pub fn bluetooth(hub: &Rc<Hub>) -> gtk::Widget {
     let bt = hub.bt.clone();
     popover.connect_closed(move |_| bt.end_discovery());
     button.upcast()
+}
+
+/// One device in the Bluetooth applet's list; `busy` while it is being
+/// connected or disconnected.
+fn device_row(bt: &Rc<Bluetooth>, device: &BtDevice, busy: bool) -> gtk::Box {
+    let status = match (busy, device.connected, device.paired) {
+        (true, true, _) => "Disconnecting…",
+        (true, false, _) => "Connecting…",
+        (false, true, _) => "Connected",
+        (false, false, true) => "Paired",
+        (false, false, false) => "",
+    };
+
+    // Clicks do nothing while the device is busy.
+    let action = if busy {
+        ""
+    } else if device.connected {
+        "Disconnect"
+    } else if device.paired {
+        "Connect"
+    } else {
+        "Pair"
+    };
+
+    let (button, line) = applet_row(
+        &device_icon(device),
+        &device.name,
+        status,
+        action,
+        device.connected,
+    );
+
+    let (b, d) = (bt.clone(), device.clone());
+    button.connect_clicked(move |_| b.toggle(&d));
+
+    if device.paired {
+        let forget = forget_button("Forget this device");
+        let (b, d) = (bt.clone(), device.clone());
+        forget.connect_clicked(move |_| b.forget(&d));
+        line.append(&forget);
+    }
+
+    line
 }
 
 fn device_icon(device: &BtDevice) -> String {

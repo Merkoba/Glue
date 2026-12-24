@@ -26,8 +26,6 @@ pub struct BtDevice {
     pub icon: String,
     pub paired: bool,
     pub connected: bool,
-    /// Signal strength while discovering; unnamed far away devices are noise.
-    pub rssi: Option<i32>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -270,27 +268,24 @@ impl Bluetooth {
                     continue;
                 }
 
-                let rssi = match props.get("RSSI").map(|v| &**v) {
-                    Some(Value::I16(v)) => Some(*v as i32),
-                    _ => None,
-                };
-
                 new.devices.push(BtDevice {
                     path: path.to_string(),
                     name: name.unwrap_or_else(|| "Unknown device".into()),
                     icon: dbus::p_str(props, "Icon").unwrap_or_default(),
                     paired,
                     connected,
-                    rssi,
                 });
             }
 
+            // Signal strength is left out on purpose: it changes all the
+            // time while discovering, and rows that keep trading places
+            // cannot be clicked.
             new.devices.sort_by(|a, b| {
-                (b.connected, b.paired, b.rssi.unwrap_or(-200), &a.name).cmp(&(
+                (b.connected, b.paired, &a.name, &a.path).cmp(&(
                     a.connected,
                     a.paired,
-                    a.rssi.unwrap_or(-200),
                     &b.name,
+                    &b.path,
                 ))
             });
         }
