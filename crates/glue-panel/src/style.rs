@@ -177,17 +177,18 @@ window.glue-osd { background: transparent; }
 }
 .osd-cell.current { background-color: @ACCENT@; color: @FG@; }
 
-/* Application launcher: a dimmed backdrop over the monitor with the box on it */
-window.glue-launcher { background-color: rgba(0, 0, 0, 0.38); font-size: @FONT@px; color: @FG@; }
-.launcher-box {
+/* Pickers (application launcher, clipboard history): a dimmed backdrop over
+   the monitor with the box on it */
+window.glue-picker { background-color: rgba(0, 0, 0, 0.38); font-size: @FONT@px; color: @FG@; }
+.picker-box {
   background-color: @RAISED@;
   border-radius: 16px;
   border: 1px solid @FG_12@;
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35), 0 24px 70px rgba(0, 0, 0, 0.6);
 }
-.launcher-search { padding: 18px 22px; }
-.launcher-search image { color: @FG_35@; }
-entry.launcher-entry {
+.picker-search { padding: 18px 22px; }
+.picker-search image { color: @FG_35@; }
+entry.picker-entry {
   background: none;
   border: none;
   box-shadow: none;
@@ -198,16 +199,16 @@ entry.launcher-entry {
   caret-color: @ACCENT@;
   font-size: @FONT_LARGE@px;
 }
-entry.launcher-entry placeholder { color: @FG_35@; }
-entry.launcher-entry selection { background-color: @ACCENT_30@; color: @FG@; }
-.launcher-box separator { min-height: 1px; margin: 0; background-color: @FG_08@; }
-.launcher-box scrolledwindow, listview.launcher-list { background: none; color: @FG@; }
+entry.picker-entry placeholder { color: @FG_35@; }
+entry.picker-entry selection { background-color: @ACCENT_30@; color: @FG@; }
+.picker-box separator { min-height: 1px; margin: 0; background-color: @FG_08@; }
+.picker-box scrolledwindow, listview.picker-list { background: none; color: @FG@; }
 /* The row itself is bare; the highlight is the box inside it, which leaves
    a gap between two rows. */
-listview.launcher-list > row,
-listview.launcher-list > row:hover,
-listview.launcher-list > row:active,
-listview.launcher-list > row:selected {
+listview.picker-list > row,
+listview.picker-list > row:hover,
+listview.picker-list > row:active,
+listview.picker-list > row:selected {
   padding: 0;
   margin: 0;
   background: none;
@@ -215,15 +216,18 @@ listview.launcher-list > row:selected {
   outline: none;
   color: @FG@;
 }
-.launcher-row { padding: 0 14px; border-radius: 10px; }
-listview.launcher-list > row:hover > .launcher-row { background-color: @FG_08@; }
-listview.launcher-list > row:selected > .launcher-row { background-color: @ACCENT_22@; }
-listview.launcher-list > row:selected:hover > .launcher-row { background-color: @ACCENT_30@; }
+.picker-row { padding: 0 14px; border-radius: 10px; }
+listview.picker-list > row:hover > .picker-row { background-color: @FG_08@; }
+listview.picker-list > row:selected > .picker-row { background-color: @ACCENT_22@; }
+listview.picker-list > row:selected:hover > .picker-row { background-color: @ACCENT_30@; }
 .launcher-name { font-weight: 500; }
 .launcher-about { opacity: 0.5; }
-.launcher-hint { opacity: 0; font-size: @FONT_SMALL@px; }
-listview.launcher-list > row:selected .launcher-hint { opacity: 0.5; }
-.launcher-empty { opacity: 0.55; padding: 26px; }
+.picker-hint { opacity: 0; font-size: @FONT_SMALL@px; }
+listview.picker-list > row:selected .picker-hint { opacity: 0.5; }
+.picker-empty { opacity: 0.55; padding: 26px; }
+.picker-footer { opacity: 0.45; padding: 10px 22px; font-size: @FONT_SMALL@px; }
+.clip-title { opacity: 0.5; }
+.clip-about { opacity: 0.4; font-size: @FONT_SMALL@px; }
 
 /* Password prompt */
 window.glue-dialog { background: transparent; font-size: @FONT@px; color: @FG@; }

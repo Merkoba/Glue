@@ -19,12 +19,15 @@ pub struct WmClient {
     pub changed: Signal,
     /// The `launcher` action ran: the launcher is to show, or to go.
     pub launcher: Signal,
+    /// The `clipboard` action ran: same for the clipboard history.
+    pub clipboard: Signal,
 }
 
 /// What the connection to gluewm brings.
 enum Update {
     State(State),
     Launcher,
+    Clipboard,
     /// The connection is gone.
     Lost,
 }
@@ -71,6 +74,7 @@ fn subscription_thread(tx: async_channel::Sender<Update>) {
                     let update = match serde_json::from_str::<Reply>(&line) {
                         Ok(Reply::State(state)) => Update::State(state),
                         Ok(Reply::Launcher) => Update::Launcher,
+                        Ok(Reply::Clipboard) => Update::Clipboard,
                         _ => continue,
                     };
 
@@ -97,6 +101,7 @@ impl WmClient {
             connected: Cell::new(false),
             changed: Signal::default(),
             launcher: Signal::default(),
+            clipboard: Signal::default(),
         });
 
         let (tx, rx) = async_channel::unbounded();
@@ -119,6 +124,10 @@ impl WmClient {
                     Update::Lost => client.connected.set(false),
                     Update::Launcher => {
                         client.launcher.emit();
+                        continue;
+                    }
+                    Update::Clipboard => {
+                        client.clipboard.emit();
                         continue;
                     }
                 }

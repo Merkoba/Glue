@@ -19,7 +19,7 @@ font_size = 19
   a **Config** warning whose tooltip names the problem. Logs say the same.
 - Apply changes: `gluectl reload` or **Super + Shift + R** for the window
   manager and the desktop (`[desktop]`: wallpapers, color). Panel settings
-  (`[panel]`, `[launcher]`) need a panel restart: `pkill glue-panel` (the session starts
+  (`[panel]`, `[launcher]`, `[clipboard]`) need a panel restart: `pkill glue-panel` (the session starts
   it again).
 
 Colors are written `"#rrggbb"` or `"#rrggbbaa"` (the last pair is opacity).
@@ -137,6 +137,7 @@ its keys to `"none"`.
 | `next-layout`, `layout N` | Switch keyboard layout. |
 | `spawn <command>` | Run a shell command. |
 | `launcher` | Show the panel's application launcher, or hide it when it is up. See [`[launcher]`](#launcher). |
+| `clipboard` | Show the panel's clipboard history, or hide it when it is up. See [`[clipboard]`](#clipboard). |
 | `reload` | Re-read `config.toml`. |
 | `exit` | End the session. |
 | `none` | Nothing (removes a default binding). |
@@ -163,7 +164,7 @@ its keys to `"none"`.
 | Print | `spawn jabo region` (screenshot of a region) |
 | Ctrl + Print | `spawn jabo window` (screenshot of a window) |
 | Ctrl + Shift + Print | `spawn jabo monitor` (screenshot of a monitor) |
-| Ctrl + grave (the `` ` `` key) | `spawn clipton` (clipboard manager) |
+| Ctrl + grave (the `` ` `` key) | `clipboard` (clipboard history) |
 | Super + BackSpace | `maximize` |
 | Super + Shift + BackSpace | `next-layout` |
 | XF86AudioRaiseVolume / LowerVolume | `spawn wpctl set-volume ... 1%+` / `1%-` |
@@ -243,6 +244,48 @@ the next time the launcher opens.
 
 The launcher needs the panel running. To use another one, bind the keys to
 it instead: `"Super+space" = "spawn rofi -show drun"`. Like the rest of the
+panel, this section is read when the panel starts.
+
+## `[clipboard]`
+
+glue-panel keeps the texts that are copied, and the `clipboard` action
+(**Ctrl + `**) lists them on the focused monitor, newest first, under a
+search field. Picking one makes it what is pasted again.
+
+| Key          | Default | Meaning |
+|--------------|---------|---------|
+| `enabled`    | `true`  | Keep the history. `false` leaves the job to another clipboard manager. |
+| `width`      | `900`   | Width in pixels (320 to 4000). |
+| `rows`       | `10`    | Items shown at once (1 to 30); the list scrolls beyond that. |
+| `max_items`  | `1000`  | Items kept (1 to 10000); the oldest ones go when there are more. |
+| `max_length` | `50000` | Texts longer than this many characters are not kept. |
+| `trim`       | `true`  | Take the white space off the ends of what is copied: off both ends of a single line, off the end only of several lines. The clipboard itself is rewritten too, so that what is pasted is what the history shows, but only when the copy is plain text and nothing else (a copy that also comes as rich text keeps its formatting). |
+| `titles`     | `true`  | Look up the title of the web pages whose links are copied, and show it next to the link. Every copied link is fetched once, with `curl`, which has to be installed. |
+
+| Keys | Effect |
+|------|--------|
+| typing | Search. Every word has to be somewhere in the text or in the title of its page; upper and lower case are the same. |
+| Down / Up, Tab / Shift + Tab, Ctrl + N / P, Ctrl + J / K | Next / previous item. |
+| Page Down / Page Up | A page further / back. |
+| Enter, or a click on an item | Copy it again. It becomes the newest item. |
+| Shift + Enter, or Shift + click | Copy the title of the link's page instead. |
+| Shift + Delete | Forget the selected item. |
+| Ctrl + Shift + Delete, twice | Forget all items. |
+| Escape, a click beside the list, or the `clipboard` action again | Close it. |
+
+Only text is kept. Images, copied files, texts longer than `max_length`
+and what password managers mark as secret (KeePassXC and others do) are
+left out. A text that is copied again moves to the top instead of being
+listed twice. What is selected with the mouse (the primary selection) is
+not followed.
+
+The history is saved in `~/.local/state/glue/clipboard.json`, readable by
+you only, and is there again after a restart. The first time, the history
+of [clipton](https://github.com/madprops/clipton) is taken over if there is
+one. What the panel put on the clipboard is gone when the panel stops.
+
+This needs the panel running and a compositor with the
+`ext-data-control-v1` protocol, which river has. Like the rest of the
 panel, this section is read when the panel starts.
 
 ## `[notifications]`
@@ -325,7 +368,7 @@ a wallpaper needs no panel restart.
 there wins. Useful selectors: `window.glue-panel`, `button.task`,
 `button.task.active`, `button.indicator`, `button.indicator.volume`,
 `button.indicator.clock`, `.clock-time`, `.clock-date`, `button.tray-item`, `popover.glue-menu`, `popover.glue-applet`,
-`window.glue-desktop`, `window.glue-dialog`, `.dialog-box`, `window.glue-launcher` (the dimmed backdrop), `.launcher-box`, `.launcher-entry`, `.launcher-row`, `.launcher-name`, `.launcher-about`, `window.glue-notify`, `.notify-card`, `.notify-card.critical`, `.notify-summary`,
+`window.glue-desktop`, `window.glue-dialog`, `.dialog-box`, `window.glue-picker` (the dimmed backdrop of the launcher and of the clipboard history; `window.glue-launcher` and `window.glue-clipboard` for one of them), `.picker-box`, `.picker-entry`, `.picker-row`, `.picker-footer`, `.launcher-name`, `.launcher-about`, `.clip-text`, `.clip-title`, `.clip-about`, `window.glue-notify`, `.notify-card`, `.notify-card.critical`, `.notify-summary`,
 `.notify-body`, `.notify-row`.
 
 ---
@@ -338,6 +381,7 @@ there wins. Useful selectors: `window.glue-panel`, `button.task`,
 | `~/.config/glue/panel.css` | Optional extra panel CSS. |
 | `~/.local/state/glue/pinned` | Pinned applications, written by the panel. |
 | `~/.local/state/glue/launcher-usage` | How often each application was started from the launcher, written by the panel. |
+| `~/.local/state/glue/clipboard.json` | The clipboard history, written by the panel. |
 | `~/.local/state/glue/*.log` | Logs of river, gluewm and glue-panel (previous session in `*.log.old`). |
 | `$XDG_RUNTIME_DIR/glue-$WAYLAND_DISPLAY.sock` | IPC socket of gluewm. |
 

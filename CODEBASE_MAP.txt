@@ -4,7 +4,7 @@ PROCESSES
   river        compositor; runs glue-session --inner as its init
   gluewm       window manager (river-window-management client) + IPC server
   glue-panel   GTK4 layer-shell panel and desktop background, one each per monitor; IPC client;
-               application launcher; notification service; polkit authentication agent
+               application launcher; clipboard history; notification service; polkit authentication agent
   gluectl      CLI IPC client
 
 TOP LEVEL
@@ -24,7 +24,7 @@ crates/glue-common  (shared by all binaries)
   src/action.rs              Action / SnapZone / Direction and the action string grammar (parse + tests)
   src/config.rs              Config types, load + merge of user config over embedded defaults
   default-config.toml        embedded defaults: general, appearance, snap, mouse, keyboard, input, bindings, panel,
-                             launcher, notifications, polkit, desktop
+                             launcher, clipboard, notifications, polkit, desktop
   src/ipc.rs                 Request / Reply / State wire types, line encoding, socket path
   src/process.rs             detached shell commands (spawn action, autostart, panel launches), process name
   src/logging.rs             stderr logger, level from GLUE_LOG
@@ -57,13 +57,19 @@ crates/glue-panel
   src/desktop.rs             background layer surface per monitor: per-workspace wallpaper / desktop color,
                              live reload of [desktop]
   src/osd.rs                 workspace switch indicator (overlay layer surface per monitor)
-  src/wmclient.rs            gluewm connection: state subscription, launcher event, one-shot actions,
+  src/wmclient.rs            gluewm connection: state subscription, launcher and clipboard events, one-shot actions,
                              monitor <-> output lookup
   src/taskbar.rs             pinned apps + windows of the monitor's workspace, window menus, drag to reorder pins
   src/apps.rs                .desktop index (what menus list, terminal programs), icons, pinned list (pin, unpin,
                              reorder), launching
   src/launcher.rs            launcher search: matching and ranking of applications, launch counts (state dir)
-  src/launcher_view.rs       application launcher window (overlay layer surface over the focused monitor)
+  src/launcher_view.rs       application launcher: a picker over the applications
+  src/picker.rs              search field over a list to pick from (overlay layer surface over the focused
+                             monitor); shared by the launcher and the clipboard history
+  src/clipboard.rs           clipboard history: items, what is kept, storage (state dir), link titles (curl)
+  src/clipboard_watch.rs     ext-data-control-v1 client on a thread of its own: copies made in the session,
+                             setting the clipboard
+  src/clipboard_view.rs      clipboard history: a picker over the copied texts
   src/modules.rs             right-side indicators: keyboard layout, Wi-Fi, Bluetooth, volume (+ popups)
   src/clock.rs               clock module: icon on the panel, popup with live date and time, hosts the
                              notification history
@@ -92,6 +98,7 @@ IPC  (JSON lines over $XDG_RUNTIME_DIR/glue-$WAYLAND_DISPLAY.sock or $GLUE_SOCKE
   layout          -> Wm::ipc_layout (wm.rs): outputs and on-screen window rectangles, asked by jabo (screenshots)
   action          -> Action::parse (action.rs) -> Wm::run_action (wm/actions.rs)
   launcher        reply pushed to subscribers when the `launcher` action runs -> glue-panel wmclient.rs
+  clipboard       reply pushed to subscribers when the `clipboard` action runs -> glue-panel wmclient.rs
   clients         glue-panel/src/wmclient.rs, gluectl/src/main.rs
 
 ACTIONS  (grammar: glue-common/src/action.rs; execution: Wm::run_action in gluewm/src/wm/actions.rs)
@@ -110,7 +117,12 @@ FLOWS
   notifications       applications -> D-Bus Notify -> notify.rs -> notify_view.rs popups / clock.rs history;
                       clicks -> notify.rs -> ActionInvoked / NotificationClosed signals
   launcher            key binding / gluectl -> `launcher` action (wm/actions.rs) -> IPC launcher reply ->
-                      wmclient.rs -> launcher_view.rs (toggle) -> launcher.rs ranking over apps.rs -> spawn
+                      wmclient.rs -> launcher_view.rs (toggle) -> picker.rs, launcher.rs ranking over apps.rs
+                      -> spawn
+  clipboard           a program copies -> river (ext-data-control) -> clipboard_watch.rs -> clipboard.rs history;
+                      key binding / gluectl -> `clipboard` action (wm/actions.rs) -> IPC clipboard reply ->
+                      wmclient.rs -> clipboard_view.rs (toggle) -> picker.rs; a pick -> clipboard.rs ->
+                      clipboard_watch.rs -> river
   authentication      program -> polkitd -> D-Bus BeginAuthentication -> polkit.rs -> polkit_view.rs dialog ->
                       polkit.rs Helper -> polkit-agent-helper-1 (socket or setuid), which answers polkitd
   session             glue-session -> river -> glue-session --inner -> gluewm + glue-panel (restarted on exit)

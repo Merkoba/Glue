@@ -28,8 +28,10 @@ impl Wm {
             }
             Action::Layout(i) => self.set_layout(i),
             Action::Spawn(cmd) => process::spawn_shell(&cmd),
-            // The launcher is the panel's; it hears about it as a subscriber.
+            // The launcher and the clipboard history are the panel's; it hears
+            // about them as a subscriber.
             Action::Launcher => self.ipc.broadcast(&Reply::Launcher),
+            Action::Clipboard => self.ipc.broadcast(&Reply::Clipboard),
             Action::Reload => self.reload_config(),
             Action::Exit => {
                 if let Some(wm) = &self.wm {
@@ -124,6 +126,7 @@ impl Wm {
             | Action::Layout(_)
             | Action::Spawn(_)
             | Action::Launcher
+            | Action::Clipboard
             | Action::Reload
             | Action::Exit => {}
         }

@@ -96,7 +96,7 @@ fn run() -> Result<(), String> {
                 println!("{text}");
             }
             // For the panel; nothing to print.
-            Ok(Reply::Launcher) => {}
+            Ok(Reply::Launcher | Reply::Clipboard) => {}
             Ok(Reply::Ok) => {}
             Ok(Reply::Error { message }) => return Err(message),
             Err(e) => return Err(format!("unexpected reply from gluewm: {e}")),

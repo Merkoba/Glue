@@ -102,6 +102,8 @@ pub enum Action {
     Spawn(String),
     /// Show the panel's application launcher, or hide it when it is up.
     Launcher,
+    /// Show the panel's clipboard history, or hide it when it is up.
+    Clipboard,
     Reload,
     Exit,
 }
@@ -161,6 +163,7 @@ impl Action {
                 }
             }
             "launcher" => no_arg(Action::Launcher),
+            "clipboard" => no_arg(Action::Clipboard),
             "reload" => no_arg(Action::Reload),
             "exit" => no_arg(Action::Exit),
             other => Err(format!("unknown action '{other}'")),
@@ -195,6 +198,7 @@ mod tests {
         );
 
         assert_eq!(Action::parse("launcher"), Ok(Action::Launcher));
+        assert_eq!(Action::parse("clipboard"), Ok(Action::Clipboard));
         assert_eq!(Action::parse("layout 1"), Ok(Action::Layout(0)));
         assert!(Action::parse("layout 0").is_err());
         assert!(Action::parse("workspace 0").is_err());

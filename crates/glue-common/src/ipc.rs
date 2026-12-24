@@ -3,8 +3,8 @@
 //! A Unix stream socket carrying one JSON object per line in each direction.
 //! Clients send [`Request`]s. gluewm answers each `action` and `get` with one
 //! [`Reply`]; after `subscribe` it additionally pushes a `state` reply every
-//! time something changes, and a `launcher` reply every time the `launcher`
-//! action runs. `layout` is answered with one `layout` reply.
+//! time something changes, and a `launcher` or `clipboard` reply every time the
+//! action of that name runs. `layout` is answered with one `layout` reply.
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -37,6 +37,9 @@ pub enum Reply {
     /// Pushed to subscribers when the `launcher` action runs: the one that
     /// has an application launcher (glue-panel) shows it, or hides it.
     Launcher,
+    /// Pushed to subscribers when the `clipboard` action runs: the one that
+    /// keeps a clipboard history (glue-panel) shows it, or hides it.
+    Clipboard,
     Ok,
     Error {
         message: String,

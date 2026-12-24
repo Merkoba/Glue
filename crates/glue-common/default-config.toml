@@ -113,6 +113,7 @@ pointer_speed = 0.0
 #   next-layout           cycle keyboard layout
 #   spawn <shell command>
 #   launcher              show (or hide) the application launcher
+#   clipboard             show (or hide) the clipboard history
 #   reload                re-read config.toml
 #   exit                  end the session
 #   none                  do nothing (unbinds a default)
@@ -156,8 +157,8 @@ pointer_speed = 0.0
 "Ctrl+Print" = "spawn jabo window"
 "Ctrl+Shift+Print" = "spawn jabo monitor"
 
-# Clipboard manager.
-"Ctrl+grave" = "spawn clipton"
+# Clipboard history.
+"Ctrl+grave" = "clipboard"
 
 "Super+BackSpace" = "maximize"
 
@@ -252,6 +253,30 @@ rows = 8
 # The program's own command is added at its end: "alacritty -e", "foot",
 # "kitty", "xterm -e", "gnome-terminal --", ...
 terminal = "alacritty -e"
+
+[clipboard]
+# The panel keeps the texts that are copied, and the `clipboard` action
+# (Ctrl+`) lists them, newest first: type to search, Enter to copy one again,
+# Shift+Enter to copy the title of a link, Shift+Delete to forget one,
+# Ctrl+Shift+Delete (twice) to forget all. Images, files, and what password
+# managers mark as secret are not kept. Turn this off to use another
+# clipboard manager.
+enabled = true
+# Width in pixels.
+width = 900
+# Items shown at once; the list scrolls beyond that.
+rows = 10
+# Items kept; the oldest ones go when there are more.
+max_items = 1000
+# Texts longer than this many characters are not kept.
+max_length = 50000
+# Take the white space off the ends of what is copied (off both ends of a
+# single line, off the end only of several lines). The clipboard itself is
+# rewritten too when the copy is plain text and nothing else.
+trim = true
+# Look up the title of the web pages whose links are copied, and show it
+# next to the link. Every copied link is fetched once, with `curl`.
+titles = true
 
 [notifications]
 # Show the notifications applications send (the panel is the session's

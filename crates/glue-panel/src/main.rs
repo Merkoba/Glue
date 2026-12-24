@@ -3,6 +3,9 @@
 mod apps;
 mod audio;
 mod bluetooth;
+mod clipboard;
+mod clipboard_view;
+mod clipboard_watch;
 mod clock;
 mod dbus;
 mod desktop;
@@ -14,6 +17,7 @@ mod network;
 mod notify;
 mod notify_view;
 mod osd;
+mod picker;
 mod polkit;
 mod polkit_view;
 mod style;
@@ -348,6 +352,10 @@ fn main() -> glib::ExitCode {
         hub.wm.changed.connect(desktop_reloader(&hub));
 
         launcher_view::Launcher::start(app, &hub);
+
+        if cfg.clipboard.enabled {
+            clipboard_view::Clipboard::start(app, &hub);
+        }
 
         if cfg.notifications.enabled {
             notify_view::Popups::start(app, &hub);

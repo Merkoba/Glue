@@ -22,6 +22,7 @@ pub struct Config {
     pub bindings: BTreeMap<String, String>,
     pub panel: Panel,
     pub launcher: Launcher,
+    pub clipboard: Clipboard,
     pub notifications: Notifications,
     pub polkit: Polkit,
     pub desktop: Desktop,
@@ -135,6 +136,26 @@ pub struct Launcher {
     /// Command that runs terminal programs (`Terminal=true`); the program's
     /// own command is added at its end.
     pub terminal: String,
+}
+
+/// The clipboard history, kept by glue-panel and shown on the `clipboard`
+/// action.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Clipboard {
+    pub enabled: bool,
+    /// Width in pixels.
+    pub width: i32,
+    /// Items shown at once; the list scrolls beyond that.
+    pub rows: u32,
+    /// Items kept; the oldest ones go when there are more.
+    pub max_items: u32,
+    /// Texts longer than this many characters are not kept.
+    pub max_length: u32,
+    /// Take the white space off the ends of what is copied.
+    pub trim: bool,
+    /// Look up the page title of the links that are copied.
+    pub titles: bool,
 }
 
 /// Desktop notifications, served and shown by glue-panel.
@@ -448,6 +469,10 @@ impl Config {
         self.panel.monitor_interval = self.panel.monitor_interval.clamp(1, 60);
         self.launcher.width = self.launcher.width.clamp(320, 2000);
         self.launcher.rows = self.launcher.rows.clamp(1, 30);
+        self.clipboard.width = self.clipboard.width.clamp(320, 4000);
+        self.clipboard.rows = self.clipboard.rows.clamp(1, 30);
+        self.clipboard.max_items = self.clipboard.max_items.clamp(1, 10000);
+        self.clipboard.max_length = self.clipboard.max_length.clamp(1, 1_000_000);
         self.notifications.timeout = self.notifications.timeout.clamp(0, 3600);
         self.notifications.max_visible = self.notifications.max_visible.clamp(1, 20);
         self.notifications.width = self.notifications.width.clamp(240, 1000);
@@ -523,6 +548,16 @@ mod tests {
         let c = Config::from_user_str("[launcher]\nrows = 0\nterminal = \"foot\"\n").unwrap();
         assert_eq!(c.launcher.rows, 1);
         assert_eq!(c.launcher.terminal, "foot");
+    }
+
+    #[test]
+    fn clipboard() {
+        let c = Config::defaults();
+        assert_eq!(c.bindings["Ctrl+grave"], "clipboard");
+        assert!(c.clipboard.enabled);
+        let c = Config::from_user_str("[clipboard]\nmax_items = 0\ntitles = false\n").unwrap();
+        assert_eq!(c.clipboard.max_items, 1);
+        assert!(!c.clipboard.titles);
     }
 
     #[test]

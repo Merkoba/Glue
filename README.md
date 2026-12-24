@@ -104,7 +104,7 @@ one the pointer is on if you moved the pointer to another monitor since.
 | Print              | screenshot of a region (`jabo region`) |
 | Ctrl + Print       | screenshot of a window (`jabo window`) |
 | Ctrl + Shift + Print | screenshot of a monitor (`jabo monitor`) |
-| Ctrl + `           | clipboard manager (`clipton`)  |
+| Ctrl + `           | clipboard history              |
 | Super + Shift + Backspace | next keyboard layout    |
 | Super + L          | lock the screen (`swaylock`)   |
 | Super + Shift + R  | reload `config.toml`           |
@@ -152,6 +152,12 @@ Volume and media keys work out of the box (through `wpctl` and `playerctl`).
   it is, like "browser"), pick with Up/Down and start it with Enter. Escape
   or a click beside it closes it. Applications you start often come first.
   See `[launcher]` in the config.
+- **Clipboard history** – the panel keeps the texts you copy. **Ctrl + `**
+  lists them, newest first: type to search, Enter to copy one again,
+  Shift + Delete to forget one. Links show the title of their page, which
+  Shift + Enter copies. Images, files and what password managers mark as
+  secret are not kept. See `[clipboard]` in the config; `enabled = false`
+  leaves the job to another clipboard manager.
 - **Notifications** – the panel is the session's notification service
   (`org.freedesktop.Notifications`), so `notify-send` and applications just
   work, with no other daemon. Popups appear in a corner of the focused
@@ -175,7 +181,7 @@ Volume and media keys work out of the box (through `wpctl` and `playerctl`).
 ### Requirements
 
 At run time: [river] 0.4 or newer, and for the full experience
-`swaylock`, `jabo` (screenshots), `clipton` (clipboard), `wpctl` (WirePlumber), `playerctl`, NetworkManager and BlueZ. An icon theme
+`swaylock`, `jabo` (screenshots), `curl` (titles of copied links), `wpctl` (WirePlumber), `playerctl`, NetworkManager and BlueZ. An icon theme
 with symbolic icons (Adwaita, Breeze, Papirus, ...) should be installed.
 
 Password prompts need polkit running as a system service, with its
