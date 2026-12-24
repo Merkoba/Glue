@@ -36,6 +36,7 @@
             substituteInPlace $out/share/wayland-sessions/glue.desktop \
               --replace-fail "Exec=glue-session" "Exec=$out/bin/glue-session"
             install -Dm644 session/glue-portals.conf -t $out/share/xdg-desktop-portal
+            install -Dm644 session/glue-session.target -t $out/lib/systemd/user
             install -Dm644 docs/CONFIG.md README.md -t $out/share/doc/glue
           '';
           # The session script needs river; everything else it starts is

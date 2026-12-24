@@ -32,6 +32,17 @@ if [ "$1" = "--inner" ]; then
             QT_QPA_PLATFORMTHEME QT_QUICK_CONTROLS_STYLE >/dev/null 2>&1
     fi
 
+    # Bring up graphical-session.target through the session's own target
+    # (glue-session.target), now that the services it starts can see the
+    # environment above. The portal service refuses to start without it.
+    # A session started inside another one finds it active and leaves it
+    # alone; the marker tells the outer script that this session owns it.
+    if command -v systemctl >/dev/null 2>&1 &&
+        ! systemctl --user --quiet is-active graphical-session.target 2>/dev/null &&
+        systemctl --user start glue-session.target >/dev/null 2>&1; then
+        [ -n "$GLUE_SESSION_TARGET_MARK" ] && : >"$GLUE_SESSION_TARGET_MARK"
+    fi
+
     # Wallet: the KWallet PAM module starts the wallet daemon at login and
     # leaves it waiting on this socket for the session's environment; only
     # then does it open the wallet with the login password. Plasma sends it
@@ -97,4 +108,18 @@ for name in river gluewm glue-panel; do
     [ -f "$logdir/$name.log" ] && mv -f "$logdir/$name.log" "$logdir/$name.log.old"
 done
 
-exec river -c "'$self' --inner" >"$logdir/river.log" 2>&1
+# Where the inner script notes that it started glue-session.target, so that
+# it is stopped again (and the session's services with it) when river exits.
+GLUE_SESSION_TARGET_MARK="${XDG_RUNTIME_DIR:-/tmp}/glue-session.$$.target"
+export GLUE_SESSION_TARGET_MARK
+rm -f "$GLUE_SESSION_TARGET_MARK"
+
+river -c "'$self' --inner" >"$logdir/river.log" 2>&1
+status=$?
+
+if [ -f "$GLUE_SESSION_TARGET_MARK" ]; then
+    rm -f "$GLUE_SESSION_TARGET_MARK"
+    systemctl --user stop glue-session.target >/dev/null 2>&1
+fi
+
+exit "$status"

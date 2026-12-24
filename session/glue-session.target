@@ -1,0 +1,13 @@
+# Started by glue-session once the compositor is up. graphical-session.target
+# cannot be started by hand; it is brought up by a session's own target
+# binding to it like this (see systemd.special(7)). User services that
+# belong to a graphical session hang off it, xdg-desktop-portal among them:
+# without it there are no portals, and GTK/libadwaita applications never
+# learn the color scheme and come up light.
+
+[Unit]
+Description=glue session
+Documentation=man:systemd.special(7)
+BindsTo=graphical-session.target
+Wants=graphical-session-pre.target
+After=graphical-session-pre.target

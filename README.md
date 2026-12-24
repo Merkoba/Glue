@@ -232,6 +232,9 @@ let glue = inputs.glue.packages.${pkgs.system}.default; in
   security.polkit.enable = true;
   # Portal backends of the session (glue-portals.conf), wallet included.
   xdg.portal.configPackages = [ glue ];
+  # glue-session.target, which brings up graphical-session.target (the
+  # portal service and other session services only start with it).
+  systemd.packages = [ glue ];
 }
 ```
 
@@ -250,7 +253,13 @@ sudo install -Dm755 target/release/gluewm target/release/glue-panel \
     target/release/gluectl session/glue-session -t /usr/local/bin
 sudo install -Dm644 session/glue.desktop -t /usr/local/share/wayland-sessions
 sudo install -Dm644 session/glue-portals.conf -t /etc/xdg/xdg-desktop-portal
+sudo install -Dm644 session/glue-session.target -t /usr/local/lib/systemd/user
 ```
+
+`glue-session.target` is what starts systemd's `graphical-session.target`
+for the session. Without it `xdg-desktop-portal` does not start, so there
+are no portals (file dialogs and screen sharing of sandboxed applications)
+and GTK/libadwaita applications ignore a dark color scheme.
 
 ### Wallet
 

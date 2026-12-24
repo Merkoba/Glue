@@ -13,6 +13,7 @@ TOP LEVEL
   session/glue-session       starts river; --inner supervises gluewm and glue-panel, logs, wallet unlock handoff
   session/glue.desktop       display-manager session entry
   session/glue-portals.conf  xdg-desktop-portal backends for the session (wallet as the Secret portal)
+  session/glue-session.target  systemd user target binding graphical-session.target; started by glue-session
   scripts/dev-session        build this checkout and start a session with it (dev testing)
   img/wallpaper.jpg          default wallpaper, compiled into glue-panel (desktop.rs)
   protocols/*.xml            river protocol definitions (bindings generated in gluewm/src/protocol.rs)
