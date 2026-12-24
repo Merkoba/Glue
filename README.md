@@ -376,6 +376,12 @@ let glue = inputs.glue.packages.${pkgs.system}.default; in
   security.polkit.enable = true;
   # Portal backends of the session (glue-portals.conf), wallet included.
   xdg.portal.configPackages = [ glue ];
+  # Screen sharing (OBS, browsers) goes through xdg-desktop-portal-wlr. It
+  # asks which monitor to share with a picker (slurp, wofi, rofi, ...) and
+  # shares nothing when none is in its PATH; "none" shares the first monitor
+  # without asking.
+  xdg.portal.wlr.enable = true;
+  xdg.portal.wlr.settings.screencast.chooser_type = "none";
   # glue-session.target, which brings up graphical-session.target (the
   # portal service and other session services only start with it).
   systemd.packages = [ glue ];
@@ -410,6 +416,11 @@ sudo install -Dm644 session/glue-session.target -t /usr/local/lib/systemd/user
 for the session. Without it `xdg-desktop-portal` does not start, so there
 are no portals (file dialogs and screen sharing of sandboxed applications)
 and GTK/libadwaita applications ignore a dark color scheme.
+
+Screen sharing needs `xdg-desktop-portal-wlr` installed, and one of the
+pickers it knows (slurp, wmenu, wofi, rofi, bemenu) in the `PATH` of its
+service, or `chooser_type = none` under `[screencast]` in its configuration
+(see `xdg-desktop-portal-wlr(5)`).
 
 ### Wallet
 
