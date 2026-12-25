@@ -124,6 +124,22 @@ pub struct State {
     /// Counts the reloads of config.toml, so clients can re-read it too.
     #[serde(default)]
     pub config_serial: u32,
+    /// The windows `focus-next` / `focus-prev` are stepping through, for as
+    /// long as that goes on: what a window switcher (glue-panel) shows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub switcher: Option<SwitcherState>,
+}
+
+/// A run of `focus-next` / `focus-prev` in progress.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct SwitcherState {
+    /// The output whose windows are stepped through.
+    pub output: u64,
+    /// The windows in the order they are stepped through: most recently
+    /// used first, as of when the run began.
+    pub windows: Vec<u64>,
+    /// The window the run is on, which has the focus.
+    pub selected: u64,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

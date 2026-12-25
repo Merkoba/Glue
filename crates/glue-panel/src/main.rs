@@ -24,6 +24,7 @@ mod polkit_view;
 mod screensaver;
 mod sleep;
 mod style;
+mod switcher;
 mod sysmon;
 mod taskbar;
 mod tray;
@@ -384,6 +385,10 @@ fn main() -> glib::ExitCode {
 
         launcher_view::Launcher::start(app, &hub);
         window_menu::start(app, &hub);
+
+        if cfg.panel.window_switcher {
+            switcher::Switcher::start(app, &hub);
+        }
 
         if cfg.clipboard.enabled {
             clipboard_view::Clipboard::start(app, &hub);

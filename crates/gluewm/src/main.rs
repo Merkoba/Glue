@@ -15,6 +15,7 @@ use glue_common::{logging, process, Action, Config};
 use ipc_server::{Incoming, IpcServer};
 use std::os::fd::{AsRawFd, RawFd};
 use std::process::ExitCode;
+use std::time::Instant;
 use wayland_client::backend::WaylandError;
 use wayland_client::{Connection, Proxy};
 use wm::Wm;
@@ -129,6 +130,7 @@ fn run() -> Result<(), String> {
             .dispatch_pending(&mut wm)
             .map_err(|e| format!("Wayland dispatch failed: {e}"))?;
 
+        wm.expire_focus_cycle();
         wm.broadcast_state();
 
         if !wm.running {
@@ -159,8 +161,14 @@ fn run() -> Result<(), String> {
                 .map(|(_, fd, wants_write)| pollfd(*fd, *wants_write)),
         );
 
+        // Woken without input only to end a focus cycle that a pause ends.
+        let timeout = wm.focus_cycle_deadline().map_or(-1, |deadline| {
+            let left = deadline.saturating_duration_since(Instant::now());
+            i32::try_from(left.as_millis()).map_or(i32::MAX, |ms| ms.saturating_add(1))
+        });
+
         // SAFETY: the pointer and length describe `fds`, which outlives the call.
-        let n = unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, -1) };
+        let n = unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, timeout) };
 
         if n < 0 {
             let err = std::io::Error::last_os_error();

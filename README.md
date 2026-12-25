@@ -95,7 +95,7 @@ down shrinks it.
 | Super + D                    | show the desktop                         |
 | Super + A                    | keep above other windows                 |
 | Super + S                    | show on all workspaces                   |
-| Alt + Tab, Alt + Shift + Tab | cycle through windows, last used first   |
+| Alt + Tab, Alt + Shift + Tab | window switcher: hold Alt, let go to pick |
 
 Windows have a thin border, accent colored on the focused one. Maximized and
 fullscreen windows have none, and neither do floating windows that draw their

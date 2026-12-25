@@ -487,6 +487,13 @@ fn panel() -> Vec<Group> {
                     "Shows the workspace in the middle of the monitor on a switch.",
                     Kind::Switch,
                 ),
+                setting(
+                    "panel",
+                    "window_switcher",
+                    "Window switcher",
+                    "Shows the windows that Alt+Tab steps through while the keys are held.",
+                    Kind::Switch,
+                ),
             ],
         ),
         group(

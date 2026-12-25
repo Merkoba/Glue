@@ -144,7 +144,7 @@ its keys to `"none"`.
 | `workspace <prev\|next\|N>` | Switch the current monitor's workspace. |
 | `move-to-workspace <prev\|next\|N>` | Move the focused window there, and follow it. |
 | `move-to-output <prev\|next>` | Move the focused window to another monitor. |
-| `focus-next`, `focus-prev` | Cycle focus through the windows on the current workspace, most recently used first. Repeating it within a second keeps going through the list; after a pause the cycle starts over, so a single press switches between the last two windows. |
+| `focus-next`, `focus-prev` | Cycle focus through the windows on the current workspace, most recently used first. With the modifier of the binding held (Alt of Alt+Tab), every further press goes on through the list, which the window switcher shows in the middle of the monitor (`window_switcher` in `[panel]`); letting go picks the window, so a single press switches between the last two. Run from `gluectl` or bound to a key without modifiers, the list is gone through by repeating the action within a second instead. |
 | `show-desktop` | Minimize every window on the current workspace except the focused one; run again (or with nothing focused) it minimizes that one too. A focused window that is maximized or fullscreen covers the others anyway, so everything is minimized at once. What a right click on the clock does. |
 | `window-menu` | Show the menu of the window at its top left corner: the one a right click on its title bar or its taskbar icon shows, with the places to snap the window to and the [window rules](#window-rules). |
 | `activate` | Show and focus a window (used with `gluectl -w ID`). |
@@ -213,6 +213,7 @@ its keys to `"none"`.
 | `battery_low`    | `15`    | Battery charge in percent at which a notification warns that the battery is low. `0` for no warning. |
 | `battery_critical` | `5`   | The same for a second warning, which stays up until dismissed and shows through do-not-disturb. `0` for no warning. |
 | `workspace_indicator` | `true` | Briefly show the workspace numbers, with the new one highlighted, in the middle of the monitor when its workspace changes. |
+| `window_switcher` | `true` | Show the windows that Alt+Tab (`focus-next`, `focus-prev`) steps through, in the middle of the monitor, with the one it is on highlighted, while the keys are held. |
 | `accent`         | `"#4c9df3"` | Accent color (active task, highlights). |
 | `background`     | `"#17191d"` | Panel background. |
 | `foreground`     | `"#e8eaed"` | Panel text and icons. |

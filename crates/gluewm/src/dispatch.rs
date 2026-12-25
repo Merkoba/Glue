@@ -22,13 +22,14 @@ use crate::protocol::wm::river_shell_surface_v1::RiverShellSurfaceV1;
 use crate::protocol::wm::river_window_manager_v1::{self, RiverWindowManagerV1};
 use crate::protocol::wm::river_window_v1::{self, RiverWindowV1};
 use crate::protocol::xkb_bindings::river_xkb_binding_v1::{self, RiverXkbBindingV1};
+use crate::protocol::xkb_bindings::river_xkb_bindings_seat_v1::{self, RiverXkbBindingsSeatV1};
 use crate::protocol::xkb_bindings::river_xkb_bindings_v1::RiverXkbBindingsV1;
 use crate::protocol::xkb_config::river_xkb_config_v1::{self, RiverXkbConfigV1};
 use crate::protocol::xkb_config::river_xkb_keyboard_v1::{self, RiverXkbKeyboardV1};
 use crate::protocol::xkb_config::river_xkb_keymap_v1::{self, RiverXkbKeymapV1};
 use crate::wm::{
-    Id, LayerFocus, LibinputCaps, LibinputDevice, Mode, PointerAction, WlOutputEntry, WlSeatEntry,
-    Wm, XkbKeyboard, EDGE_ALL,
+    Held, Id, LayerFocus, LibinputCaps, LibinputDevice, Mode, PointerAction, WlOutputEntry,
+    WlSeatEntry, Wm, XkbKeyboard, EDGE_ALL,
 };
 use glue_common::ipc::Reply;
 use glue_common::Action;
@@ -457,17 +458,32 @@ impl Dispatch<RiverPointerBindingV1, (Id, PointerAction)> for Wm {
     }
 }
 
-impl Dispatch<RiverXkbBindingV1, Action> for Wm {
+impl Dispatch<RiverXkbBindingV1, (Held, Action)> for Wm {
     fn event(
         state: &mut Self,
         _: &RiverXkbBindingV1,
         event: river_xkb_binding_v1::Event,
-        action: &Action,
+        (held, action): &(Held, Action),
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
         if let river_xkb_binding_v1::Event::Pressed = event {
-            state.queue_action(action.clone(), None);
+            state.queue_key_action(action.clone(), *held);
+        }
+    }
+}
+
+impl Dispatch<RiverXkbBindingsSeatV1, Id> for Wm {
+    fn event(
+        state: &mut Self,
+        _: &RiverXkbBindingsSeatV1,
+        event: river_xkb_bindings_seat_v1::Event,
+        seat: &Id,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let river_xkb_bindings_seat_v1::Event::ModifiersUpdate { new, .. } = event {
+            state.modifiers_changed(*seat, u32::from(new));
         }
     }
 }
@@ -511,6 +527,10 @@ impl Dispatch<RiverLayerShellSeatV1, Id> for Wm {
         // is about to be given them.
         if matches!(event, Event::FocusExclusive) && state.seat_mut(*seat).is_some() {
             state.ipc.broadcast(&Reply::Dismiss);
+
+            // The keys go to that surface from here on, and the window
+            // switcher would be in its way.
+            state.end_focus_cycle();
         }
 
         let Some(s) = state.seat_mut(*seat) else {

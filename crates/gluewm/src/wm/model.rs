@@ -14,6 +14,7 @@ use crate::protocol::wm::river_seat_v1::RiverSeatV1;
 use crate::protocol::wm::river_shell_surface_v1::RiverShellSurfaceV1;
 use crate::protocol::wm::river_window_v1::RiverWindowV1;
 use crate::protocol::xkb_bindings::river_xkb_binding_v1::RiverXkbBindingV1;
+use crate::protocol::xkb_bindings::river_xkb_bindings_seat_v1::RiverXkbBindingsSeatV1;
 use crate::protocol::xkb_config::river_xkb_keyboard_v1::RiverXkbKeyboardV1;
 use crate::protocol::xkb_config::river_xkb_keymap_v1::RiverXkbKeymapV1;
 use glue_common::config::Color;
@@ -252,6 +253,11 @@ pub struct Seat {
     pub id: Id,
     pub proxy: RiverSeatV1,
     pub layer: Option<RiverLayerShellSeatV1>,
+    /// Tells when modifiers are pressed and let go; `None` with a river
+    /// that cannot.
+    pub xkb: Option<RiverXkbBindingsSeatV1>,
+    /// The modifiers river was last asked to watch (0 for none).
+    pub sent_watch: u32,
     pub wl_name: Option<u32>,
     pub pointer_pos: (i32, i32),
     pub pointer_output: Option<Id>,
@@ -279,6 +285,8 @@ impl Seat {
             id,
             proxy,
             layer: None,
+            xkb: None,
+            sent_watch: 0,
             wl_name: None,
             pointer_pos: (0, 0),
             pointer_output: None,
@@ -310,6 +318,15 @@ impl Seat {
     }
 }
 
+/// The modifiers of a key binding, which are down on its seat when it is
+/// pressed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Held {
+    pub seat: Id,
+    /// river_seat_v1.modifiers
+    pub modifiers: u32,
+}
+
 /// A run of `focus-next` / `focus-prev` in progress; see `Wm::cycle_focus`.
 pub struct FocusCycle {
     /// The output whose windows are being cycled.
@@ -321,6 +338,9 @@ pub struct FocusCycle {
     pub pos: usize,
     /// When the last step was taken.
     pub last: Instant,
+    /// The modifiers that keep the cycle going until they are let go; a
+    /// cycle without any ends after a pause instead.
+    pub held: Option<Held>,
 }
 
 pub struct WlSeatEntry {

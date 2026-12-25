@@ -252,6 +252,17 @@ window.glue-osd { background: transparent; }
 }
 .osd-cell.current { background-color: @ACCENT@; color: @FG@; }
 
+/* Window switcher (Alt+Tab) */
+window.glue-switcher { background: transparent; font-size: @FONT@px; color: @FG@; }
+.switcher-box {
+  background-color: @RAISED@;
+  border-radius: 16px;
+  border: 1px solid @FG_12@;
+  padding: 10px;
+}
+.switcher-cell { padding: 14px 10px 10px 10px; border-radius: 10px; }
+.switcher-cell.current { background-color: @ACCENT_30@; }
+
 /* Pickers (application launcher, clipboard history): a dimmed backdrop over
    the monitor with the box on it */
 window.glue-picker { background-color: rgba(0, 0, 0, 0.38); font-size: @FONT@px; color: @FG@; }

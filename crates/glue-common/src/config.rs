@@ -139,6 +139,8 @@ pub struct Panel {
     pub battery_critical: u32,
     /// Briefly show the new workspace in the middle of the monitor on a switch.
     pub workspace_indicator: bool,
+    /// Show the windows that Alt+Tab steps through while it does.
+    pub window_switcher: bool,
     pub accent: Color,
     pub background: Color,
     pub foreground: Color,

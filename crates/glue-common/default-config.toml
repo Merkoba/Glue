@@ -119,7 +119,8 @@ pointer_speed = 0.0
 #   workspace <prev|next|1..N>
 #   move-to-workspace <prev|next|1..N>     takes the focused window along
 #   move-to-output <prev|next>             move window to another monitor
-#   focus-next / focus-prev                cycle windows on the workspace, last used first
+#   focus-next / focus-prev                cycle windows on the workspace, last used first;
+#                         keep the modifier held to go on, let go to pick
 #   show-desktop          minimize all windows but the focused one; again for that one too
 #                         (all at once when the focused one is maximized or fullscreen)
 #   window-menu           show the menu of the window (what a right click on its title bar does)
@@ -282,6 +283,9 @@ battery_critical = 5
 # Briefly show the workspace numbers in the middle of the monitor when its
 # workspace changes.
 workspace_indicator = true
+# Show the windows that Alt+Tab (focus-next / focus-prev) steps through, in
+# the middle of the monitor, for as long as the keys are held.
+window_switcher = true
 # Accent color used for the active window indicator and highlights.
 accent = "#4c9df3"
 # Panel background and text colors.

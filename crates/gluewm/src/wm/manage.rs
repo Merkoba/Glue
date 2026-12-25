@@ -1,24 +1,26 @@
 //! The manage sequence: runs queued actions, then sends river the
 //! difference in focus, bindings and window state.
 
-use super::{LayerFocus, Mode, PointerAction, Wm, BTN_LEFT, BTN_RIGHT, EDGE_ALL};
+use super::{Held, LayerFocus, Mode, PointerAction, Wm, BTN_LEFT, BTN_RIGHT, EDGE_ALL};
 use crate::keys;
 use crate::protocol::wm::river_seat_v1::Modifiers;
 use crate::protocol::wm::river_window_v1::{Capabilities, Edges};
 use glue_common::Action;
 use std::time::Instant;
+use wayland_client::Proxy;
 
 impl Wm {
     pub fn manage(&mut self) {
         let Some(wm) = self.wm.clone() else { return };
         let started = Instant::now();
         self.ensure_layer_objects();
+        self.ensure_modifier_objects();
         self.adopt_orphans();
         self.apply_rules();
         let actions = std::mem::take(&mut self.pending_actions);
 
-        for (action, window) in actions {
-            self.run_action(action, window);
+        for (action, window, held) in actions {
+            self.run_action(action, window, held);
         }
 
         // Focus must point at something the user can see.
@@ -81,6 +83,21 @@ impl Wm {
         }
     }
 
+    /// Get the object of each seat that tells when modifiers are let go,
+    /// which is how a focus cycle ends. River has it since version 3 of the
+    /// key bindings protocol; cycles end after a pause without it.
+    fn ensure_modifier_objects(&mut self) {
+        let Some(xkb) = self.xkb_bindings.clone().filter(|x| x.version() >= 3) else {
+            return;
+        };
+
+        for s in &mut self.seats {
+            if s.xkb.is_none() {
+                s.xkb = Some(xkb.get_seat(&s.proxy, &self.qh, s.id));
+            }
+        }
+    }
+
     /// Create the pointer and key bindings of the seat at `index` from the
     /// configuration.
     fn build_bindings(&mut self, index: usize) {
@@ -118,13 +135,18 @@ impl Wm {
                     }
                 };
 
+                let held = Held {
+                    seat: seat.id,
+                    modifiers: parsed.modifiers,
+                };
+
                 for sym in parsed.keysyms {
                     keys_made.push(xkb.get_xkb_binding(
                         &seat.proxy,
                         sym,
                         Modifiers::from_bits_truncate(parsed.modifiers),
                         &self.qh,
-                        action.clone(),
+                        (held, action.clone()),
                     ));
                 }
             }
@@ -162,7 +184,22 @@ impl Wm {
             let theme = self.cfg.general.cursor_theme.clone();
             let cursor_size = self.cfg.general.cursor_size;
             let keys_held = self.keys_held;
+
+            // The modifiers a focus cycle is held with are watched until it
+            // ends, whatever ends it.
+            let watch = self
+                .focus_cycle
+                .as_ref()
+                .and_then(|c| c.held)
+                .filter(|h| h.seat == self.seats[i].id)
+                .map_or(0, |h| h.modifiers);
+
             let seat = &mut self.seats[i];
+
+            if let Some(xkb) = seat.xkb.as_ref().filter(|_| seat.sent_watch != watch) {
+                xkb.modifiers_watch(Modifiers::from_bits_truncate(watch));
+                seat.sent_watch = watch;
+            }
 
             // New bindings start disabled. The key bindings stay that way
             // while an IPC client holds them off, and follow it after that.

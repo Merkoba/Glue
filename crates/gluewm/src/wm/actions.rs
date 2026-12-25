@@ -1,24 +1,32 @@
 //! Actions: running queued `Action`s on the model, workspace and output
 //! navigation, and config reload.
 
-use super::{FocusCycle, Id, Mode, Wm};
+use super::{FocusCycle, Held, Id, Mode, Wm};
 use crate::geom;
+use crate::keys;
 use glue_common::ipc::Reply;
 use glue_common::{process, Action, Config, Direction};
 use std::time::{Duration, Instant};
 
 /// How long after a `focus-next` / `focus-prev` the next one still continues
-/// the same cycle. Bindings give no "modifier released" event to end a cycle
-/// on, as Alt+Tab traditionally does, so a pause ends it instead.
+/// the same cycle, when there is no held modifier to end it on, as Alt+Tab
+/// traditionally does: a step asked for by `gluectl` or by a key without
+/// modifiers, or a river that does not tell when modifiers are let go.
 const FOCUS_CYCLE_TIMEOUT: Duration = Duration::from_millis(1000);
 
 impl Wm {
     pub fn queue_action(&mut self, action: Action, window: Option<Id>) {
-        self.pending_actions.push((action, window));
+        self.pending_actions.push((action, window, None));
     }
 
-    /// Run an action queued by a binding, the panel or `gluectl`.
-    pub(super) fn run_action(&mut self, action: Action, window: Option<Id>) {
+    /// Queue the action of a key binding that was pressed with `held` down.
+    pub fn queue_key_action(&mut self, action: Action, held: Held) {
+        self.pending_actions.push((action, None, Some(held)));
+    }
+
+    /// Run an action queued by a binding, the panel or `gluectl`. `held`
+    /// are the modifiers of the key binding it comes from, if it does.
+    pub(super) fn run_action(&mut self, action: Action, window: Option<Id>, held: Option<Held>) {
         // Actions on a window apply to the given one, else the focused one.
         let target = window
             .or(self.focus)
@@ -27,8 +35,8 @@ impl Wm {
         match action {
             Action::None => {}
             Action::Workspace(dir) => self.switch_workspace(dir),
-            Action::FocusNext => self.cycle_focus(1),
-            Action::FocusPrev => self.cycle_focus(-1),
+            Action::FocusNext => self.cycle_focus(1, held),
+            Action::FocusPrev => self.cycle_focus(-1, held),
             Action::ShowDesktop => self.show_desktop(),
             Action::NextLayout => {
                 let n = self.cfg.keyboard.layouts.len() as u32;
@@ -354,35 +362,51 @@ impl Wm {
     }
 
     /// Step the focus through the windows of the current workspace in the
-    /// order they were last used, like a traditional Alt+Tab: steps taken in
-    /// quick succession walk one frozen list, so every window is reached.
-    /// After a pause (or any other focus change) the window the cycle
-    /// stopped on counts as the most recently used and the next step starts
-    /// over, which makes a single step toggle between the last two windows.
-    fn cycle_focus(&mut self, step: i32) {
+    /// order they were last used, like a traditional Alt+Tab: the steps
+    /// taken while the modifiers of the binding (`held`) stay down walk one
+    /// frozen list, so every window is reached. Once they are let go (or
+    /// the focus changes in any other way) the window the cycle stopped on
+    /// counts as the most recently used and the next step starts over,
+    /// which makes a single step toggle between the last two windows.
+    /// Without modifiers to wait for, a pause ends the cycle instead.
+    ///
+    /// The cycle is in the IPC state for as long as it lasts, which is what
+    /// the panel's window switcher shows.
+    fn cycle_focus(&mut self, step: i32, held: Option<Held>) {
         let Some(out) = self.fallback_output() else {
             return;
         };
 
         let now = Instant::now();
 
+        // Shift only says which way to go (Alt+Shift+Tab): the cycle goes on
+        // without it. And only a seat river reports the modifiers of can
+        // end a cycle by letting go of them.
+        let held = held
+            .map(|h| Held {
+                modifiers: h.modifiers & !keys::MOD_SHIFT,
+                ..h
+            })
+            .filter(|h| h.modifiers != 0 && self.seat(h.seat).is_some_and(|s| s.xkb.is_some()));
+
         // A cycle only continues while the focus is still where it left it.
         let ongoing = self.focus_cycle.take_if(|c| {
             c.output == out
-                && now.duration_since(c.last) < FOCUS_CYCLE_TIMEOUT
+                && (c.held.is_some() || now.duration_since(c.last) < FOCUS_CYCLE_TIMEOUT)
                 && self.focus.is_some()
                 && c.order.get(c.pos).copied() == self.focus
         });
 
-        let (order, pos) = match ongoing {
-            Some(c) => (c.order, Some(c.pos)),
+        let (order, pos, held) = match ongoing {
+            // The keys it began with are the ones that end it.
+            Some(c) => (c.order, Some(c.pos), c.held.or(held)),
             None => {
                 self.end_focus_cycle();
                 let order = self.focus_cycle_order(out);
                 let pos = self
                     .focus
                     .and_then(|f| order.iter().position(|id| *id == f));
-                (order, pos)
+                (order, pos, held)
             }
         };
 
@@ -420,7 +444,44 @@ impl Wm {
             order,
             pos: next as usize,
             last: now,
+            held,
         });
+    }
+
+    /// The modifiers that are down on a seat changed, which river tells
+    /// while a focus cycle has them watched (wm/manage.rs): the cycle ends
+    /// when the ones it is held with are let go.
+    pub fn modifiers_changed(&mut self, seat: Id, modifiers: u32) {
+        let let_go = self
+            .focus_cycle
+            .as_ref()
+            .and_then(|c| c.held)
+            .is_some_and(|h| h.seat == seat && modifiers & h.modifiers != h.modifiers);
+
+        if let_go {
+            self.end_focus_cycle();
+        }
+    }
+
+    /// When the focus cycle in progress ends by itself: one that no held
+    /// modifier keeps going. The main loop wakes up for it, so that the
+    /// panel's window switcher goes away without another step being asked.
+    pub fn focus_cycle_deadline(&self) -> Option<Instant> {
+        self.focus_cycle
+            .as_ref()
+            .filter(|c| c.held.is_none())
+            .map(|c| c.last + FOCUS_CYCLE_TIMEOUT)
+    }
+
+    /// End the focus cycle if the pause that ends it has passed.
+    pub fn expire_focus_cycle(&mut self) {
+        let expired = self
+            .focus_cycle_deadline()
+            .is_some_and(|deadline| deadline <= Instant::now());
+
+        if expired {
+            self.end_focus_cycle();
+        }
     }
 
     /// The visible windows of an output, most recently focused first.

@@ -101,7 +101,9 @@ pub struct Wm {
     focus_changed: bool,
     pub active_output: Option<Id>,
     pub default_layer_output: Option<Id>,
-    pub pending_actions: Vec<(Action, Option<Id>)>,
+    /// Actions to run in the next manage sequence: on which window if not
+    /// the focused one, and the modifiers of the key binding they come from.
+    pub pending_actions: Vec<(Action, Option<Id>, Option<Held>)>,
     pub pending_close: Vec<Id>,
     pub preview: Preview,
     /// Modes new windows open in, by application.
@@ -526,6 +528,17 @@ impl Wm {
         let mut seat = self.seats.remove(pos);
         seat.destroy_bindings();
 
+        // Nobody is left to let go of the keys a focus cycle is held with.
+        if self
+            .focus_cycle
+            .as_ref()
+            .and_then(|c| c.held)
+            .map(|h| h.seat)
+            == Some(id)
+        {
+            self.end_focus_cycle();
+        }
+
         // Its move or resize ends with it: no release will ever come, and
         // the window would count as being resized, or the snap preview stay
         // on screen, for good.
@@ -541,6 +554,10 @@ impl Wm {
 
         if let Some(layer) = seat.layer {
             layer.destroy();
+        }
+
+        if let Some(xkb) = seat.xkb {
+            xkb.destroy();
         }
 
         seat.proxy.destroy();
@@ -590,7 +607,7 @@ impl Wm {
     /// End the focus cycle in progress, if any: the window it stopped on
     /// becomes the most recently used one, the ones passed on the way keep
     /// their place.
-    fn end_focus_cycle(&mut self) {
+    pub fn end_focus_cycle(&mut self) {
         if self.focus_cycle.take().is_none() {
             return;
         }
@@ -828,6 +845,19 @@ impl Wm {
             // from being used, rules.toml included.
             config_error: self.config_error.clone().or(self.rules_error.clone()),
             config_serial: self.config_serial,
+            switcher: self.focus_cycle.as_ref().and_then(|c| {
+                Some(ipc::SwitcherState {
+                    output: c.output,
+                    // Without the ones closed or hidden since it began.
+                    windows: c
+                        .order
+                        .iter()
+                        .copied()
+                        .filter(|id| self.visible_id(*id))
+                        .collect(),
+                    selected: *c.order.get(c.pos)?,
+                })
+            }),
         }
     }
 

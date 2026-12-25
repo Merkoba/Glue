@@ -56,7 +56,8 @@ crates/gluewm
   src/wm.rs                  the Wm model: lookups, geometry rules, adding/removing windows, outputs and seats,
                              focus and stacking, IPC state
   src/wm/model.rs            data types of the model: Output, Window, Seat, Op, Preview, input device entries
-  src/wm/actions.rs          run_action and the actions themselves, workspace/output navigation, config reload
+  src/wm/actions.rs          run_action and the actions themselves, workspace/output navigation, the focus
+                             cycle (Alt+Tab) and what ends it, config reload
   src/wm/pointer.rs          pointer move/resize/drag-to-snap, cursor shape
   src/wm/manage.rs           manage sequence: queued actions, focus, key/pointer bindings, window state
   src/wm/remember.rs         window modes remembered per application (state dir): restore on open, save on change
@@ -89,6 +90,8 @@ crates/glue-panel
   src/desktop.rs             background layer surface per monitor: per-workspace wallpaper / desktop color,
                              live reload of [desktop]
   src/osd.rs                 workspace switch indicator (overlay layer surface per monitor)
+  src/switcher.rs            window switcher: the windows of the focus cycle gluewm tells of in its state
+                             (overlay layer surface on that monitor)
   src/wmclient.rs            gluewm connection: state subscription, launcher, clipboard and window menu events,
                              one-shot actions and rule requests, monitor <-> output lookup
   src/taskbar.rs             pinned apps + windows of the monitor's workspace, item menus, drag to reorder pins
@@ -213,6 +216,9 @@ FLOWS
   title bar           wm/render.rs render() -> deco.rs surfaces; wl_pointer on them -> dispatch.rs -> deco.rs ->
                       move / resize / actions
   window list/state   wm.rs -> ipc_server.rs broadcast -> wmclient.rs -> taskbar.rs / modules.rs
+  window switcher     key binding -> `focus-next` / `focus-prev` (wm/actions.rs) -> the cycle, in State.switcher
+                      -> glue-panel switcher.rs; river (xkb bindings seat: modifiers let go) -> dispatch.rs ->
+                      wm/actions.rs ends the cycle
   config              config.rs load in both gluewm and glue-panel; reload action -> Wm::reload_config (wm/actions.rs);
                       errors surface via State.config_error to the panel warning; State.config_serial
                       (or a gluewm reconnect) -> glue-panel main.rs re-reads [desktop] -> desktop.rs
