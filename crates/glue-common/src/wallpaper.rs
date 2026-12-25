@@ -1,7 +1,7 @@
 //! The wallpaper that comes with glue, and what a wallpaper name of the
 //! `[desktop]` section stands for.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// The wallpaper shipped with glue, compiled in so that it needs no data
 /// directory and is there however glue was installed. Only the programs
@@ -38,6 +38,16 @@ pub fn source(name: &str) -> Source {
     })
 }
 
+/// The wallpaper name the config gets for an image file: with `~/` for the
+/// home directory. `None` for a path that is not text, which a name cannot
+/// hold.
+pub fn name_of(path: &Path) -> Option<String> {
+    match path.strip_prefix(crate::config::home_dir()) {
+        Ok(rest) => rest.to_str().map(|rest| format!("~/{rest}")),
+        Err(_) => path.to_str().map(str::to_string),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -52,5 +62,8 @@ mod tests {
             source("~/b.png"),
             Source::File(crate::config::home_dir().join("b.png"))
         );
+
+        let home = crate::config::home_dir().join("b.png");
+        assert_eq!(source(&name_of(&home).unwrap()), Source::File(home));
     }
 }

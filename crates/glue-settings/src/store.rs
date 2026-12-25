@@ -6,10 +6,10 @@
 
 use crate::wm;
 use glue_common::config::{self, Config, DEFAULT_CONFIG};
+use glue_common::config_edit::{self, section_table};
 use gtk::prelude::*;
 use gtk::{gio, glib};
 use std::cell::{Cell, RefCell};
-use std::io::Write;
 use std::path::PathBuf;
 use std::rc::{Rc, Weak};
 use std::time::Duration;
@@ -95,33 +95,6 @@ fn lookup(doc: &DocumentMut, section: &str, key: &str) -> Option<Value> {
     read_value(doc.get(section)?.as_table_like()?.get(key)?)
 }
 
-/// The table of a section of the document, made when it is not there.
-fn section_table<'a>(
-    doc: &'a mut DocumentMut,
-    section: &str,
-) -> Result<&'a mut dyn toml_edit::TableLike, String> {
-    if !doc.contains_key(section) {
-        let mut table = Table::new();
-
-        // Comments at the end of the file (all of it, in a file of comments
-        // only) are what the document ends with, and would end up under the
-        // new section instead of staying where they are.
-        let comments = doc.trailing().as_str().unwrap_or_default().to_string();
-
-        if !comments.trim().is_empty() {
-            let gap = if doc.is_empty() { "" } else { "\n" };
-            table.decor_mut().set_prefix(format!("{comments}{gap}"));
-            doc.set_trailing("");
-        }
-
-        doc.insert(section, Item::Table(table));
-    }
-
-    doc.get_mut(section)
-        .and_then(Item::as_table_like_mut)
-        .ok_or_else(|| format!("`{section}` in config.toml is not a section"))
-}
-
 /// Take a whole section out of the document. The comments from the end of
 /// the file that `section_table` put above it when making it stay, back at
 /// the end of the file.
@@ -150,16 +123,7 @@ fn take_section(doc: &mut DocumentMut, section: &str) {
 
 /// Put a value into the document, making the section when it is not there.
 fn insert(doc: &mut DocumentMut, section: &str, key: &str, value: &Value) -> Result<(), String> {
-    let table = section_table(doc, section)?;
-    let mut new = write_value(value);
-
-    // What is around the old value stays: a comment at the end of its line.
-    if let Some(old) = table.get(key).and_then(Item::as_value) {
-        *new.decor_mut() = old.decor().clone();
-    }
-
-    table.insert(key, Item::Value(new));
-    Ok(())
+    config_edit::put(doc, section, key, write_value(value))
 }
 
 /// Take a key out of the document. Its section stays, even when empty: it
@@ -569,38 +533,9 @@ impl Store {
         }
     }
 
-    /// Replace the file in one step, so that no program reads half of it.
+    /// Replace the file in one step (see `config_edit::write_file`).
     fn write_file(&self, text: &str) -> std::io::Result<()> {
-        // A link is written through, to the file it points at.
-        let target = std::fs::canonicalize(&self.path).unwrap_or_else(|_| self.path.clone());
-
-        if let Some(dir) = target.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-
-        let temporary = target.with_extension("toml.tmp");
-
-        let replace = || {
-            let mut file = std::fs::File::create(&temporary)?;
-
-            // The new file is the user's old one to everybody else: one
-            // that was made private stays private.
-            if let Ok(old) = std::fs::metadata(&target) {
-                let _ = file.set_permissions(old.permissions());
-            }
-
-            file.write_all(text.as_bytes())?;
-
-            // On disk before it takes the place of the old file, which a
-            // crash would otherwise leave empty.
-            file.sync_all()?;
-
-            std::fs::rename(&temporary, &target)
-        };
-
-        replace().inspect_err(|_| {
-            let _ = std::fs::remove_file(&temporary);
-        })
+        config_edit::write_file(&self.path, text)
     }
 }
 

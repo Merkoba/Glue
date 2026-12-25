@@ -39,6 +39,8 @@ crates/glue-common  (shared by all binaries)
   src/lib.rs                 re-exports
   src/action.rs              Action / SnapZone / Direction and the action string grammar (parse + tests)
   src/config.rs              Config types, load + merge of user config over embedded defaults
+  src/config_edit.rs         changing config.toml in place (toml_edit): sections, values, the atomic write;
+                             used by glue-settings store.rs and glue-panel desktop.rs
   default-config.toml        embedded defaults: general, appearance, snap, mouse, keyboard, input, bindings, panel,
                              launcher, clipboard, notifications, polkit, desktop, calendar, lock, idle,
                              monitor
@@ -89,7 +91,8 @@ crates/glue-panel
   src/main.rs                Hub (shared services), per-monitor layer-shell windows, CSS, config warning
   src/style.rs               stylesheet generated from [panel] config
   src/desktop.rs             background layer surface per monitor: per-workspace wallpaper / desktop color,
-                             live reload of [desktop]
+                             live reload of [desktop]; a wallpaper set by dropping an image or with the
+                             corner button (written to config.toml)
   src/osd.rs                 workspace switch indicator (overlay layer surface per monitor)
   src/switcher.rs            window switcher: the windows of the focus cycle gluewm tells of in its state
                              (overlay layer surface on that monitor)
@@ -211,7 +214,8 @@ IPC  (JSON lines over $XDG_RUNTIME_DIR/glue-$WAYLAND_DISPLAY.sock or $GLUE_SOCKE
 ACTIONS  (grammar: glue-common/src/action.rs; execution: Wm::run_action in gluewm/src/wm/actions.rs)
   sources         key bindings + mouse bindings ([bindings], [mouse] via wm/manage.rs manage_seats),
                   gluectl, glue-settings (`reload` after a change), glue-panel (taskbar.rs clicks, window_menu.rs entries, modules.rs layout button and modifier + wheel,
-                  clock.rs clipboard button, right click and log out),
+                  clock.rs clipboard button, right click and log out; desktop.rs `reload` after a
+                  wallpaper was set),
                   title bar buttons and double click (gluewm deco.rs)
 
 FLOWS
@@ -225,6 +229,9 @@ FLOWS
   config              config.rs load in both gluewm and glue-panel; reload action -> Wm::reload_config (wm/actions.rs);
                       errors surface via State.config_error to the panel warning; State.config_serial
                       (or a gluewm reconnect) -> glue-panel main.rs re-reads [desktop] -> desktop.rs
+  wallpaper           image dropped on the desktop / desktop.rs corner button (file dialog) -> menu (all
+                      workspaces or this one) -> glue-common config_edit.rs writes [desktop] of config.toml
+                      -> IPC `reload` action -> the config flow above
   settings            clock.rs settings button / `spawn glue-settings` binding / launcher / click on the panel's
                       config warning -> glue-settings (a second start activates the first) -> store.rs writes
                       config.toml -> IPC `reload` action -> the config flow above; panel sections ->

@@ -236,6 +236,23 @@ popover.glue-applet .notify-row button.notify-close { margin: 8px 0; }
    surface known to get the clicks that land on it. */
 window.glue-window-menu { background-color: rgba(0, 0, 0, 0.01); }
 
+/* Desktop: the button in its corner that chooses a wallpaper. Its own
+   colors, not the panel's: it sits on whatever the wallpaper is. */
+button.desktop-pick {
+  min-width: 36px;
+  min-height: 36px;
+  padding: 0;
+  margin: 14px;
+  border: none;
+  border-radius: 999px;
+  box-shadow: none;
+  background: rgba(0, 0, 0, 0.45);
+  color: #ffffff;
+  opacity: 0.3;
+  transition: opacity 150ms;
+}
+button.desktop-pick:hover, button.desktop-pick:active { opacity: 0.9; }
+
 /* Workspace switch indicator */
 window.glue-osd { background: transparent; }
 .osd-box {

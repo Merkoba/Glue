@@ -192,6 +192,11 @@ whether a monitor answers; some need DDC/CI turned on in their own menu.
 - **Wallpaper** – glue comes with one. Set `wallpaper` in the `[desktop]`
   section of the config for your own (or `""` for a plain color), and
   `wallpaper_3` and the like for a different one on single workspaces.
+  Or drop an image file on the desktop, or pick one with the faint button
+  in its top right corner: a menu asks whether it is for all workspaces or
+  only the current one, and the choice is written to the config. On a
+  workspace with a wallpaper of its own, the button also offers to go back
+  to the global one.
   Clicking the empty desktop closes any open panel menu.
 - **System monitors** – plain text, updated every 3 seconds: `CPU 12%`,
   `RAM 41%`, the CPU temperature (`48°`), and the download and upload rate in

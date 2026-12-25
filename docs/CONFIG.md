@@ -403,13 +403,25 @@ The desktop is drawn by glue-panel. A click on it closes any open panel menu.
 This section is re-read on `reload` (and when gluewm restarts), so changing
 a wallpaper needs no panel restart.
 
+An image file dropped on the desktop becomes the wallpaper, and so does one
+picked with the faint button in the desktop's top right corner. A menu asks
+where it goes: **On all workspaces** sets `wallpaper` (workspaces with a
+`wallpaper_<N>` of their own keep that), **On workspace N only** sets
+`wallpaper_<N>` of the workspace that monitor is on. The choice is written to
+`config.toml`, comments and all else left alone, and applied with a `reload`.
+A config file with an error in it is not written to.
+
+On a workspace that has a `wallpaper_<N>`, the button first shows a menu:
+**Choose a wallpaper…** goes on as above, **Use the global wallpaper** takes
+`wallpaper_<N>` out of the file, so the workspace shows `wallpaper` again.
+
 ### Further styling
 
 `~/.config/glue/panel.css` is loaded after the built-in style, so any GTK CSS
 there wins. Useful selectors: `window.glue-panel`, `button.task`,
 `button.task.active`, `button.indicator`, `button.indicator.volume`,
 `button.indicator.clock`, `.clock-time`, `.clock-date`, `button.clock-now`, `.more-head`, `button.more-corner`, `button.tray-item`, `popover.glue-menu`, `popover.glue-applet`,
-`window.glue-desktop`, `window.glue-dialog`, `.dialog-box`, `window.glue-about`, `.about-box`, `window.glue-picker` (the dimmed backdrop of the launcher and of the clipboard history; `window.glue-launcher` and `window.glue-clipboard` for one of them), `.picker-box`, `.picker-entry`, `.picker-row`, `.picker-footer`, `.launcher-name`, `.launcher-about`, `.clip-text`, `.clip-title`, `.clip-about`, `window.glue-notify`, `.notify-card`, `.notify-card.critical`, `.notify-summary`,
+`window.glue-desktop`, `button.desktop-pick` (the wallpaper button; `opacity: 0` hides it), `window.glue-dialog`, `.dialog-box`, `window.glue-about`, `.about-box`, `window.glue-picker` (the dimmed backdrop of the launcher and of the clipboard history; `window.glue-launcher` and `window.glue-clipboard` for one of them), `.picker-box`, `.picker-entry`, `.picker-row`, `.picker-footer`, `.launcher-name`, `.launcher-about`, `.clip-text`, `.clip-title`, `.clip-about`, `window.glue-notify`, `.notify-card`, `.notify-card.critical`, `.notify-summary`,
 `.notify-body`, `.notify-row`.
 
 ## `[calendar]`
