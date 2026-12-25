@@ -124,27 +124,15 @@ fn text(value: Option<Value>) -> Option<String> {
 
 /// The modifiers and the key of a binding, for comparing two of them
 /// however they are written. `None` for what is not a binding.
-fn parse_keys(spec: &str) -> Option<(u32, String)> {
-    let mut parts: Vec<&str> = spec.split('+').map(str::trim).collect();
-    let key = parts.pop().filter(|key| !key.is_empty())?;
-    let mut modifiers = 0;
-
-    // The names gluewm takes (keys.rs).
-    for part in parts {
-        modifiers |= match part.to_ascii_lowercase().as_str() {
-            "super" | "win" | "logo" | "mod4" | "meta" => 1,
-            "ctrl" | "control" => 2,
-            "alt" | "mod1" => 4,
-            "shift" => 8,
-            _ => return None,
-        };
-    }
+fn parse_keys(spec: &str) -> Option<(u8, String)> {
+    let keys = glue_common::config::binding_keys(spec)?;
+    let key = spec.rsplit('+').next()?.trim();
 
     let known = gdk::Key::from_name(key).is_some()
-        || gdk::Key::from_name(key.to_lowercase()).is_some()
+        || gdk::Key::from_name(&keys.1).is_some()
         || KEYPAD.iter().any(|(_, name)| *name == key);
 
-    known.then(|| (modifiers, key.to_lowercase()))
+    known.then_some(keys)
 }
 
 /// The binding for a key press, as config.toml spells it; `None` for a

@@ -263,13 +263,7 @@ impl Wm {
 
         // Leaving fullscreen brings the title bar back, so its height is
         // not the one the window has now.
-        let bar = if w.has_titlebar() {
-            self.cfg.appearance.titlebar_height
-        } else {
-            0
-        };
-
-        let area = self.float_area(out, bar);
+        let area = self.float_area(out, self.float_titlebar(w));
         self.set_mode(id, Mode::Floating);
 
         if let Some(w) = self.window_mut(id) {

@@ -349,7 +349,17 @@ impl Wm {
     /// has none. Only clients that hand decoration over get one; the others
     /// draw their own header, or want none. A window rule can take it away.
     fn titlebar(&self, w: &Window) -> i32 {
-        if w.has_titlebar() && !w.fullscreen {
+        if w.fullscreen {
+            0
+        } else {
+            self.float_titlebar(w)
+        }
+    }
+
+    /// Height of the title bar a window has whenever it is not fullscreen,
+    /// which is the one its floating geometry leaves room for.
+    fn float_titlebar(&self, w: &Window) -> i32 {
+        if w.has_titlebar() {
             self.cfg.appearance.titlebar_height
         } else {
             0
@@ -676,7 +686,9 @@ impl Wm {
         }
     }
 
-    fn move_window_to_output(&mut self, id: Id, to: Id) {
+    /// Put a window on another output, on the workspace shown there, with
+    /// its floating geometry at the same spot of that output's work area.
+    pub fn move_window_to_output(&mut self, id: Id, to: Id) {
         let Some(new) = self.output(to) else { return };
         let (new_work, new_ws) = (new.work_area(), new.workspace);
 
@@ -704,6 +716,57 @@ impl Wm {
 
         // River needs a fresh fullscreen request naming the new output.
         w.sent.fullscreen = None;
+    }
+
+    /// Take the windows of an output along when it moved or changed size (a
+    /// monitor set to another mode, scale or position, or one next to it
+    /// that went away). Floating geometry is in global coordinates: left
+    /// alone, the windows would stay behind on whatever is at their old
+    /// spot now, or off every screen, while still counting as windows of
+    /// this output. Runs in the manage sequence, before orphans are adopted:
+    /// those are fitted to the output as it is now.
+    fn follow_outputs(&mut self) {
+        let border = self.cfg.appearance.border_width;
+
+        for i in 0..self.outputs.len() {
+            let o = &self.outputs[i];
+
+            if !o.usable() {
+                continue;
+            }
+
+            let (id, rect, work) = (o.id, o.rect, o.work_area());
+
+            let Some(old) = self.outputs[i].fitted.replace(rect) else {
+                continue;
+            };
+
+            if old == rect {
+                continue;
+            }
+
+            let (dx, dy) = (rect.x - old.x, rect.y - old.y);
+            let resized = (rect.w, rect.h) != (old.w, old.h);
+
+            for j in 0..self.windows.len() {
+                let w = &self.windows[j];
+
+                if w.output != Some(id) || !w.placed {
+                    continue;
+                }
+
+                let bar = self.float_titlebar(w);
+                let w = &mut self.windows[j];
+                w.float.x += dx;
+                w.float.y += dy;
+
+                // An output that only moved leaves a window where the user
+                // put it, hanging off an edge included.
+                if resized {
+                    w.float = keep_reachable(w.float, work.shrink_top(bar), border);
+                }
+            }
+        }
     }
 
     /// Give windows whose output vanished (or never existed) a new home.

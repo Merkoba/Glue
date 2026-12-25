@@ -15,6 +15,7 @@ impl Wm {
         let started = Instant::now();
         self.ensure_layer_objects();
         self.ensure_modifier_objects();
+        self.follow_outputs();
         self.adopt_orphans();
         self.apply_rules();
         let actions = std::mem::take(&mut self.pending_actions);

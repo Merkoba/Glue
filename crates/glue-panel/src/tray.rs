@@ -5,12 +5,15 @@
 use crate::dbus::{self, Props};
 use crate::util::Signal;
 use crate::Hub;
+use futures_util::future::{self, Either};
 use gtk::prelude::*;
 use gtk::{gdk, glib};
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::future::Future;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use zbus::object_server::SignalEmitter;
 use zbus::zvariant::{DynamicType, OwnedValue, Value};
 use zbus::Connection;
@@ -19,6 +22,24 @@ const WATCHER: &str = "org.kde.StatusNotifierWatcher";
 const WATCHER_PATH: &str = "/StatusNotifierWatcher";
 const ITEM: &str = "org.kde.StatusNotifierItem";
 const MENU: &str = "com.canonical.dbusmenu";
+
+/// Items the watcher keeps a registration of. Anything on the session bus
+/// can register, as often and under as many names as it likes.
+const MAX_REGISTERED: usize = 256;
+
+/// How long an application has to answer when asked for its menu.
+const MENU_TIMEOUT: Duration = Duration::from_secs(3);
+
+/// The answer to a call, unless it takes longer than `limit`: an
+/// application that hangs answers never, or all at once much later.
+async fn within<T>(limit: Duration, call: impl Future<Output = zbus::Result<T>>) -> Option<T> {
+    let call = std::pin::pin!(call);
+
+    match future::select(call, glib::timeout_future(limit)).await {
+        Either::Left((answer, _)) => answer.ok(),
+        Either::Right(_) => None,
+    }
+}
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct TrayItem {
@@ -30,8 +51,9 @@ pub struct TrayItem {
     pub status: String,
     pub icon_name: String,
     pub icon_theme_path: String,
-    /// Width, height and ARGB32 pixels in network byte order.
-    pub pixmap: Option<(i32, i32, Vec<u8>)>,
+    /// Width, height and ARGB32 pixels in network byte order. Shared: an
+    /// item is copied for every panel and every comparison.
+    pub pixmap: Option<(i32, i32, Rc<[u8]>)>,
     pub menu: Option<String>,
     pub item_is_menu: bool,
 }
@@ -64,6 +86,9 @@ impl Watcher {
 
             if registered.contains(&key) {
                 false
+            } else if registered.len() >= MAX_REGISTERED {
+                log::warn!("tray: too many items, not taking {key:?}");
+                return;
             } else {
                 registered.push(key.clone());
                 true
@@ -116,6 +141,9 @@ pub struct Tray {
     items: RefCell<Vec<TrayItem>>,
     /// Set when we are the session's watcher.
     registered: RefCell<Option<Arc<Mutex<Vec<String>>>>>,
+    /// The items being read right now, by key, and whether each was asked
+    /// for again meanwhile (see `request`).
+    loading: RefCell<HashMap<String, bool>>,
     pub changed: Signal,
 }
 
@@ -132,7 +160,7 @@ fn split_key(key: &str) -> Option<(String, String)> {
     }
 }
 
-fn parse_pixmap(value: &Value<'_>) -> Option<(i32, i32, Vec<u8>)> {
+fn parse_pixmap(value: &Value<'_>) -> Option<(i32, i32, Rc<[u8]>)> {
     let Value::Array(list) = dbus::unwrap_variant(value) else {
         return None;
     };
@@ -168,7 +196,7 @@ fn parse_pixmap(value: &Value<'_>) -> Option<(i32, i32, Vec<u8>)> {
         }
     }
 
-    best
+    best.map(|(w, h, bytes)| (w, h, bytes.into()))
 }
 
 fn item_from_props(key: &str, bus: &str, path: &str, props: &Props) -> TrayItem {
@@ -376,8 +404,37 @@ impl Tray {
         drop(tx);
 
         while let Ok(key) = rx.recv().await {
-            self.load(&conn, &key).await;
+            self.request(&conn, key);
         }
+    }
+
+    /// Read an item (again). Each item is read on its own, so that an
+    /// application that does not answer holds up nothing but its own icon,
+    /// and one at a time: asked for again while it is being read (an icon
+    /// that changes many times a second), it is read once more afterwards
+    /// instead of once per request, and answers cannot overtake each other.
+    fn request(self: &Rc<Self>, conn: &Connection, key: String) {
+        if let Some(again) = self.loading.borrow_mut().get_mut(&key) {
+            *again = true;
+            return;
+        }
+
+        self.loading.borrow_mut().insert(key.clone(), false);
+        let (tray, conn) = (self.clone(), conn.clone());
+
+        crate::util::spawn(async move {
+            loop {
+                tray.load(&conn, &key).await;
+                let mut loading = tray.loading.borrow_mut();
+
+                let again = loading.get_mut(&key).is_some_and(std::mem::take);
+
+                if !again {
+                    loading.remove(&key);
+                    break;
+                }
+            }
+        });
     }
 
     async fn load(&self, conn: &Connection, key: &str) {
@@ -411,13 +468,21 @@ impl Tray {
             return;
         };
 
-        registered.lock().unwrap().retain(|k| !keys.contains(k));
+        // Only what was registered is said to be gone.
+        let keys: Vec<String> = {
+            let mut registered = registered.lock().unwrap();
+            let (gone, kept) = registered.drain(..).partition(|k| keys.contains(k));
+            *registered = kept;
+            gone
+        };
+
+        if keys.is_empty() {
+            return;
+        }
 
         let Some(conn) = self.conn.borrow().clone() else {
             return;
         };
-
-        let keys = keys.to_vec();
 
         crate::util::spawn(async move {
             if let Ok(iface) = conn
@@ -583,19 +648,16 @@ fn parse_value_node(value: &Value<'_>) -> Option<MenuNode> {
 
 async fn fetch_menu(conn: &Connection, bus: &str, path: &str) -> Option<MenuNode> {
     // Lets the application refresh its menu before we read it.
-    let _ = dbus::call::<_, bool>(conn, bus, path, MENU, "AboutToShow", &(0i32,)).await;
+    let about = dbus::call::<_, bool>(conn, bus, path, MENU, "AboutToShow", &(0i32,));
+    let _ = within(MENU_TIMEOUT, about).await;
     type Layout = (u32, (i32, HashMap<String, OwnedValue>, Vec<OwnedValue>));
 
-    let (_revision, (id, props, children)): Layout = dbus::call(
-        conn,
-        bus,
-        path,
-        MENU,
-        "GetLayout",
-        &(0i32, -1i32, Vec::<&str>::new()),
-    )
-    .await
-    .ok()?;
+    let whole = (0i32, -1i32, Vec::<&str>::new());
+    let layout = dbus::call(conn, bus, path, MENU, "GetLayout", &whole);
+
+    // Given up on after a while: the menus of every click made meanwhile
+    // would all come up at once when a hung application wakes up.
+    let (_revision, (id, props, children)): Layout = within(MENU_TIMEOUT, layout).await?;
 
     let props: HashMap<String, Value<'_>> = props
         .iter()
@@ -700,7 +762,8 @@ fn show_menu(tray: &Rc<Tray>, item: &TrayItem, parent: &gtk::Widget) {
             return;
         };
 
-        if root.children.iter().all(|c| !c.visible) {
+        // The item can have left the tray while its menu was fetched.
+        if root.children.iter().all(|c| !c.visible) || parent.root().is_none() {
             return;
         }
 

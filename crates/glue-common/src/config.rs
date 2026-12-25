@@ -639,6 +639,46 @@ pub fn xdg_dir(var: &str, fallback: &str) -> PathBuf {
     }
 }
 
+/// The keys of a binding ("Super+Shift+Left") in a form that is the same
+/// however they are spelled: its modifiers as bits, whatever their names,
+/// order and case, and the name of the key in lower case. `None` for what
+/// has no key or a modifier that is not one. Whether there is a key of that
+/// name is not looked at.
+pub fn binding_keys(spec: &str) -> Option<(u8, String)> {
+    let mut parts: Vec<&str> = spec.split('+').map(str::trim).collect();
+    let key = parts.pop().filter(|key| !key.is_empty())?;
+    let mut modifiers = 0;
+
+    // The names gluewm takes (keys.rs).
+    for part in parts {
+        modifiers |= match part.to_ascii_lowercase().as_str() {
+            "super" | "win" | "logo" | "mod4" | "meta" => 1,
+            "ctrl" | "control" => 2,
+            "alt" | "mod1" => 4,
+            "shift" => 8,
+            _ => return None,
+        };
+    }
+
+    Some((modifiers, key.to_lowercase()))
+}
+
+/// Take the default bindings out of `base` whose keys the user's file binds
+/// under another spelling ("super+Q" for "Super+q"). Merging goes by the
+/// text of the key, so both would stay: binding the keys to `none` would
+/// not take the default away, and any other action would leave the keys
+/// bound twice.
+fn drop_respelled_bindings(base: &mut toml::Table, user: &toml::Table) {
+    let (Some(toml::Value::Table(defaults)), Some(toml::Value::Table(own))) =
+        (base.get_mut("bindings"), user.get("bindings"))
+    else {
+        return;
+    };
+
+    let own: Vec<(u8, String)> = own.keys().filter_map(|spec| binding_keys(spec)).collect();
+    defaults.retain(|spec, _| binding_keys(spec).is_none_or(|keys| !own.contains(&keys)));
+}
+
 /// Put `over` on top of `base`, table by table.
 fn merge(base: &mut toml::Table, over: toml::Table) {
     for (key, value) in over {
@@ -668,6 +708,7 @@ impl Config {
     pub fn from_user_str(user_toml: &str) -> Result<Config, String> {
         let mut base = default_table();
         let user: toml::Table = toml::from_str(user_toml).map_err(|e| e.to_string())?;
+        drop_respelled_bindings(&mut base, &user);
         merge(&mut base, user);
 
         let mut cfg: Config = base
@@ -702,6 +743,7 @@ impl Config {
     /// Bring every number into the range the programs can work with.
     fn sanitize(&mut self) {
         self.general.workspaces = self.general.workspaces.clamp(1, 32);
+        self.general.cursor_size = self.general.cursor_size.clamp(8, 512);
         self.appearance.border_width = self.appearance.border_width.clamp(0, 64);
         self.appearance.gap = self.appearance.gap.clamp(0, 256);
         let titlebar = self.appearance.titlebar_height;
@@ -787,6 +829,24 @@ mod tests {
         assert_eq!(c.bindings["Super+q"], "none");
         assert_eq!(c.bindings["Super+x"], "close");
         assert_eq!(c.bindings["Super+KP_5"], "maximize");
+    }
+
+    #[test]
+    fn respelled_bindings_replace_the_default() {
+        let c = Config::from_user_str("[bindings]\n\"super + Q\" = \"none\"\n").unwrap();
+        assert!(!c.bindings.contains_key("Super+q"));
+        assert_eq!(c.bindings["super + Q"], "none");
+        assert_eq!(c.bindings["Super+KP_5"], "maximize");
+        let c = Config::from_user_str("[bindings]\n\"WIN+kp_5\" = \"close\"\n").unwrap();
+        assert!(!c.bindings.contains_key("Super+KP_5"));
+
+        assert_eq!(
+            binding_keys("Ctrl+Shift+x"),
+            binding_keys("shift+control+X")
+        );
+
+        assert_eq!(binding_keys("Hyper+x"), None);
+        assert_eq!(binding_keys("Super+"), None);
     }
 
     #[test]

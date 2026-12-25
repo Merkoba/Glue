@@ -21,11 +21,19 @@ fn geometries_path() -> PathBuf {
     glue_common::config::state_dir().join("window-geometry")
 }
 
-/// One line of the file: "<x> <y> <width> <height> <app id>".
+/// One line of the file: "<x> <y> <width> <height> <app id>". A line with
+/// a size that no window can have is dropped: river takes a negative size
+/// proposed to a window for a protocol error and disconnects us, each time
+/// that application opens a window.
 fn parse_geometry(line: &str) -> Option<(String, Geometry)> {
     let mut parts = line.splitn(5, ' ');
     let mut number = || parts.next()?.parse::<i32>().ok();
     let geometry = (number()?, number()?, number()?, number()?);
+
+    if geometry.2 < 1 || geometry.3 < 1 {
+        return None;
+    }
+
     let app_id = parts.next().filter(|id| !id.is_empty())?;
     Some((app_id.to_string(), geometry))
 }
@@ -223,13 +231,7 @@ impl Wm {
 
         // The bar the window has when it floats, which a fullscreen one
         // does not show right now.
-        let bar = if w.has_titlebar() {
-            self.cfg.appearance.titlebar_height
-        } else {
-            0
-        };
-
-        let area = self.float_area(out, bar);
+        let area = self.float_area(out, self.float_titlebar(w));
         let geometry = (w.float.x - area.x, w.float.y - area.y, w.float.w, w.float.h);
         self.geometries.set(&w.app_id, geometry);
     }
@@ -290,5 +292,7 @@ mod tests {
 
         assert_eq!(parse_geometry("10 20 800 app"), None);
         assert_eq!(parse_geometry("10 20 800 600 "), None);
+        assert_eq!(parse_geometry("10 20 -800 600 app"), None);
+        assert_eq!(parse_geometry("10 20 800 0 app"), None);
     }
 }

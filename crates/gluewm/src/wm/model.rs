@@ -46,6 +46,10 @@ pub struct Output {
     pub rect: Rect,
     /// Area left over by panels, as reported by river's layer shell.
     pub work: Option<Rect>,
+    /// Where the output was when the floating geometry of its windows was
+    /// last brought in line with it (see `Wm::follow_outputs`); `None`
+    /// until its position and size are known.
+    pub fitted: Option<Rect>,
     pub workspace: u32,
 }
 
@@ -58,6 +62,7 @@ impl Output {
             wl_name: None,
             rect: Rect::default(),
             work: None,
+            fitted: None,
             workspace: 0,
         }
     }

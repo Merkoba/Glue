@@ -126,7 +126,8 @@ Each entry is `"Keys" = "action"`.
 - `KP_0` … `KP_9` are the numpad digits; they match with NumLock on or off.
 
 Your entries are added to the defaults. To remove a default binding, bind
-its keys to `"none"`.
+its keys to `"none"`. An entry for the keys of a default binding replaces
+it however the keys are spelled (`"super+Q"` for `"Super+q"`).
 
 **Actions**
 

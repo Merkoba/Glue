@@ -304,9 +304,11 @@ impl Wm {
             );
 
             // A rule's position counts from the corner of what the window
-            // may fill, so that it means the same on every monitor.
+            // may fill, so that it means the same on every monitor. It is
+            // whatever number the file has: `keep_reachable` brings it back
+            // on screen, but the sum must not overflow first.
             if let Some((x, y)) = w.ruled.position {
-                (rect.x, rect.y) = (inner.x + x, inner.y + y);
+                (rect.x, rect.y) = (inner.x.saturating_add(x), inner.y.saturating_add(y));
             }
 
             if !has_parent {

@@ -324,17 +324,17 @@ impl Dispatch<RiverWindowV1, ()> for Wm {
             Event::FullscreenRequested { output } => {
                 let wanted = output
                     .and_then(|o| state.outputs.iter().find(|x| x.proxy == o))
-                    .map(|o| (o.id, o.workspace));
+                    .map(|o| o.id);
+
+                // With its floating geometry, or the window would come back
+                // from fullscreen on the output it left while counting as
+                // one of this output.
+                if let Some(out) = wanted {
+                    state.move_window_to_output(id, out);
+                }
 
                 if let Some(w) = state.window_mut(id) {
                     w.fullscreen = true;
-
-                    if let Some((out, ws)) = wanted {
-                        if w.output != Some(out) {
-                            w.output = Some(out);
-                            w.workspace = ws;
-                        }
-                    }
                 }
             }
             Event::ExitFullscreenRequested => {
