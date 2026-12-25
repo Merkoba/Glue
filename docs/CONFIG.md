@@ -206,10 +206,11 @@ it however the keys are spelled (`"super+Q"` for `"Super+q"`).
 | `pinned`         | `[]`    | Desktop file ids (file name without `.desktop`, e.g. `"firefox"`, `"org.kde.dolphin"`) pinned to the taskbar. Once you pin or unpin from the panel, the list is kept in `~/.local/state/glue/pinned` and that file takes precedence; delete it to go back to this setting. |
 | `volume_step`    | `1`     | Percent per mouse-wheel notch on the clock, which shows the volume. |
 | `volume_max`     | `100`   | Highest volume the wheel goes to, in percent (up to 200 to allow amplification). |
-| `mixer_command`  | `"pwvucontrol"` | Shell command behind the mixer button in the top left corner of the clock's popup: `"pwvucontrol"`, `"pavucontrol"`, `"alacritty -e wiremix"`, ... `""` leaves the button out. |
+| `mixer_command`  | `"pwvucontrol"` | Shell command behind the mixer button left of the date and time in the clock's popup: `"pwvucontrol"`, `"pavucontrol"`, `"alacritty -e wiremix"`, ... `""` leaves the button out. |
+| `screenshot_command` | `"jabo region"` | Shell command behind the screenshot button right of the date and time in the clock's popup, run once the popup has closed. `""` leaves the button out. |
 | `modules`        | `["cpu", "ram", "temp", "net-down", "net-up", "tray", "layout", "wifi", "bluetooth", "battery", "clock"]` | What appears on the right side, in order. Remove entries to hide them. Available: `cpu`, `ram`, `temp`, `net-down`, `net-up`, `tray`, `layout`, `wifi`, `bluetooth`, `battery`, `clock`. The clock also shows the volume (`Vol: 88%`): scroll to change it, middle click to mute, right click to show the desktop. `volume`, once a module of its own, still stands for the clock in a list without one. |
 | `monitor_interval` | `3`   | Seconds between two updates of the system monitors and of the battery (1 to 60). |
-| `monitor_command` | `"alacritty -e htop"` | Shell command run on a click on `cpu`, `ram` or `temp`, and behind the system monitor button in the top right corner of the clock's popup. `""` for nothing, and no button. A program for a terminal needs the terminal in front, as here. |
+| `monitor_command` | `"alacritty -e htop"` | Shell command run on a click on `cpu`, `ram` or `temp`, and behind the system monitor button right of the date and time in the clock's popup. `""` for nothing, and no button. A program for a terminal needs the terminal in front, as here. |
 | `network_command` | `"alacritty -e nethogs"` | The same for `net-down` and `net-up`, and for the network monitor button right of the system monitor one in the clock's popup. nethogs must be allowed to capture packets without being root (NixOS: `programs.nethogs.enable`). |
 | `battery_low`    | `15`    | Battery charge in percent at which a notification warns that the battery is low. `0` for no warning. |
 | `battery_critical` | `5`   | The same for a second warning, which stays up until dismissed and shows through do-not-disturb. `0` for no warning. |
@@ -256,7 +257,7 @@ applications.
 |------------|------------------|---------|
 | `width`    | `640`            | Width in pixels (320 to 2000). |
 | `rows`     | `8`              | Applications shown at once (1 to 30); the list scrolls beyond that. |
-| `terminal` | `"alacritty -e"` | Command that runs the programs that need a terminal (`Terminal=true` in their desktop file: htop, vim, ...). The program's own command is added at its end, so write it the way your terminal takes one: `"foot"`, `"kitty"`, `"xterm -e"`, `"gnome-terminal --"`. Also used for such programs when pinned to the taskbar. |
+| `terminal` | `"alacritty -e"` | Command that runs the programs that need a terminal (`Terminal=true` in their desktop file: htop, vim, ...). The program's own command is added at its end, so write it the way your terminal takes one: `"foot"`, `"kitty"`, `"xterm -e"`, `"gnome-terminal --"`. Also used for such programs when pinned to the taskbar. Its first word is the terminal behind the terminal button in the clock's popup; `""` leaves that button out. |
 
 | Keys | Effect |
 |------|--------|
@@ -408,7 +409,7 @@ a wallpaper needs no panel restart.
 there wins. Useful selectors: `window.glue-panel`, `button.task`,
 `button.task.active`, `button.indicator`, `button.indicator.volume`,
 `button.indicator.clock`, `.clock-time`, `.clock-date`, `button.clock-now`, `.more-head`, `button.more-corner`, `button.tray-item`, `popover.glue-menu`, `popover.glue-applet`,
-`window.glue-desktop`, `window.glue-dialog`, `.dialog-box`, `window.glue-picker` (the dimmed backdrop of the launcher and of the clipboard history; `window.glue-launcher` and `window.glue-clipboard` for one of them), `.picker-box`, `.picker-entry`, `.picker-row`, `.picker-footer`, `.launcher-name`, `.launcher-about`, `.clip-text`, `.clip-title`, `.clip-about`, `window.glue-notify`, `.notify-card`, `.notify-card.critical`, `.notify-summary`,
+`window.glue-desktop`, `window.glue-dialog`, `.dialog-box`, `window.glue-about`, `.about-box`, `window.glue-picker` (the dimmed backdrop of the launcher and of the clipboard history; `window.glue-launcher` and `window.glue-clipboard` for one of them), `.picker-box`, `.picker-entry`, `.picker-row`, `.picker-footer`, `.launcher-name`, `.launcher-about`, `.clip-text`, `.clip-title`, `.clip-about`, `window.glue-notify`, `.notify-card`, `.notify-card.critical`, `.notify-summary`,
 `.notify-body`, `.notify-row`.
 
 ## `[calendar]`

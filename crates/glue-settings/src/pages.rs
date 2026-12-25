@@ -550,6 +550,13 @@ fn panel() -> Vec<Group> {
                 ),
                 setting(
                     "panel",
+                    "screenshot_command",
+                    "Screenshot",
+                    "Command behind the screenshot button; empty leaves the button out.",
+                    Kind::Text,
+                ),
+                setting(
+                    "panel",
                     "battery_low",
                     "Low battery warning",
                     "At this charge in percent; 0 for none.",

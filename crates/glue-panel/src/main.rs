@@ -1,5 +1,6 @@
 //! glue-panel: the dark bottom panel of glue.
 
+mod about;
 mod apps;
 mod battery;
 mod bluetooth;

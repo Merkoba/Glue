@@ -47,6 +47,7 @@
                 (craneLib.fileset.commonCargoSources ./.)
                 ./protocols
                 ./img/wallpaper.jpg
+                ./img/glue.jpeg
               ];
             };
             strictDeps = true;

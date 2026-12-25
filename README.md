@@ -220,10 +220,16 @@ whether a monitor answers; some need DDC/CI turned on in their own menu.
   no time but the volume (`Vol: 88%`). Click it for the date
   and the time, down to the second (`26th October 2026`, `1:32:33 pm`), and
   for what has no place of its own on the panel: click the date and time
-  for the calendar; in the top left corner are a mixer (`mixer_command`,
-  `pwvucontrol` by default), the clipboard history and the settings, in the top right one
-  a system monitor (`monitor_command`, `htop` by default) and a network
-  monitor (`network_command`, `nethogs` by default); below them is the
+  for the calendar; left of them are the launcher, the clipboard history
+  and show desktop, and under those the settings, a mixer (`mixer_command`,
+  `pwvucontrol` by default) and the lock; right of them are a system monitor
+  (`monitor_command`, `htop` by default), a network monitor
+  (`network_command`, `nethogs` by default) and your files, and under those
+  a screenshot (`screenshot_command`, `jabo region` by default), a terminal
+  (the one of `[launcher] terminal`) and **About**, which shows the version,
+  the windows, workspace and uptime as they change, and what the machine
+  is (system, kernel, processor, memory, disk, displays), with a button
+  that copies all of it for a bug report; below them is the
   notification history, and at the bottom **Exit**: click it for Lock,
   Log out, Suspend, Reboot and Shut down (the last three need logind). Scroll over it to change the
   volume, middle click to mute, right click to show the desktop. When it is

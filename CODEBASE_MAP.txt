@@ -28,6 +28,7 @@ TOP LEVEL
   session/glue-lock-key.pam  optional PAM service of glue-lock for unlocking with a security key (example)
   scripts/dev-session        build this checkout and start a session with it (dev testing)
   img/wallpaper.jpg          default wallpaper, compiled into glue-panel and glue-lock (glue-common wallpaper.rs)
+  img/glue.jpeg              picture of the About window, compiled into glue-panel (about.rs)
   img/org.glue.Calendar.svg  icon of glue-calendar, installed into the hicolor icon theme under its application id
   img/org.glue.Settings.svg  icon of glue-settings, installed the same way
   protocols/*.xml            river protocol definitions (bindings generated in gluewm/src/protocol.rs)
@@ -110,7 +111,8 @@ crates/glue-panel
   src/modules.rs             right-side indicators: keyboard layout, network (`wifi`), Bluetooth (+ popups, state on the icons), volume on the clock,
                              modifier + wheel to grow/shrink the focused window
   src/clock.rs               clock module: volume on the panel, right click to show the desktop, "more" popup with live date and time,
-                             buttons (calendar, mixer, clipboard history, system and network monitors), hosts the notification history,
+                             buttons (calendar, launcher, clipboard history, show desktop, settings, mixer, lock, system and network monitors,
+                             files, screenshot, terminal, About), hosts the notification history,
                              exit row (lock, log out, suspend, reboot, shut down)
   src/notify.rs              org.freedesktop.Notifications server (D-Bus), popups that are up, history,
                              do-not-disturb, body markup
@@ -118,6 +120,7 @@ crates/glue-panel
                              history list widget
   src/polkit.rs              polkit authentication agent (system D-Bus): registration, requests, conversation
                              with polkit's helper that checks the password
+  src/about.rs               the About window: picture, live session numbers, system facts (overlay layer surface on the focused monitor)
   src/polkit_view.rs         the agent's password dialog (overlay layer surface on the focused monitor)
   src/sleep.rs               lock before sleep: logind delay inhibitor (system D-Bus)
   src/lock.rs                starts glue-lock and waits until the session is locked (before sleep, after idle time)

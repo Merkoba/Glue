@@ -2,14 +2,16 @@
 //! (modules.rs), or an icon when there is none. A right click shows the
 //! desktop. A click opens the panel's
 //! "more" popup: the date and the time, live down to the second, which open
-//! the calendar; icons in the corners next to them for what has no place of
-//! its own on the panel (the mixer, the clipboard history, the settings,
-//! the system and network monitors); the notification history; and at the bottom the way
+//! the calendar; two rows of icons on either side of them for what has no
+//! place of its own on the panel (the launcher, the clipboard history,
+//! showing the desktop, the settings, the mixer and the lock; the system and
+//! network monitors, the files, the screenshot, the terminal and the About
+//! window); the notification history; and at the bottom the way
 //! out (lock, log out, suspend, reboot, shut down).
 
 use crate::notify_view::History;
 use crate::ui::{self, Indicator};
-use crate::{modules, Hub};
+use crate::{about, modules, util, Hub};
 use glue_common::process;
 use glue_services::power::{self, Power};
 use gtk::prelude::*;
@@ -25,6 +27,10 @@ const CALENDAR_COMMAND: &str = "glue-calendar";
 /// What the settings button runs; a binding with the action
 /// `spawn glue-settings` does the same and is named in its tooltip.
 const SETTINGS_COMMAND: &str = "glue-settings";
+
+/// How long after its button the screenshot command runs: the popup is
+/// closing then, and must not be in the picture.
+const SCREENSHOT_DELAY: Duration = Duration::from_millis(250);
 
 /// What "Lock" in the exit row runs; a binding with the action
 /// `spawn glue-lock` does the same and is named in its tooltip.
@@ -99,10 +105,70 @@ pub fn clock(hub: &Rc<Hub>) -> gtk::Widget {
 
     calendar.add_css_class("clock-now");
 
-    // Left of them the mixer, the clipboard history and the settings, right
-    // of them the system and network monitors; each only when there is
-    // something behind it.
-    let left = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    // Two rows of icons on either side of them, each icon only when there
+    // is something behind it. Left what glue does itself: the launcher, the
+    // clipboard history and showing the desktop, below them the settings,
+    // the mixer and the lock. Right the tools: the system and network
+    // monitors and the files, below them the screenshot, the terminal and,
+    // last of all, what there is to know about glue.
+    let (left, [left_top, left_bottom]) = corner_rows(gtk::Align::Start);
+    let (right, [right_top, right_bottom]) = corner_rows(gtk::Align::End);
+
+    let icons = [
+        "view-app-grid-symbolic",
+        "view-grid-symbolic",
+        "applications-all-symbolic",
+        "applications-other-symbolic",
+        "system-search-symbolic",
+    ];
+
+    let tooltip = hint(hub, "Launcher", "launcher");
+    let wm = hub.wm.clone();
+
+    // By way of gluewm, like the key binding: the launcher comes up once
+    // the popup is out of its way.
+    left_top.append(&corner(&popover, &icons, &tooltip, move || {
+        wm.action("launcher", None)
+    }));
+
+    if hub.cfg.clipboard.enabled {
+        let icons = ["edit-paste-symbolic", "edit-copy-symbolic", "edit-paste"];
+        let tooltip = hint(hub, "Clipboard history", "clipboard");
+        let wm = hub.wm.clone();
+
+        // By way of gluewm as well, for the same reason.
+        left_top.append(&corner(&popover, &icons, &tooltip, move || {
+            wm.action("clipboard", None)
+        }));
+    }
+
+    let icons = [
+        "user-desktop-symbolic",
+        "desktop-symbolic",
+        "view-restore-symbolic",
+        "user-desktop",
+    ];
+
+    let tooltip = hint(hub, "Show desktop", "show-desktop");
+    let wm = hub.wm.clone();
+
+    left_top.append(&corner(&popover, &icons, &tooltip, move || {
+        wm.action("show-desktop", None)
+    }));
+
+    let icons = [
+        "preferences-system-symbolic",
+        "emblem-system-symbolic",
+        "applications-system-symbolic",
+        "preferences-system",
+    ];
+
+    let tooltip = hint(hub, "Settings", &format!("spawn {SETTINGS_COMMAND}"));
+
+    left_bottom.append(&corner(&popover, &icons, &tooltip, || {
+        process::spawn_shell(SETTINGS_COMMAND)
+    }));
+
     let mixer = hub.cfg.panel.mixer_command.trim().to_string();
 
     if !mixer.is_empty() {
@@ -115,37 +181,24 @@ pub fn clock(hub: &Rc<Hub>) -> gtk::Widget {
 
         let tooltip = hint(hub, "Mixer", &format!("spawn {mixer}"));
 
-        left.append(&corner(&popover, &icons, &tooltip, move || {
+        left_bottom.append(&corner(&popover, &icons, &tooltip, move || {
             process::spawn_shell(&mixer)
         }));
     }
 
-    if hub.cfg.clipboard.enabled {
-        let icons = ["edit-paste-symbolic", "edit-copy-symbolic", "edit-paste"];
-        let tooltip = hint(hub, "Clipboard history", "clipboard");
-        let wm = hub.wm.clone();
-
-        // By way of gluewm, like the key binding: the list comes up once
-        // the popup is out of its way.
-        left.append(&corner(&popover, &icons, &tooltip, move || {
-            wm.action("clipboard", None)
-        }));
-    }
-
     let icons = [
-        "preferences-system-symbolic",
-        "emblem-system-symbolic",
-        "applications-system-symbolic",
-        "preferences-system",
+        "system-lock-screen-symbolic",
+        "lock-symbolic",
+        "changes-prevent-symbolic",
+        "system-lock-screen",
     ];
 
-    let tooltip = hint(hub, "Settings", &format!("spawn {SETTINGS_COMMAND}"));
+    let tooltip = hint(hub, "Lock the screen", &format!("spawn {LOCK_COMMAND}"));
 
-    left.append(&corner(&popover, &icons, &tooltip, || {
-        process::spawn_shell(SETTINGS_COMMAND)
+    left_bottom.append(&corner(&popover, &icons, &tooltip, || {
+        process::spawn_shell(LOCK_COMMAND)
     }));
 
-    let right = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     let monitor = hub.cfg.panel.monitor_command.trim().to_string();
 
     if !monitor.is_empty() {
@@ -158,7 +211,7 @@ pub fn clock(hub: &Rc<Hub>) -> gtk::Widget {
 
         let tooltip = hint(hub, "System monitor", &format!("spawn {monitor}"));
 
-        right.append(&corner(&popover, &icons, &tooltip, move || {
+        right_top.append(&corner(&popover, &icons, &tooltip, move || {
             process::spawn_shell(&monitor)
         }));
     }
@@ -177,10 +230,76 @@ pub fn clock(hub: &Rc<Hub>) -> gtk::Widget {
 
         let tooltip = hint(hub, "Network monitor", &format!("spawn {network}"));
 
-        right.append(&corner(&popover, &icons, &tooltip, move || {
+        right_top.append(&corner(&popover, &icons, &tooltip, move || {
             process::spawn_shell(&network)
         }));
     }
+
+    let icons = [
+        "system-file-manager-symbolic",
+        "folder-symbolic",
+        "user-home-symbolic",
+        "system-file-manager",
+    ];
+
+    // The home folder, in whatever file manager is the default.
+    right_top.append(&corner(&popover, &icons, "Files", || {
+        util::open_folder(&glib::home_dir())
+    }));
+
+    let screenshot = hub.cfg.panel.screenshot_command.trim().to_string();
+
+    if !screenshot.is_empty() {
+        let icons = [
+            "camera-photo-symbolic",
+            "applets-screenshooter-symbolic",
+            "screenshooter-symbolic",
+            "camera-symbolic",
+            "camera-photo",
+        ];
+
+        let tooltip = hint(hub, "Screenshot", &format!("spawn {screenshot}"));
+
+        // A moment later, for the popup to be off the screen by the time
+        // the picture is taken.
+        right_bottom.append(&corner(&popover, &icons, &tooltip, move || {
+            let screenshot = screenshot.clone();
+
+            glib::timeout_add_local_once(SCREENSHOT_DELAY, move || {
+                process::spawn_shell(&screenshot)
+            });
+        }));
+    }
+
+    // The terminal is the program at the front of the launcher's command
+    // for terminal programs ("alacritty -e" -> "alacritty").
+    let terminal = hub.cfg.launcher.terminal.split_whitespace().next();
+
+    if let Some(terminal) = terminal.map(str::to_string) {
+        let icons = [
+            "utilities-terminal-symbolic",
+            "terminal-symbolic",
+            "utilities-terminal",
+        ];
+
+        let tooltip = hint(hub, "Terminal", &format!("spawn {terminal}"));
+
+        right_bottom.append(&corner(&popover, &icons, &tooltip, move || {
+            process::spawn_shell(&terminal)
+        }));
+    }
+
+    let icons = [
+        "help-about-symbolic",
+        "dialog-information-symbolic",
+        "help-about",
+    ];
+
+    let about_hub = hub.clone();
+
+    right_bottom.append(&corner(&popover, &icons, "About Glue", move || {
+        about::show(&about_hub)
+    }));
 
     // The date and time stay in the middle however many buttons there are
     // on either side.
@@ -314,7 +433,24 @@ fn popup_button(
     button
 }
 
-/// An icon button for a top corner of the popup.
+/// The icons on one side of the date and time: two rows, top and bottom,
+/// which keep to the outer edge of the popup (`align`) when one of them has
+/// fewer buttons than the other.
+fn corner_rows(align: gtk::Align) -> (gtk::Box, [gtk::Box; 2]) {
+    let block = gtk::Box::new(gtk::Orientation::Vertical, 4);
+    block.set_valign(gtk::Align::Center);
+
+    let rows = [(); 2].map(|()| {
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        row.set_halign(align);
+        block.append(&row);
+        row
+    });
+
+    (block, rows)
+}
+
+/// An icon button for one of the rows next to the date and time.
 fn corner(
     popover: &gtk::Popover,
     icons: &[&'static str],

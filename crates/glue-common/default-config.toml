@@ -234,10 +234,13 @@ pinned = []
 volume_step = 1
 # Upper limit for the wheel, in percent (100 = no amplification).
 volume_max = 100
-# Command behind the mixer button in the top left corner of the clock's
+# Command behind the mixer button left of the date and time in the clock's
 # popup: "pwvucontrol", "pavucontrol", "alacritty -e wiremix", ... "" leaves
 # the button out.
 mixer_command = "pwvucontrol"
+# Command behind the screenshot button right of the date and time in the
+# clock's popup: "jabo region", "grim", ... "" leaves the button out.
+screenshot_command = "jabo region"
 # Parts shown on the right side of the panel, in order. Remove entries to
 # hide them. Available: cpu, ram, temp, net-down, net-up, tray, layout,
 # wifi, bluetooth, battery, clock.
@@ -270,8 +273,8 @@ monitor_interval = 3
 # Commands run when a system monitor is clicked ("" = nothing):
 # monitor_command for cpu, ram and temp, network_command for net-down and
 # net-up. Programs for a terminal need the terminal in front.
-# Both are also behind buttons in the top right corner of the clock's popup:
-# the system monitor and, right of it, the network monitor.
+# Both are also behind buttons right of the date and time in the clock's
+# popup: the system monitor and, right of it, the network monitor.
 monitor_command = "alacritty -e htop"
 network_command = "alacritty -e nethogs"
 # Battery charge in percent at which a notification warns that it is low,
@@ -303,6 +306,8 @@ rows = 8
 # Command that runs the programs that need a terminal (htop, vim, ...).
 # The program's own command is added at its end: "alacritty -e", "foot",
 # "kitty", "xterm -e", "gnome-terminal --", ...
+# Its first word is the terminal behind the terminal button in the clock's
+# popup ("" leaves that button out).
 terminal = "alacritty -e"
 
 [clipboard]

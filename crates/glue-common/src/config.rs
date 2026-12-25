@@ -123,6 +123,8 @@ pub struct Panel {
     pub volume_max: u32,
     /// Shell command behind the mixer button of the clock's popup.
     pub mixer_command: String,
+    /// Shell command behind the screenshot button of the clock's popup.
+    pub screenshot_command: String,
     pub modules: Vec<String>,
     /// Seconds between two samples of the system monitors.
     pub monitor_interval: u32,

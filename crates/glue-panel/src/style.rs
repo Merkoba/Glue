@@ -160,6 +160,9 @@ button.applet-row:active .row-action { background-color: @ACCENT@; }
 .clock-time { font-size: @FONT_HUGE@px; font-weight: bold; font-feature-settings: "tnum"; padding: 0 12px; }
 .clock-date { opacity: 0.75; padding: 0 12px 2px 12px; }
 .more-head { margin-bottom: 4px; }
+/* The icons beside the date and time: a little smaller than other row
+   buttons, for two rows of them to be about as high as the date and time. */
+popover.glue-applet button.more-corner { min-width: 38px; min-height: 38px; }
 button.clock-now { padding: 6px 4px; border-radius: 8px; }
 /* The way out, at the bottom of the clock popup: "Exit", filled in red so
    that it reads as a button, and the ways out it turns into, which only go
@@ -330,6 +333,55 @@ window.glue-dialog { background: transparent; font-size: @FONT@px; color: @FG@; 
 }
 .dialog-box entry, .dialog-box button { min-height: 44px; font-size: @FONT@px; }
 .dialog-box button { padding: 0 20px; border-radius: 8px; }
+
+/* About: a card over the dimmed monitor, with a glow in the accent color
+   that slowly comes and goes while it is up. */
+@keyframes about-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes about-glow {
+  from { box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35), 0 24px 70px rgba(0, 0, 0, 0.6), 0 0 50px @ACCENT_22@; }
+  50% { box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35), 0 24px 70px rgba(0, 0, 0, 0.6), 0 0 110px @ACCENT_30@; }
+  to { box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35), 0 24px 70px rgba(0, 0, 0, 0.6), 0 0 50px @ACCENT_22@; }
+}
+window.glue-about { background-color: rgba(0, 0, 0, 0.55); font-size: @FONT@px; color: @FG@; animation: about-in 220ms ease-out; }
+.about-box {
+  background-color: @RAISED@;
+  border-radius: 18px;
+  border: 1px solid @FG_12@;
+  animation: about-glow 6s ease-in-out infinite;
+}
+/* The lower edge of the picture melts into the card. */
+.about-fade { background-image: linear-gradient(to bottom, transparent, @RAISED@); }
+.about-title { padding: 0 22px 14px 22px; }
+.about-name { font-size: @FONT_HUGE@px; font-weight: 800; letter-spacing: 2px; }
+.about-tagline { opacity: 0.8; }
+.about-chip {
+  padding: 5px 14px;
+  border-radius: 999px;
+  background-color: @ACCENT_30@;
+  border: 1px solid @ACCENT@;
+  font-weight: bold;
+  font-feature-settings: "tnum";
+}
+button.about-close {
+  min-width: 34px;
+  min-height: 34px;
+  margin: 12px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid @FG_18@;
+  background: rgba(0, 0, 0, 0.5);
+  color: @FG@;
+  box-shadow: none;
+}
+button.about-close:hover { background: rgba(0, 0, 0, 0.75); }
+.about-line { min-height: 2px; background-image: linear-gradient(to right, transparent, @ACCENT@, transparent); }
+.about-body { padding: 18px 22px 20px 22px; }
+.about-tile { padding: 14px 10px; border-radius: 12px; background-color: @FG_08@; border: 1px solid @FG_08@; }
+.about-tile-value { font-size: @FONT_LARGE@px; font-weight: bold; font-feature-settings: "tnum"; color: @ACCENT@; }
+.about-tile-name, .about-key { opacity: 0.6; font-size: @FONT_SMALL@px; }
+.about-heading { font-size: @FONT_SMALL@px; font-weight: bold; letter-spacing: 2px; color: @ACCENT@; }
+.about-parts { opacity: 0.45; font-size: @FONT_SMALL@px; }
+.about-body button { min-height: 40px; padding: 0 18px; border-radius: 8px; }
 "#;
 
 pub fn css(cfg: &Config) -> String {
