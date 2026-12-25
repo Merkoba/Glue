@@ -3,8 +3,8 @@
 //! desktop. A click opens the panel's
 //! "more" popup: the date and the time, live down to the second, which open
 //! the calendar; icons in the corners next to them for what has no place of
-//! its own on the panel (the mixer, the clipboard history, the system and
-//! network monitors); the notification history; and at the bottom the way
+//! its own on the panel (the mixer, the clipboard history, the settings,
+//! the system and network monitors); the notification history; and at the bottom the way
 //! out (lock, log out, suspend, reboot, shut down).
 
 use crate::notify_view::History;
@@ -21,6 +21,10 @@ use std::time::Duration;
 /// What a click on the date and time runs; a binding with the action
 /// `spawn glue-calendar` does the same and is named in their tooltip.
 const CALENDAR_COMMAND: &str = "glue-calendar";
+
+/// What the settings button runs; a binding with the action
+/// `spawn glue-settings` does the same and is named in its tooltip.
+const SETTINGS_COMMAND: &str = "glue-settings";
 
 /// What "Lock" in the exit row runs; a binding with the action
 /// `spawn glue-lock` does the same and is named in its tooltip.
@@ -95,9 +99,9 @@ pub fn clock(hub: &Rc<Hub>) -> gtk::Widget {
 
     calendar.add_css_class("clock-now");
 
-    // Left of them the mixer and the clipboard history, right of them the
-    // system and network monitors; each only when there is something behind
-    // it.
+    // Left of them the mixer, the clipboard history and the settings, right
+    // of them the system and network monitors; each only when there is
+    // something behind it.
     let left = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     let mixer = hub.cfg.panel.mixer_command.trim().to_string();
 
@@ -127,6 +131,19 @@ pub fn clock(hub: &Rc<Hub>) -> gtk::Widget {
             wm.action("clipboard", None)
         }));
     }
+
+    let icons = [
+        "preferences-system-symbolic",
+        "emblem-system-symbolic",
+        "applications-system-symbolic",
+        "preferences-system",
+    ];
+
+    let tooltip = hint(hub, "Settings", &format!("spawn {SETTINGS_COMMAND}"));
+
+    left.append(&corner(&popover, &icons, &tooltip, || {
+        process::spawn_shell(SETTINGS_COMMAND)
+    }));
 
     let right = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     let monitor = hub.cfg.panel.monitor_command.trim().to_string();

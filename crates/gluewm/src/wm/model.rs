@@ -266,6 +266,9 @@ pub struct Seat {
     pub pointer_bindings: Vec<RiverPointerBindingV1>,
     pub bindings_built: bool,
     pub bindings_enabled: bool,
+    /// The key bindings were left or turned off for an IPC client that
+    /// holds them (`Wm::keys_held`), as of the last manage sequence.
+    pub keys_off: bool,
     pub cursor: Option<Shape>,
     pub theme_sent: bool,
 }
@@ -289,6 +292,7 @@ impl Seat {
             pointer_bindings: Vec::new(),
             bindings_built: false,
             bindings_enabled: false,
+            keys_off: false,
             cursor: None,
             theme_sent: false,
         }

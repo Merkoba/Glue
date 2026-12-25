@@ -161,18 +161,34 @@ impl Wm {
 
             let theme = self.cfg.general.cursor_theme.clone();
             let cursor_size = self.cfg.general.cursor_size;
+            let keys_held = self.keys_held;
             let seat = &mut self.seats[i];
 
+            // New bindings start disabled. The key bindings stay that way
+            // while an IPC client holds them off, and follow it after that.
             if !seat.bindings_enabled {
                 for b in &seat.pointer_bindings {
                     b.enable();
                 }
 
-                for b in &seat.key_bindings {
-                    b.enable();
+                if !keys_held {
+                    for b in &seat.key_bindings {
+                        b.enable();
+                    }
                 }
 
                 seat.bindings_enabled = true;
+                seat.keys_off = keys_held;
+            } else if seat.keys_off != keys_held {
+                for b in &seat.key_bindings {
+                    if keys_held {
+                        b.disable();
+                    } else {
+                        b.enable();
+                    }
+                }
+
+                seat.keys_off = keys_held;
             }
 
             if !seat.theme_sent {

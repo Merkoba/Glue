@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Icon of glue-settings: a gear around a drop of glue, on a dark tile.
+     Installed into the hicolor icon theme under the application id, which is
+     the name the desktop entry and the panel ask for. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2b3340"/>
+      <stop offset="1" stop-color="#12151b"/>
+    </linearGradient>
+    <linearGradient id="gear" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#7fe0ff"/>
+      <stop offset="0.55" stop-color="#3d9bf0"/>
+      <stop offset="1" stop-color="#2a63d4"/>
+    </linearGradient>
+    <linearGradient id="drop" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#bfe6ff"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#4c9df3" stop-opacity="0.45"/>
+      <stop offset="1" stop-color="#4c9df3" stop-opacity="0"/>
+    </radialGradient>
+    <!-- The gear: a ring with eight teeth, and a hole for the drop. -->
+    <mask id="hole">
+      <rect x="-32" y="-32" width="64" height="64" fill="#ffffff"/>
+      <circle r="10.5" fill="#000000"/>
+    </mask>
+  </defs>
+
+  <!-- Soft shadow under the tile -->
+  <rect x="6" y="8" width="52" height="52" rx="13" fill="#061a33" opacity="0.3"/>
+
+  <!-- Tile, with a light rim -->
+  <rect x="6" y="6" width="52" height="52" rx="13" fill="url(#tile)"/>
+  <rect x="6.75" y="6.75" width="50.5" height="50.5" rx="12.25" fill="none" stroke="#ffffff" stroke-opacity="0.13" stroke-width="1.5"/>
+
+  <!-- Glow behind the gear -->
+  <circle cx="32" cy="32" r="25" fill="url(#glow)"/>
+
+  <g transform="translate(32 32)">
+    <!-- Gear -->
+    <g fill="url(#gear)" mask="url(#hole)">
+      <circle r="16.5"/>
+      <g id="teeth">
+        <rect x="-4.6" y="-22.5" width="9.2" height="10" rx="2.2"/>
+        <rect x="-4.6" y="12.5" width="9.2" height="10" rx="2.2"/>
+        <rect x="-22.5" y="-4.6" width="10" height="9.2" rx="2.2"/>
+        <rect x="12.5" y="-4.6" width="10" height="9.2" rx="2.2"/>
+      </g>
+      <use href="#teeth" transform="rotate(45)"/>
+    </g>
+
+    <!-- Light on the upper left of the gear -->
+    <path d="M-15 -4a15.5 15.5 0 0 1 11 -11" fill="none" stroke="#ffffff" stroke-opacity="0.45" stroke-width="1.6" stroke-linecap="round"/>
+
+    <!-- Drop of glue in the middle -->
+    <path d="M0 -8.2C2.9 -4.4 5.6 -1.2 5.6 2.2a5.6 5.6 0 0 1 -11.2 0C-5.6 -1.2 -2.9 -4.4 0 -8.2Z" fill="url(#drop)"/>
+    <path d="M-2.6 2.6a2.8 2.8 0 0 0 2 2.5" fill="none" stroke="#3d9bf0" stroke-opacity="0.7" stroke-width="1.3" stroke-linecap="round"/>
+  </g>
+</svg>

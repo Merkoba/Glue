@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Glue Settings
+GenericName=Settings
+Comment=Change how glue looks and behaves
+Exec=glue-settings
+Icon=org.glue.Settings
+Categories=Settings;DesktopSettings;
+Keywords=settings;preferences;configuration;config;glue;keys;bindings;wallpaper;panel;
+StartupWMClass=org.glue.Settings

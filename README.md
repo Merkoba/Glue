@@ -14,6 +14,8 @@ A fast, opinionated floating desktop for Wayland.
   every day.
 - **glue-lock** – the lock screen: a ring that answers your typing, and
   buttons for what is playing and the volume.
+- **glue-settings** – a settings window: everything in the config file
+  with a control of its own, and the key bindings.
 
 No animations, no clock, no start menu. Applications that draw their own
 header keep it; the others get a plain title bar (drag to move, double-click
@@ -143,6 +145,7 @@ one the pointer is on if you moved the pointer to another monitor since.
 |--------------------|--------------------------------|
 | Super + Space      | application launcher           |
 | Super + Return     | terminal (`alacritty`)         |
+| Super + ,          | settings (`glue-settings`)     |
 | Print              | screenshot of a region (`jabo region`) |
 | Ctrl + Print       | screenshot of a window (`jabo window`) |
 | Ctrl + Shift + Print | screenshot of a monitor (`jabo monitor`) |
@@ -202,7 +205,7 @@ Volume and media keys work out of the box (through `wpctl` and `playerctl`).
   and the time, down to the second (`26th October 2026`, `1:32:33 pm`), and
   for what has no place of its own on the panel: click the date and time
   for the calendar; in the top left corner are a mixer (`mixer_command`,
-  `pwvucontrol` by default) and the clipboard history, in the top right one
+  `pwvucontrol` by default), the clipboard history and the settings, in the top right one
   a system monitor (`monitor_command`, `htop` by default) and a network
   monitor (`network_command`, `nethogs` by default); below them is the
   notification history, and at the bottom **Exit**: click it for Lock,
@@ -340,7 +343,7 @@ session lock library), libpulse and PAM.
 The repository is a flake.
 
 ```sh
-nix build            # builds ./result with gluewm, glue-panel, gluectl, glue-calendar, glue-lock, glue-session
+nix build            # builds ./result with gluewm, glue-panel, gluectl, glue-calendar, glue-lock, glue-settings, glue-session
 nix flake check      # runs the tests
 nix develop          # shell with everything needed for `cargo build`
 ```
@@ -428,12 +431,14 @@ pkcheck --action-id org.freedesktop.policykit.exec --process $$ --allow-user-int
 cargo build --release
 sudo install -Dm755 target/release/gluewm target/release/glue-panel \
     target/release/gluectl target/release/glue-calendar target/release/glue-lock \
-    session/glue-session -t /usr/local/bin
+    target/release/glue-settings session/glue-session -t /usr/local/bin
 sudo install -Dm644 session/glue-lock.pam /etc/pam.d/glue-lock
 # Optional, to unlock with a security key (read the file first):
 # sudo install -Dm644 session/glue-lock-key.pam /etc/pam.d/glue-lock-key
-sudo install -Dm644 session/org.glue.Calendar.desktop -t /usr/local/share/applications
-sudo install -Dm644 img/org.glue.Calendar.svg -t /usr/local/share/icons/hicolor/scalable/apps
+sudo install -Dm644 session/org.glue.Calendar.desktop session/org.glue.Settings.desktop \
+    -t /usr/local/share/applications
+sudo install -Dm644 img/org.glue.Calendar.svg img/org.glue.Settings.svg \
+    -t /usr/local/share/icons/hicolor/scalable/apps
 sudo install -Dm644 session/glue.desktop -t /usr/local/share/wayland-sessions
 sudo install -Dm644 session/glue-portals.conf -t /etc/xdg/xdg-desktop-portal
 sudo install -Dm644 session/glue-session.target -t /usr/local/lib/systemd/user
@@ -496,9 +501,17 @@ Logs are written to `~/.local/state/glue/` (`river.log`, `gluewm.log`,
 
 ## Configuration
 
-Everything works without a config file. To change something, create
-`~/.config/glue/config.toml` containing only the settings you want to
-override, for example:
+Everything works without a config file. To change something, open the
+settings window: **Super + ,**, the settings button in the clock's popup, or
+"Glue Settings" in the launcher (`glue-settings`). It has a control for
+every setting and a search over all of them, and a page for the key
+bindings, where a binding gets new keys by pressing them. Changes apply as
+you make them. It writes `~/.config/glue/config.toml` for you: only what
+differs from the defaults, with the comments you put in the file left alone.
+Changes to the panel show after a panel restart, which the window offers.
+
+The file can be written by hand just as well, containing only the settings
+you want to override, for example:
 
 ```toml
 [appearance]
@@ -564,6 +577,7 @@ crates/glue-panel    the panel
 crates/gluectl       command line client
 crates/glue-calendar the calendar
 crates/glue-lock     the lock screen
+crates/glue-settings the settings window
 protocols/           river's Wayland protocol definitions (MIT licensed, from river)
 session/             glue-session launcher, display manager entry, PAM services of the lock screen
 docs/CONFIG.md       configuration reference

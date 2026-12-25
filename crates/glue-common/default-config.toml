@@ -1,9 +1,11 @@
 # glue default configuration
 #
-# This file is compiled into gluewm, glue-panel, glue-calendar and glue-lock:
-# it IS the defaults.
+# This file is compiled into gluewm, glue-panel, glue-calendar, glue-lock and
+# glue-settings: it IS the defaults.
 # Your own file at ~/.config/glue/config.toml only needs the keys you want
 # to change; everything else falls back to what is written here.
+# glue-settings (Super+comma) is a window that edits that file for you: it
+# keeps your comments, and writes only what differs from these defaults.
 #
 # Apply changes with `gluectl reload`: that covers the window manager and
 # the [desktop] section. The [panel] section needs a restart of glue-panel
@@ -169,6 +171,8 @@ pointer_speed = 0.0
 # Programs.
 "Super+space" = "launcher"
 "Super+Return" = "spawn alacritty"
+# The settings window.
+"Super+comma" = "spawn glue-settings"
 
 # Screenshots.
 "Print" = "spawn jabo region"

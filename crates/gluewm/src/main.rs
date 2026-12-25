@@ -200,6 +200,10 @@ fn run() -> Result<(), String> {
                 wm.ipc.hangup(*slot);
             }
         }
+
+        // A client may have asked for the key bindings to stay off, or the
+        // one that did may be gone.
+        wm.sync_key_hold();
     }
 
     Ok(())

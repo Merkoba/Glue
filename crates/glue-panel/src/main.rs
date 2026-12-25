@@ -73,12 +73,16 @@ struct Panel {
     _tray: Option<Rc<tray::TrayView>>,
 }
 
-/// Shows a warning on the panel when config.toml has a problem.
+/// Shows a warning on the panel when config.toml has a problem. A click
+/// opens the settings where the file is at hand (the about page).
 fn config_warning(hub: &Rc<Hub>, own_error: Option<String>) -> gtk::Widget {
     let ind = ui::Indicator::new(true);
     ind.button.add_css_class("warning");
     ind.icon.set_icon_name(Some("dialog-warning-symbolic"));
     ind.label.set_text("Config");
+
+    ind.button
+        .connect_clicked(|_| process::spawn_shell("glue-settings about"));
 
     let update = {
         let (wm, button) = (hub.wm.clone(), ind.button.clone());

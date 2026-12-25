@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/glue-common", "crates/gluewm", "crates/gluectl", "crates/glue-services", "crates/glue-panel", "crates/glue-calendar", "crates/glue-lock"]
+members = ["crates/glue-common", "crates/gluewm", "crates/gluectl", "crates/glue-services", "crates/glue-panel", "crates/glue-calendar", "crates/glue-lock", "crates/glue-settings"]
 
 [workspace.package]
 version = "1.1.0"

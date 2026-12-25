@@ -62,6 +62,8 @@ pub struct Wm {
     /// Number of config reloads so far, reported over IPC.
     pub config_serial: u32,
     pub running: bool,
+    /// An IPC client holds the key bindings off (ipc.rs `hold-keys`).
+    pub keys_held: bool,
 
     // Globals.
     pub wm: Option<RiverWindowManagerV1>,
@@ -144,6 +146,7 @@ impl Wm {
             config_error,
             config_serial: 0,
             running: true,
+            keys_held: false,
             wm: None,
             xkb_bindings: None,
             layer_shell: None,
@@ -198,6 +201,17 @@ impl Wm {
     pub fn dirty(&self) {
         if let Some(wm) = &self.wm {
             wm.manage_dirty();
+        }
+    }
+
+    /// Take over whether an IPC client holds the key bindings off; they are
+    /// turned off and on in the next manage sequence (wm/manage.rs).
+    pub fn sync_key_hold(&mut self) {
+        let held = self.ipc.keys_held();
+
+        if held != self.keys_held {
+            self.keys_held = held;
+            self.dirty();
         }
     }
 

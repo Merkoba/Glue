@@ -20,6 +20,8 @@ struct Client {
     inbuf: Vec<u8>,
     outbuf: Vec<u8>,
     subscribed: bool,
+    /// Asked for the key bindings to stay off while it is connected.
+    holds_keys: bool,
     dead: bool,
 }
 
@@ -30,6 +32,7 @@ impl Client {
             inbuf: Vec::new(),
             outbuf: Vec::new(),
             subscribed: false,
+            holds_keys: false,
             dead: false,
         }
     }
@@ -171,8 +174,14 @@ impl IpcServer {
         }
     }
 
+    /// Whether a connected client asked for the key bindings to stay off.
+    pub fn keys_held(&self) -> bool {
+        self.clients.iter().flatten().any(|c| c.holds_keys)
+    }
+
     /// Read whatever the client sent. Returns parsed requests; `subscribe`
-    /// is handled here and reported as a `Get` so the client gets a state.
+    /// is handled here and reported as a `Get` so the client gets a state,
+    /// and `hold-keys` is answered here (see `keys_held`).
     pub fn read_client(&mut self, slot: usize) -> Vec<Incoming> {
         let mut out = Vec::new();
 
@@ -228,6 +237,10 @@ impl IpcServer {
                 }),
                 Ok(Request::Rules) => out.push(Incoming::Rules { client: slot }),
                 Ok(Request::SetRule { rule }) => out.push(Incoming::SetRule { client: slot, rule }),
+                Ok(Request::HoldKeys) => {
+                    client.holds_keys = true;
+                    client.queue(&Reply::Ok);
+                }
                 Err(e) => client.queue(&Reply::error(format!("bad request: {e}"))),
             }
         }

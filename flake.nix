@@ -93,6 +93,7 @@
             fileset = pkgs.lib.fileset.unions [
               ./session
               ./img/org.glue.Calendar.svg
+              ./img/org.glue.Settings.svg
               ./docs/CONFIG.md
               ./README.md
             ];
@@ -111,7 +112,9 @@
             install -Dm644 session/glue-portals.conf -t $out/share/xdg-desktop-portal
             install -Dm644 session/glue-session.target -t $out/lib/systemd/user
             install -Dm644 session/org.glue.Calendar.desktop -t $out/share/applications
-            install -Dm644 img/org.glue.Calendar.svg -t $out/share/icons/hicolor/scalable/apps
+            install -Dm644 session/org.glue.Settings.desktop -t $out/share/applications
+            install -Dm644 img/org.glue.Calendar.svg img/org.glue.Settings.svg \
+              -t $out/share/icons/hicolor/scalable/apps
             install -Dm644 docs/CONFIG.md README.md -t $out/share/doc/glue
             runHook postInstall
           '';
@@ -153,6 +156,13 @@
           # Link with mold in the dev shell only; linking the GTK panel is a
           # large share of each incremental rebuild.
           RUSTFLAGS = "-C link-arg=-fuse-ld=mold";
+          # The binaries cargo builds are not wrapped like the package's, so
+          # GTK has to be told here where the settings schemas of its own
+          # dialogs are (color and file chooser in glue-settings); a dialog
+          # whose schema is missing ends the program.
+          shellHook = ''
+            export XDG_DATA_DIRS="${pkgs.gtk4}/share/gsettings-schemas/${pkgs.gtk4.name}''${XDG_DATA_DIRS:+:$XDG_DATA_DIRS}"
+          '';
         };
       });
     };

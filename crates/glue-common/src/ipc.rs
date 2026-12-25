@@ -7,7 +7,8 @@
 //! action of that name runs, and a `dismiss` reply every time a layer surface
 //! takes the keyboard for itself. `layout` is answered with one `layout` reply,
 //! `rules` with one `rules` reply. A `window-menu` reply is pushed when the
-//! menu of a window is asked for.
+//! menu of a window is asked for. `hold-keys` is answered with `ok` and lasts
+//! for as long as the connection it came on.
 
 use crate::rules::Rule;
 use crate::SnapZone;
@@ -38,6 +39,11 @@ pub enum Request {
     /// app id and title), and save the rules. A rule that sets nothing
     /// removes the one it stands for.
     SetRule { rule: Rule },
+    /// Leave the key bindings off for as long as this connection is open, so
+    /// that every key reaches the focused window: for a program that asks
+    /// for the keys of a binding to be pressed (glue-settings). Tied to the
+    /// connection so that a program that dies cannot leave them off.
+    HoldKeys,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

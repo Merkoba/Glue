@@ -13,6 +13,14 @@ border_width = 3
 font_size = 19
 ```
 
+- `glue-settings` (**Super + ,**, the settings button in the clock's popup, or
+  "Glue Settings" in the launcher) is a window that edits this file: a control
+  for every key below, a search, and a page for the key bindings. It applies
+  changes as they are made, writes only what differs from the defaults, and
+  keeps the comments and the order of what you wrote. `glue-settings <page>`
+  opens it on a page: `general`, `appearance`, `windows`, `input`, `bindings`,
+  `panel`, `desktop`, `pickers`, `notifications`, `lock`, `calendar`, `about`.
+  A click on the panel's **Config** warning opens it too.
 - Run `gluectl default-config` to print the full default file, with comments.
 - Unknown keys are reported as errors, so typos do not go unnoticed. When the
   file has an error, glue uses the defaults for everything and the panel shows
@@ -169,6 +177,7 @@ its keys to `"none"`.
 | Alt + Tab / Alt + Shift + Tab | `focus-next` / `focus-prev` |
 | Super + space | `launcher` |
 | Super + Return | `spawn alacritty` |
+| Super + comma | `spawn glue-settings` (the settings window) |
 | Print | `spawn jabo region` (screenshot of a region) |
 | Ctrl + Print | `spawn jabo window` (screenshot of a window) |
 | Ctrl + Shift + Print | `spawn jabo monitor` (screenshot of a monitor) |
@@ -586,11 +595,12 @@ it are lost, hand-written rules are kept.
 
 | Path | Purpose |
 |------|---------|
-| `~/.config/glue/config.toml` | Your settings. |
+| `~/.config/glue/config.toml` | Your settings, written by hand or by `glue-settings`. |
 | `~/.config/glue/rules.toml` | [Window rules](#window-rules), written by hand or by the window menu. |
 | `~/.config/glue/panel.css` | Optional extra panel CSS. |
 | `~/.config/glue/calendar.css` | Optional extra calendar CSS. |
 | `~/.config/glue/lock.css` | Optional extra lock screen CSS. |
+| `~/.config/glue/settings.css` | Optional extra CSS for the settings window (`window.glue-settings`). |
 | `~/.local/share/glue/calendar-notes.json` | The notes of the days, written by the calendar. |
 | `~/.local/state/glue/window-geometry` | Size and position of the windows whose rule has `remember_geometry`, written by gluewm. |
 | `~/.local/state/glue/pinned` | Pinned applications, written by the panel. |
