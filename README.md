@@ -538,6 +538,34 @@ made to be used with it; none is required.
 | [Jabo](https://github.com/Merkoba/Jabo) | Screenshots of a region, a window or a monitor, saved and copied with no window in between. The Print keys and the screenshot button in the clock's popup run it by default, and it asks gluewm where the windows are. |
 | [Timba](https://github.com/Merkoba/Timba) | A small, fast image viewer: one window per image, native Wayland, animated GIFs. |
 
+### KDE applications
+
+glue brings no file manager, editor or archiver, and is set up so that
+KDE's fit in: [Dolphin](https://apps.kde.org/dolphin/) and the rest of the
+KDE applications look and behave here as they do in Plasma. What the
+session does for them:
+
+- **Title bars.** KDE and Qt applications leave their decoration to the
+  desktop, and gluewm draws it: the same title bar and resize edges on
+  every one of them. Applications that draw their own header keep it.
+- **Look.** `glue-session` loads the KDE platform theme for Qt
+  (`QT_QPA_PLATFORMTHEME=kde`, unless you set another), so Qt applications
+  take their colors, icons and fonts from `~/.config/kdeglobals`, e.g.
+  Breeze Dark. It needs the `plasma-integration` package; without it Qt
+  falls back to its plain light look.
+- **File dialogs.** The file chooser is KDE's when
+  `xdg-desktop-portal-kde` is installed, so opening and saving a file
+  looks like Dolphin in every application that asks the portal; the GTK
+  one is used otherwise.
+- **Passwords.** KWallet is the preferred password store, opened with
+  your login password as in Plasma (see [Wallet](#wallet)).
+- **Tray.** The panel's tray speaks StatusNotifierItem, the protocol of
+  Plasma's tray, with the menus of the items.
+- **Clipboard.** What a password manager marks as secret the KDE way
+  (`x-kde-passwordManagerHint`) is kept out of the clipboard history.
+
+None of it needs Plasma itself installed, only the packages named above.
+
 ## Configuration
 
 Everything works without a config file. To change something, open the
