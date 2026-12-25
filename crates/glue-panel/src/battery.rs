@@ -267,10 +267,10 @@ pub fn view(battery: &Rc<Battery>) -> gtk::Widget {
     // All weak: the signal lives in the battery, and the widgets go away
     // with their monitor.
     let weak = Rc::downgrade(battery);
-    let (row_ref, icon_ref, value_ref) = (row.downgrade(), icon.downgrade(), value.downgrade());
+    let (icon_ref, value_ref) = (icon.downgrade(), value.downgrade());
 
-    let update = move || {
-        let (Some(battery), Some(row)) = (weak.upgrade(), row_ref.upgrade()) else {
+    let update = move |row: &gtk::Box| {
+        let Some(battery) = weak.upgrade() else {
             return;
         };
 
@@ -288,13 +288,13 @@ pub fn view(battery: &Rc<Battery>) -> gtk::Widget {
         let alert = alert_for(Some(reading), battery.low, battery.critical);
         value.set_text(&format!("{}%", reading.percent));
         icon.set_icon_name(Some(icon_name(reading)));
-        ui::set_class(&row, "charging", reading.charge == Charge::Charging);
-        ui::set_class(&row, "low", alert == Alert::Low);
-        ui::set_class(&row, "critical", alert == Alert::Critical);
+        ui::set_class(row, "charging", reading.charge == Charge::Charging);
+        ui::set_class(row, "low", alert == Alert::Low);
+        ui::set_class(row, "critical", alert == Alert::Critical);
     };
 
-    update();
-    battery.changed.connect(update);
+    update(&row);
+    battery.changed.connect_object(&row, update);
     row.upcast()
 }
 

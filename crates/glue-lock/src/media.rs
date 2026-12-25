@@ -69,6 +69,11 @@ fn line(class: &str) -> gtk::Label {
     label.add_css_class(class);
     label.set_ellipsize(gtk::pango::EllipsizeMode::End);
     label.set_max_width_chars(34);
+
+    // Whatever a player calls its track: a title with line breaks in it
+    // would otherwise make the card as tall as it likes.
+    label.set_single_line_mode(true);
+
     label
 }
 

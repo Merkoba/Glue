@@ -85,23 +85,24 @@ fn config_warning(hub: &Rc<Hub>, own_error: Option<String>) -> gtk::Widget {
     ind.button
         .connect_clicked(|_| process::spawn_shell("glue-settings about"));
 
-    let update = {
-        let (wm, button) = (hub.wm.clone(), ind.button.clone());
+    let wm = hub.wm.clone();
 
-        move || {
-            let error = wm
-                .state()
-                .config_error
-                .clone()
-                .or_else(|| own_error.clone());
+    let update = move |button: &gtk::Button| {
+        let error = wm
+            .state()
+            .config_error
+            .clone()
+            .or_else(|| own_error.clone());
 
-            button.set_visible(error.is_some());
-            button.set_tooltip_text(error.as_deref());
-        }
+        button.set_visible(error.is_some());
+        button.set_tooltip_text(error.as_deref());
     };
 
-    update();
-    hub.wm.changed.connect(update);
+    update(&ind.button);
+
+    // For as long as the button is there, which is as long as its monitor.
+    hub.wm.changed.connect_object(&ind.button, update);
+
     ind.button.upcast()
 }
 

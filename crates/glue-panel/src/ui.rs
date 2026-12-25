@@ -17,12 +17,45 @@ pub fn popover(parent: &impl IsA<gtk::Widget>, class: &str) -> gtk::Popover {
     popover
 }
 
+/// A popup that stays on its panel widget for as long as that is there (a
+/// [`Menu`], which is made for one use, takes itself off).
+pub fn fixed_popover(parent: &impl IsA<gtk::Widget>, class: &str) -> gtk::Popover {
+    let popover = popover(parent, class);
+    let weak = popover.downgrade();
+
+    // GTK leaves a popup to whoever hung it on a widget: one that is still
+    // there when the widget goes (with the panel of an unplugged monitor)
+    // is complained about and left pointing at a parent that is no more.
+    parent.connect_destroy(move |_| {
+        if let Some(popover) = weak.upgrade() {
+            popover.unparent();
+        }
+    });
+
+    popover
+}
+
 /// Whether a popup that hangs on `widget` is open.
 pub fn popup_open(widget: &impl IsA<gtk::Widget>) -> bool {
     let mut child = widget.first_child();
 
     while let Some(c) = child {
         if c.is::<gtk::Popover>() && c.is_visible() {
+            return true;
+        }
+
+        child = c.next_sibling();
+    }
+
+    false
+}
+
+/// Whether a popup is open on `widget` or on anything inside of it.
+pub fn any_popup_open(widget: &gtk::Widget) -> bool {
+    let mut child = widget.first_child();
+
+    while let Some(c) = child {
+        if (c.is::<gtk::Popover>() && c.is_visible()) || any_popup_open(&c) {
             return true;
         }
 
@@ -382,7 +415,7 @@ pub fn applet_popover(
     parent: &impl IsA<gtk::Widget>,
     title: &str,
 ) -> (gtk::Popover, gtk::Box, gtk::Box) {
-    let popover = popover(parent, "glue-applet");
+    let popover = fixed_popover(parent, "glue-applet");
     let outer = gtk::Box::new(gtk::Orientation::Vertical, 10);
     let head = gtk::Box::new(gtk::Orientation::Horizontal, 12);
     let label = gtk::Label::new(Some(title));

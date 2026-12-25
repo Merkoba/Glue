@@ -234,11 +234,11 @@ pub fn view(sysmon: &Rc<Sysmon>, metric: Metric) -> gtk::Widget {
 
     // Both weak: the signal lives in the sampler, and the label goes away
     // with its monitor.
-    let (weak, label) = (Rc::downgrade(sysmon), value.downgrade());
+    let weak = Rc::downgrade(sysmon);
     let shown = Cell::new(None);
 
-    let update = move || {
-        let (Some(sysmon), Some(label)) = (weak.upgrade(), label.upgrade()) else {
+    let update = move |label: &gtk::Label| {
+        let Some(sysmon) = weak.upgrade() else {
             return;
         };
 
@@ -250,8 +250,8 @@ pub fn view(sysmon: &Rc<Sysmon>, metric: Metric) -> gtk::Widget {
         }
     };
 
-    update();
-    sysmon.changed.connect(update);
+    update(&value);
+    sysmon.changed.connect_object(&value, update);
     row.upcast()
 }
 

@@ -25,29 +25,30 @@ pub fn layout(hub: &Rc<Hub>) -> gtk::Widget {
     ind.button
         .connect_clicked(move |_| wm.action("next-layout", None));
 
-    let update = {
-        let wm = hub.wm.clone();
-        let button = ind.button.clone();
-        let label = ind.label.clone();
+    let wm = hub.wm.clone();
+    let label = ind.label.clone();
 
-        move || {
-            let state = wm.state();
+    let update = move |button: &gtk::Button| {
+        let state = wm.state();
 
-            let text = state
-                .layout_labels
-                .get(state.layout as usize)
-                .cloned()
-                .unwrap_or_default();
+        let text = state
+            .layout_labels
+            .get(state.layout as usize)
+            .cloned()
+            .unwrap_or_default();
 
-            label.set_text(&text);
+        label.set_text(&text);
 
-            // Nothing to switch between with a single layout.
-            button.set_visible(state.layout_labels.len() > 1);
-        }
+        // Nothing to switch between with a single layout.
+        button.set_visible(state.layout_labels.len() > 1);
     };
 
-    update();
-    hub.wm.changed.connect(update);
+    update(&ind.button);
+
+    // For as long as the button is there: gluewm's connection outlives the
+    // panel of a monitor that is unplugged.
+    hub.wm.changed.connect_object(&ind.button, update);
+
     ind.button.upcast()
 }
 
@@ -67,10 +68,9 @@ pub(crate) fn show_volume(hub: &Rc<Hub>, ind: &Indicator) -> bool {
 
     let update = {
         let audio = audio.clone();
-        let button = ind.button.clone();
         let label = ind.label.clone();
 
-        move || match audio.volume() {
+        move |button: &gtk::Button| match audio.volume() {
             Some(_) if audio.muted() => {
                 label.set_text("Muted");
                 button.add_css_class("muted");
@@ -86,8 +86,11 @@ pub(crate) fn show_volume(hub: &Rc<Hub>, ind: &Indicator) -> bool {
         }
     };
 
-    update();
-    audio.changed.connect(update);
+    update(&ind.button);
+
+    // For as long as the button is there: the audio service outlives the
+    // panel of a monitor that is unplugged.
+    audio.changed.connect_object(&ind.button, update);
 
     // Weak, as the controllers live on the button. What happens inside the
     // open popup bubbles up to the button it hangs on, so the wheel and the
@@ -112,6 +115,24 @@ pub(crate) fn show_volume(hub: &Rc<Hub>, ind: &Indicator) -> bool {
     true
 }
 
+/// Most notches taken from one scroll event; a device that reports more in
+/// one go is not telling the truth.
+const MAX_NOTCHES: f64 = 20.0;
+
+/// The whole wheel notches a scroll of `dy` adds up to, with what is left
+/// of earlier ones in `pending`: mice report whole notches, touchpads many
+/// small fractions. Negative is up.
+fn notches(pending: &Cell<f64>, dy: f64) -> i32 {
+    if !dy.is_finite() {
+        return 0;
+    }
+
+    let total = (pending.get() + dy).clamp(-MAX_NOTCHES, MAX_NOTCHES);
+    let whole = total.trunc();
+    pending.set(total - whole);
+    whole as i32
+}
+
 /// A scroll controller that steps the volume, for scrolls where `accept`
 /// returns true; other scrolls propagate.
 fn volume_scroll(
@@ -130,16 +151,13 @@ fn volume_scroll(
             return glib::Propagation::Proceed;
         }
 
-        // Mice report whole notches, touchpads many small fractions.
-        let mut total = pending.get() + dy;
+        let turned = notches(&pending, dy);
 
-        while total.abs() >= 1.0 {
-            let direction = if total < 0.0 { 1 } else { -1 };
-            audio.step(direction * step, max);
-            total -= total.signum();
+        // Up is louder.
+        for _ in 0..turned.abs() {
+            audio.step(-turned.signum() * step, max);
         }
 
-        pending.set(total);
         glib::Propagation::Stop
     });
 
@@ -175,10 +193,11 @@ pub fn volume_corner(hub: &Rc<Hub>, bar: &gtk::Widget, volume: &gtk::Widget) {
             return false;
         };
 
-        // Not while the indicator's popup is open: scrolls inside it bubble
-        // up to the bar as well.
+        // Not while a popup is open, the indicator's or any other on the
+        // panel: scrolls inside it bubble up to the bar as well, and where
+        // the pointer is then says nothing about this corner.
         volume.is_visible()
-            && !ui::popup_open(&volume)
+            && !ui::any_popup_open(&bar)
             && volume
                 .compute_bounds(&bar)
                 .is_some_and(|b| x >= b.x() as f64)
@@ -213,16 +232,13 @@ pub fn window_size_wheel(hub: &Rc<Hub>, bar: &gtk::Widget) {
             return glib::Propagation::Proceed;
         }
 
-        // Mice report whole notches, touchpads many small fractions.
-        let mut total = pending.get() + dy;
+        let turned = notches(&pending, dy);
+        let action = if turned < 0 { "grow" } else { "shrink" };
 
-        while total.abs() >= 1.0 {
-            let action = if total < 0.0 { "grow" } else { "shrink" };
+        for _ in 0..turned.abs() {
             hub.wm.action(action, None);
-            total -= total.signum();
         }
 
-        pending.set(total);
         glib::Propagation::Stop
     });
 
@@ -297,10 +313,10 @@ pub(crate) fn applet_row(
     (button, line)
 }
 
-/// A panel indicator with an icon whose click opens an applet popup with a
-/// title and an on/off switch. Returns the indicator, the popup, the switch
+/// A panel indicator with an icon, and an applet popup with a title and an
+/// on/off switch hanging on it. Returns the indicator, the popup, the switch
 /// and the box for the popup's content. The icon is the caller's to set
-/// (`show_status`).
+/// (`show_status`), and so is opening the popup on a click.
 fn switch_applet(class: &str, title: &str) -> (Indicator, gtk::Popover, gtk::Switch, gtk::Box) {
     let ind = Indicator::new(true);
     ind.button.add_css_class(class);
@@ -309,8 +325,6 @@ fn switch_applet(class: &str, title: &str) -> (Indicator, gtk::Popover, gtk::Swi
     let switch = gtk::Switch::new();
     switch.set_valign(gtk::Align::Center);
     head.append(&switch);
-    let p = popover.clone();
-    ind.button.connect_clicked(move |_| p.popup());
     (ind, popover, switch, body)
 }
 
@@ -324,22 +338,19 @@ struct Look {
 /// Keep the icon and tooltip of `ind` at what `look` returns, which is asked
 /// again whenever `changed` is emitted.
 fn show_status(ind: &Indicator, changed: &crate::util::Signal, look: impl Fn() -> Look + 'static) {
-    // Weak: the signal belongs to a service that outlives the panel of a
-    // monitor that is unplugged.
-    let (button, icon) = (ind.button.downgrade(), ind.icon.downgrade());
+    let icon = ind.icon.clone();
 
-    let update = move || {
-        let (Some(button), Some(icon)) = (button.upgrade(), icon.upgrade()) else {
-            return;
-        };
-
+    let update = move |button: &gtk::Button| {
         let look = look();
         icon.set_icon_name(Some(ui::pick_icon(&look.icons)));
         button.set_tooltip_text(Some(&look.tooltip));
     };
 
-    update();
-    changed.connect(update);
+    update(&ind.button);
+
+    // For as long as the button is there: the signal belongs to a service
+    // that outlives the panel of a monitor that is unplugged.
+    changed.connect_object(&ind.button, update);
 }
 
 /// Show the state a service reports on an applet's switch, without that
@@ -497,10 +508,13 @@ pub fn wifi(hub: &Rc<Hub>) -> gtk::Widget {
         updating_switch: Cell::new(false),
     });
 
-    let a = applet.clone();
+    // What is inside of the applet's popup refers to it weakly, here and in
+    // the rows: the applet holds the popup, and the two would keep each
+    // other alive for good.
+    let weak = Rc::downgrade(&applet);
 
     switch.connect_active_notify(move |s| {
-        if !a.updating_switch.get() {
+        if let Some(a) = weak.upgrade().filter(|a| !a.updating_switch.get()) {
             a.hub.net.set_wifi_enabled(s.is_active());
         }
     });
@@ -513,15 +527,22 @@ pub fn wifi(hub: &Rc<Hub>) -> gtk::Widget {
 
     // The networks are only looked at while the popup is open: the network
     // service only lists and scans between these two calls.
-    let a = applet.clone();
+    let weak = Rc::downgrade(&applet);
 
     popover.connect_show(move |_| {
-        a.hub.net.begin_scan();
-        a.rebuild();
+        if let Some(a) = weak.upgrade() {
+            a.hub.net.begin_scan();
+            a.rebuild();
+        }
     });
 
-    let a = applet.clone();
-    popover.connect_closed(move |_| a.hub.net.end_scan());
+    let net = hub.net.clone();
+    popover.connect_closed(move |_| net.end_scan());
+
+    // The click handler owns the applet, which so lives as long as the
+    // indicator does.
+    button.connect_clicked(move |_| applet.popover.popup());
+
     button.upcast()
 }
 
@@ -587,13 +608,18 @@ impl WifiApplet {
                 ap.active,
             );
 
-            let (this, a) = (self.clone(), ap.clone());
-            button.connect_clicked(move |_| this.activate(&a));
+            let (weak, a) = (Rc::downgrade(self), ap.clone());
+
+            button.connect_clicked(move |_| {
+                if let Some(this) = weak.upgrade() {
+                    this.activate(&a);
+                }
+            });
 
             if ap.known.is_some() {
                 let forget = forget_button("Forget this network and its password");
-                let (this, a) = (self.clone(), ap.clone());
-                forget.connect_clicked(move |_| this.hub.net.forget(&a));
+                let (net, a) = (self.hub.net.clone(), ap.clone());
+                forget.connect_clicked(move |_| net.forget(&a));
                 line.append(&forget);
             }
 
@@ -881,10 +907,12 @@ pub fn bluetooth(hub: &Rc<Hub>) -> gtk::Widget {
         })
     };
 
-    let (p, r) = (popover.clone(), rebuild.clone());
+    let r = rebuild.clone();
 
-    hub.bt.changed.connect(move || {
-        if p.is_visible() {
+    // For as long as the popup is there: the Bluetooth service outlives the
+    // panel of a monitor that is unplugged.
+    hub.bt.changed.connect_object(&popover, move |popover| {
+        if popover.is_visible() {
             r();
         }
     });
@@ -900,6 +928,7 @@ pub fn bluetooth(hub: &Rc<Hub>) -> gtk::Widget {
 
     let bt = hub.bt.clone();
     popover.connect_closed(move |_| bt.end_discovery());
+    button.connect_clicked(move |_| popover.popup());
     button.upcast()
 }
 

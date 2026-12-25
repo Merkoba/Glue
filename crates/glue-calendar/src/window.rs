@@ -501,8 +501,12 @@ impl Window {
             let on_scroll = weak.clone();
 
             scroll.connect_scroll(move |_, _, dy| {
-                if let Some(this) = on_scroll.upgrade() {
-                    this.move_months(if dy > 0.0 { 1 } else { -1 });
+                // A scroll that goes nowhere (part of a notch, on some
+                // devices) is not one back.
+                if dy != 0.0 {
+                    if let Some(this) = on_scroll.upgrade() {
+                        this.move_months(if dy > 0.0 { 1 } else { -1 });
+                    }
                 }
 
                 glib::Propagation::Stop

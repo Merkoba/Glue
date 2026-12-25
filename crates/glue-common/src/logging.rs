@@ -1,6 +1,8 @@
 //! The logger of the binaries: `<program>: <level>: <message>` on stderr,
 //! with the level taken from `GLUE_LOG`.
 
+use std::io::Write;
+
 /// Writes records to stderr.
 struct Logger {
     program: &'static str,
@@ -17,7 +19,11 @@ impl log::Log for Logger {
     fn log(&self, record: &log::Record) {
         if self.enabled(record.metadata()) {
             // The one place that may print: this is where `log` ends up.
-            eprintln!(
+            // Not `eprintln!`, which panics when stderr cannot be written
+            // to (whoever read the log is gone): a message that cannot be
+            // told must not take the window manager or a locked screen down.
+            let _ = writeln!(
+                std::io::stderr(),
                 "{}: {}: {}",
                 self.program,
                 record.level().as_str().to_lowercase(),

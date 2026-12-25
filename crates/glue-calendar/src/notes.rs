@@ -20,10 +20,12 @@ pub struct Notes {
     blocked: bool,
 }
 
-/// The notes of a file: none when it is not there, an error when it is
-/// there and cannot be read.
+/// The notes of a file: none when it is not there or empty, an error when
+/// it is there and cannot be read.
 fn read(path: &Path) -> Result<BTreeMap<String, String>, String> {
     match std::fs::read_to_string(path) {
+        // An empty file holds nothing that writing could replace.
+        Ok(text) if text.trim().is_empty() => Ok(BTreeMap::new()),
         Ok(text) => serde_json::from_str(&text).map_err(|e| e.to_string()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(BTreeMap::new()),
         Err(e) => Err(e.to_string()),

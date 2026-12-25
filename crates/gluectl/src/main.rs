@@ -23,17 +23,29 @@ Actions are the same as in config.toml key bindings, for example:
   gluectl reload
 ";
 
+/// Write to the standard output; says whether somebody still reads it.
+///
+/// Not `print!`, which panics when the reader is gone: `gluectl watch | head
+/// -1` ends that way, and it is the reader saying it has enough, not an error.
+fn print(text: &str) -> Result<bool, String> {
+    let mut out = std::io::stdout().lock();
+
+    match out.write_all(text.as_bytes()).and_then(|()| out.flush()) {
+        Ok(()) => Ok(true),
+        Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => Ok(false),
+        Err(e) => Err(format!("cannot write the output: {e}")),
+    }
+}
+
 fn run() -> Result<(), String> {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
 
     if args.is_empty() || args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
-        print!("{USAGE}");
-        return Ok(());
+        return print(USAGE).map(|_| ());
     }
 
     if args[0] == "default-config" {
-        print!("{}", glue_common::config::DEFAULT_CONFIG);
-        return Ok(());
+        return print(glue_common::config::DEFAULT_CONFIG).map(|_| ());
     }
 
     let mut window = None;
@@ -84,40 +96,28 @@ fn run() -> Result<(), String> {
     for line in reader.lines() {
         let line = line.map_err(io)?;
 
-        match serde_json::from_str::<Reply>(&line) {
-            Ok(Reply::State(state)) => {
-                let text = if watch {
-                    serde_json::to_string(&state)
-                } else {
-                    serde_json::to_string_pretty(&state)
-                };
-
-                let text = text.map_err(|e| format!("cannot print the state: {e}"))?;
-                println!("{text}");
-            }
-            Ok(Reply::Layout(layout)) => {
-                let text = serde_json::to_string_pretty(&layout)
-                    .map_err(|e| format!("cannot print the layout: {e}"))?;
-
-                println!("{text}");
-            }
-            Ok(Reply::Rules { rules }) => {
-                let text = serde_json::to_string_pretty(&rules)
-                    .map_err(|e| format!("cannot print the rules: {e}"))?;
-
-                println!("{text}");
-            }
-            Ok(Reply::Monitors { monitors }) => {
-                let text = serde_json::to_string_pretty(&monitors)
-                    .map_err(|e| format!("cannot print the monitors: {e}"))?;
-
-                println!("{text}");
-            }
+        // What the reply has to show, if anything.
+        let shown = match serde_json::from_str::<Reply>(&line) {
+            // One line per state when they keep coming.
+            Ok(Reply::State(state)) if watch => serde_json::to_string(&state),
+            Ok(Reply::State(state)) => serde_json::to_string_pretty(&state),
+            Ok(Reply::Layout(layout)) => serde_json::to_string_pretty(&layout),
+            Ok(Reply::Rules { rules }) => serde_json::to_string_pretty(&rules),
+            Ok(Reply::Monitors { monitors }) => serde_json::to_string_pretty(&monitors),
             // For the panel; nothing to print.
-            Ok(Reply::Launcher | Reply::Clipboard | Reply::Dismiss | Reply::WindowMenu { .. }) => {}
-            Ok(Reply::Ok) => {}
+            Ok(Reply::Launcher | Reply::Clipboard | Reply::Dismiss | Reply::WindowMenu { .. }) => {
+                Ok(String::new())
+            }
+            Ok(Reply::Ok) => Ok(String::new()),
             Ok(Reply::Error { message }) => return Err(message),
             Err(e) => return Err(format!("unexpected reply from gluewm: {e}")),
+        };
+
+        let text = shown.map_err(|e| format!("cannot print the reply: {e}"))?;
+
+        // Done as well when nobody reads the output any more.
+        if !text.is_empty() && !print(&format!("{text}\n"))? {
+            return Ok(());
         }
 
         if !watch {
