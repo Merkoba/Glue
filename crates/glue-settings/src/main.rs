@@ -6,6 +6,7 @@
 
 mod bindings;
 mod brightness;
+mod ddc;
 mod displays;
 mod pages;
 mod rows;

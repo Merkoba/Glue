@@ -34,6 +34,17 @@ in
         {option}`xdg.portal.wlr.settings.screencast` to use a picker.
       '';
     };
+
+    monitorBrightness = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = ''
+        Whether to set up what the settings window needs to change the
+        brightness of monitors over DDC/CI: ddcutil, the i2c-dev kernel
+        module, and ddcutil's udev rule, which opens the i2c buses of the
+        graphics cards to whoever is logged in at the seat.
+      '';
+    };
   };
 
   config = lib.mkIf cfg.enable (lib.mkMerge [
@@ -64,6 +75,15 @@ in
         u2f.enable = true;
         unixAuth = false;
       };
+    })
+
+    (lib.mkIf cfg.monitorBrightness {
+      # glue-settings runs ddcutil for the brightness of a monitor.
+      environment.systemPackages = [ pkgs.ddcutil ];
+      # /dev/i2c-*, which the monitors are asked over.
+      boot.kernelModules = [ "i2c-dev" ];
+      # 60-ddcutil-i2c.rules: uaccess on the i2c buses of the graphics cards.
+      services.udev.packages = [ pkgs.ddcutil ];
     })
 
     (lib.mkIf cfg.screenSharing {

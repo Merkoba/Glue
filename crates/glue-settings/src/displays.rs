@@ -4,10 +4,12 @@
 //! `[monitor."..."]` section of config.toml, which gluewm applies. Every
 //! change has to be confirmed within a few seconds, or the section goes back
 //! to what it was: a mode the monitor cannot show must not need a second,
-//! working monitor to get out of. Under the cards, the brightness of the
-//! built-in screen (brightness.rs).
+//! working monitor to get out of. A card also has the brightness of its
+//! monitor where the monitor can be asked for it (ddc.rs); under the cards,
+//! the brightness of the built-in screen (brightness.rs).
 
 use crate::brightness::Brightness;
+use crate::ddc::Ddc;
 use crate::rows::{on_commit, wheel_scrolls_page};
 use crate::store::Store;
 use crate::wm;
@@ -60,6 +62,8 @@ pub struct Displays {
     cards: gtk::Box,
     /// The slider of the backlight, on a machine that has one.
     brightness: Option<Rc<Brightness>>,
+    /// The brightness of the monitors that can be asked for it.
+    ddc: Rc<Ddc>,
     /// The monitors the cards show, to tell when they have to be built
     /// again; `None` has them built again whatever gluewm says.
     shown: RefCell<Option<Vec<MonitorState>>>,
@@ -177,17 +181,30 @@ impl Displays {
             widget.append(&brightness.widget);
         }
 
-        let page = Rc::new_cyclic(|me| Displays {
-            me: me.clone(),
-            widget,
-            store: store.clone(),
-            trial_bar,
-            trial_text,
-            status,
-            cards,
-            brightness,
-            shown: RefCell::default(),
-            trial: RefCell::default(),
+        let page = Rc::new_cyclic(|me: &Weak<Displays>| {
+            let weak = me.clone();
+
+            // The cards are built again once it is known which monitors can
+            // be asked for their brightness.
+            let ddc = Ddc::new(move || {
+                if let Some(page) = weak.upgrade() {
+                    page.rebuild();
+                }
+            });
+
+            Displays {
+                me: me.clone(),
+                ddc,
+                widget,
+                store: store.clone(),
+                trial_bar,
+                trial_text,
+                status,
+                cards,
+                brightness,
+                shown: RefCell::default(),
+                trial: RefCell::default(),
+            }
         });
 
         // Weak references below: the widgets are owned by the page.
@@ -214,6 +231,7 @@ impl Displays {
         page.widget.connect_map(move |_| {
             if let Some(page) = weak.upgrade() {
                 page.refresh();
+                page.ddc.reread();
             }
         });
 
@@ -294,6 +312,15 @@ impl Displays {
 
         let enabled = monitors.iter().filter(|monitor| monitor.enabled).count();
 
+        // Before the cards, which have a row for what it knows by then.
+        let on = monitors
+            .iter()
+            .filter(|monitor| monitor.enabled)
+            .map(|monitor| monitor.name.clone())
+            .collect();
+
+        self.ddc.watch(on);
+
         for monitor in &monitors {
             // The last monitor that is on stays on.
             let may_turn_off = enabled > 1;
@@ -301,6 +328,15 @@ impl Displays {
         }
 
         *self.shown.borrow_mut() = Some(monitors);
+    }
+
+    /// Build the cards again, whatever gluewm says of the monitors.
+    fn rebuild(&self) {
+        *self.shown.borrow_mut() = None;
+
+        if self.widget.is_mapped() {
+            self.refresh();
+        }
     }
 
     /// Show `text` in the place of the cards.
@@ -620,6 +656,10 @@ impl Displays {
                 "Adaptive sync, for monitors that have it",
                 &switch,
             ));
+        }
+
+        if let Some(row) = self.ddc.row(&monitor.name) {
+            card.append(&row);
         }
 
         card

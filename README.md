@@ -160,6 +160,17 @@ Volume and media keys work out of the box (through `wpctl` and `playerctl`),
 and so do the brightness keys of a laptop (through `brightnessctl`); the
 brightness also has a slider on the Displays page of the settings window.
 
+#### Monitor brightness
+
+The Displays page also has a brightness slider on the card of every monitor
+that can be asked for it over DDC/CI, which is how a monitor on a cable is
+dimmed. It runs `ddcutil`, and takes the `i2c-dev` kernel module loaded and
+`/dev/i2c-*` open to your user: ddcutil's udev rule (`60-ddcutil-i2c.rules`)
+does that for whoever is logged in, as does membership of the `i2c` group
+where the distribution has one. The NixOS module sets all of it up
+(`programs.glue.monitorBrightness`, on by default). `ddcutil getvcp 10` tells
+whether a monitor answers; some need DDC/CI turned on in their own menu.
+
 ### The panel
 
 - **Taskbar** – the windows of the workspace shown on that monitor. Click to
@@ -322,7 +333,7 @@ See `[lock]` in the config to leave out the wallpaper or the media buttons.
 ### Requirements
 
 At run time: [river] 0.4 or newer, and for the full experience
-`jabo` (screenshots), `curl` (titles of copied links), `wpctl` (WirePlumber), `playerctl`, `brightnessctl` (laptops), NetworkManager and BlueZ. An icon theme
+`jabo` (screenshots), `curl` (titles of copied links), `wpctl` (WirePlumber), `playerctl`, `brightnessctl` (laptops), `ddcutil` (monitor brightness), NetworkManager and BlueZ. An icon theme
 with symbolic icons (Adwaita, Breeze, Papirus, ...) should be installed.
 
 Password prompts need polkit running as a system service, with its
@@ -388,7 +399,9 @@ Screen sharing (OBS, browsers) goes through xdg-desktop-portal-wlr, set to
 share the first monitor without asking; to pick a monitor instead, set
 `xdg.portal.wlr.settings.screencast.chooser_type` (and a picker: slurp,
 wofi, rofi, ...), or turn the portal off with
-`programs.glue.screenSharing = false`. `programs.glue.package` takes another
+`programs.glue.screenSharing = false`. It also sets up the
+[brightness of monitors](#monitor-brightness) (`ddcutil`, `i2c-dev`, access
+to the i2c buses), unless `programs.glue.monitorBrightness = false`. `programs.glue.package` takes another
 build of glue.
 
 <details>
