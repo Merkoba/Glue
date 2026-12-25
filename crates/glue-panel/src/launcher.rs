@@ -59,11 +59,7 @@ impl Usage {
         lines.sort();
         let path = usage_path();
 
-        if let Some(dir) = path.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
-
-        if let Err(e) = std::fs::write(&path, lines.concat()) {
+        if let Err(e) = crate::util::write_state(&path, &lines.concat()) {
             log::warn!("cannot save launcher usage to {}: {e}", path.display());
         }
     }
@@ -161,17 +157,18 @@ impl Texts {
             Hit::Loose => 20,
         });
 
-        // The loose kinds of match would bring up unrelated applications here.
+        // The loose kinds of match would bring up unrelated applications
+        // here. Each text is rated on its own: one found loosely does not
+        // hide another that has the word inside.
         let by_others = self
             .others
             .iter()
-            .filter_map(|text| find(text, word))
-            .max()
-            .and_then(|hit| match hit {
+            .filter_map(|text| match find(text, word)? {
                 Hit::Exact | Hit::Prefix | Hit::WordStart => Some(50),
                 Hit::Inside => Some(40),
                 Hit::Initials | Hit::Loose => None,
-            });
+            })
+            .max();
 
         by_name.max(by_others)
     }
@@ -288,6 +285,16 @@ mod tests {
         assert_eq!(names("gimp", |_| 0), ["gimp"]);
         assert_eq!(names("FOLDER", |_| 0), ["files"]);
         assert!(names("zzz", |_| 0).is_empty());
+    }
+
+    #[test]
+    fn other_texts_are_rated_one_by_one() {
+        // "wb" is the initials of the kind of program, which does not count,
+        // and inside a keyword, which does.
+        let list = [app("x", "Thing", "Web Browser", &["newbie"])];
+        assert_eq!(rank(&list, "wb", |_| 0).len(), 1);
+        let list = [app("x", "Thing", "Web Browser", &[])];
+        assert!(rank(&list, "wb", |_| 0).is_empty());
     }
 
     #[test]

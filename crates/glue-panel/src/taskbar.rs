@@ -620,7 +620,7 @@ impl Taskbar {
                     b.set_sensitive(enabled);
                     let mpris = hub.mpris.clone();
                     let bus = player.bus.clone();
-                    let popover = menu.popover.clone();
+                    let popover = menu.popover.downgrade();
 
                     b.connect_clicked(move |_| {
                         mpris.control(&bus, method);
@@ -628,7 +628,9 @@ impl Taskbar {
                         // Play/pause closes the menu; skipping tracks keeps
                         // it open so several can be skipped in a row.
                         if method == "PlayPause" {
-                            popover.popdown();
+                            if let Some(popover) = popover.upgrade() {
+                                popover.popdown();
+                            }
                         }
                     });
 

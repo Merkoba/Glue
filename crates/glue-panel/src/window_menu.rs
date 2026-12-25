@@ -489,6 +489,12 @@ fn fill_own(hub: &Rc<Hub>, menu: &Rc<Menu>, id: u64) {
 /// up for as long as the menu is open. A click on it, anywhere beside the
 /// menu, closes the menu.
 fn show_at(app: &gtk::Application, hub: &Rc<Hub>, id: u64, x: i32, y: i32) {
+    // The window went away on the way here: no surface is put up for a menu
+    // with nothing in it.
+    if window_state(hub, id).is_none() {
+        return;
+    }
+
     let state = hub.wm.state();
     let inside = |o: &&glue_common::ipc::OutputState| {
         x >= o.x && x < o.x + o.width && y >= o.y && y < o.y + o.height

@@ -48,13 +48,18 @@ pub fn connector_of(monitor: &gdk::Monitor) -> Option<String> {
 }
 
 /// The output a monitor's widgets follow: the one with that connector name,
-/// or the first one while the name is not known.
+/// or the first one while a name is not known, here or in gluewm. A monitor
+/// that gluewm has under no name (not yet, or no more) follows none, so
+/// that it never shows what is on another one.
 pub fn output_of<'a>(state: &'a State, connector: &Option<String>) -> Option<&'a OutputState> {
+    let named = |o: &&OutputState| connector.is_some() && o.name == *connector;
+    let unknown = connector.is_none() || state.outputs.iter().any(|o| o.name.is_none());
+
     state
         .outputs
         .iter()
-        .find(|o| connector.is_some() && o.name == *connector)
-        .or_else(|| state.outputs.first())
+        .find(named)
+        .or_else(|| state.outputs.first().filter(|_| unknown))
 }
 
 /// The gdk monitor of one of gluewm's outputs.

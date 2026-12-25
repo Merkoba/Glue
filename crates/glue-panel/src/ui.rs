@@ -294,10 +294,15 @@ impl Menu {
 
     /// Append an entry that closes the menu and runs `f` when chosen.
     fn add(&self, button: gtk::Button, f: impl Fn() + 'static) -> gtk::Button {
-        let popover = self.popover.clone();
+        // Weak: the entry is inside the popup, and holding on to it would
+        // keep both alive after the menu closed.
+        let popover = self.popover.downgrade();
 
         button.connect_clicked(move |_| {
-            popover.popdown();
+            if let Some(popover) = popover.upgrade() {
+                popover.popdown();
+            }
+
             f();
         });
 

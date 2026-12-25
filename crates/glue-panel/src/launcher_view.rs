@@ -116,6 +116,15 @@ fn row_parts(row: &gtk::Box) -> Option<(gtk::Image, gtk::Label, gtk::Label)> {
     ))
 }
 
+impl Listed {
+    /// The application a key stands for. Of the ones the launcher opened
+    /// with: the index may have been read again since, and a row whose
+    /// application is not found would keep showing another one.
+    fn app(&self, key: &str) -> Option<&Rc<App>> {
+        self.all.iter().find(|app| app.id == key)
+    }
+}
+
 impl Source for Listed {
     fn search(&self, query: &str) -> Vec<String> {
         let Some(launcher) = self.launcher.upgrade() else {
@@ -137,9 +146,7 @@ impl Source for Listed {
     }
 
     fn fill_row(&self, row: &gtk::Box, key: &str) {
-        let app = self.launcher.upgrade().and_then(|l| l.apps.by_id(key));
-
-        let (Some(app), Some((icon, name, about))) = (app, row_parts(row)) else {
+        let (Some(app), Some((icon, name, about))) = (self.app(key), row_parts(row)) else {
             return;
         };
 
@@ -161,8 +168,8 @@ impl Source for Listed {
             return;
         };
 
-        if let Some(app) = launcher.apps.by_id(key) {
-            launcher.launch(&app);
+        if let Some(app) = self.app(key) {
+            launcher.launch(app);
         }
     }
 

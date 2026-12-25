@@ -5,7 +5,11 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::time::{Instant, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
+
+/// How long a window whose application was not found waits before the
+/// application directories are looked at again.
+const RECHECK: Duration = Duration::from_secs(20);
 
 #[derive(Debug, Clone)]
 pub struct DesktopAction {
@@ -58,9 +62,9 @@ impl Context {
         }
     }
 
-    /// The command to run for an `Exec` line.
-    fn command(&self, exec: &str, in_terminal: bool) -> String {
-        let exec = strip_field_codes(exec);
+    /// The command to run for an `Exec` line of `entry`.
+    fn command(&self, exec: &str, in_terminal: bool, entry: &Entry) -> String {
+        let exec = expand_field_codes(exec, entry);
 
         if in_terminal && !exec.is_empty() && !self.terminal.is_empty() {
             format!("{} {exec}", self.terminal)
@@ -78,22 +82,50 @@ impl App {
     }
 }
 
-/// Remove the %f, %U, ... placeholders of the Desktop Entry spec.
-fn strip_field_codes(exec: &str) -> String {
+/// What the field codes of an `Exec` line say about the entry it is in.
+#[derive(Default)]
+struct Entry<'a> {
+    /// Name of the application, in the user's language (`%c`).
+    name: &'a str,
+    /// Its `Icon` key (`%i`); may be empty.
+    icon: &'a str,
+    /// Path of the .desktop file (`%k`).
+    file: &'a str,
+}
+
+/// A text as one word of a shell command.
+fn shell_quote(text: &str) -> String {
+    format!("'{}'", text.replace('\'', "'\\''"))
+}
+
+/// Fill in the placeholders of the Desktop Entry spec. The ones for files
+/// and URLs to open (%f, %U, ...) go, as nothing is opened; the ones about
+/// the entry itself are options that take a value (`--caption %c`), which
+/// would swallow the next argument if they went too.
+fn expand_field_codes(exec: &str, entry: &Entry) -> String {
     let mut out = String::with_capacity(exec.len());
     let mut chars = exec.chars();
 
     while let Some(c) = chars.next() {
-        if c == '%' {
-            if let Some('%') = chars.next() {
-                out.push('%');
-            }
-        } else {
+        if c != '%' {
             out.push(c);
+            continue;
+        }
+
+        match chars.next() {
+            Some('%') => out.push('%'),
+            Some('c') => out.push_str(&shell_quote(entry.name)),
+            Some('k') => out.push_str(&shell_quote(entry.file)),
+            Some('i') if !entry.icon.is_empty() => {
+                out.push_str("--icon ");
+                out.push_str(&shell_quote(entry.icon));
+            }
+            _ => {}
         }
     }
 
-    out.split_whitespace().collect::<Vec<_>>().join(" ")
+    // Only the ends: white space inside may be part of a quoted argument.
+    out.trim().to_string()
 }
 
 /// The main group of a .desktop file.
@@ -158,7 +190,6 @@ fn parse_desktop_file(path: &Path, id: &str, context: &Context) -> Option<App> {
 
     let in_terminal = kf.boolean(GROUP, "Terminal").unwrap_or(false);
     let raw_exec = kf.string(GROUP, "Exec").unwrap_or_default();
-    let exec = context.command(&raw_exec, in_terminal);
 
     // Optional text in the user's language.
     let text = |key: &str| {
@@ -167,10 +198,33 @@ fn parse_desktop_file(path: &Path, id: &str, context: &Context) -> Option<App> {
             .unwrap_or_default()
     };
 
-    let program = strip_field_codes(&raw_exec)
+    let name = match text("Name") {
+        name if name.is_empty() => id.to_string(),
+        name => name,
+    };
+
+    let icon = kf
+        .string(GROUP, "Icon")
+        .map(|s| s.to_string())
+        .unwrap_or_default();
+
+    let file = path.to_string_lossy();
+
+    let entry = Entry {
+        name: &name,
+        icon: &icon,
+        file: &file,
+    };
+
+    let exec = context.command(&raw_exec, in_terminal, &entry);
+
+    // The first word of the line, which no field code is; quotes are for
+    // a path with spaces in it, whose last part is then cut short.
+    let program = raw_exec
         .split_whitespace()
         .next()
         .and_then(|first| first.rsplit('/').next())
+        .map(|file| file.trim_matches('"'))
         .unwrap_or_default()
         .to_string();
 
@@ -184,13 +238,13 @@ fn parse_desktop_file(path: &Path, id: &str, context: &Context) -> Option<App> {
     if let Ok(list) = kf.string_list(GROUP, "Actions") {
         for action in list.iter() {
             let group = format!("Desktop Action {}", action.as_str());
-            let name = kf.locale_string(&group, "Name", None);
+            let label = kf.locale_string(&group, "Name", None);
             let exec = kf.string(&group, "Exec");
 
-            if let (Ok(name), Ok(exec)) = (name, exec) {
+            if let (Ok(label), Ok(exec)) = (label, exec) {
                 actions.push(DesktopAction {
-                    name: name.to_string(),
-                    exec: context.command(&exec, in_terminal),
+                    name: label.to_string(),
+                    exec: context.command(&exec, in_terminal, &entry),
                 });
             }
         }
@@ -198,14 +252,6 @@ fn parse_desktop_file(path: &Path, id: &str, context: &Context) -> Option<App> {
 
     Some(App {
         id: id.to_string(),
-        name: kf
-            .locale_string(GROUP, "Name", None)
-            .map(|s| s.to_string())
-            .unwrap_or_else(|_| id.to_string()),
-        icon: kf
-            .string(GROUP, "Icon")
-            .map(|s| s.to_string())
-            .unwrap_or_default(),
         wm_class: kf
             .string(GROUP, "StartupWMClass")
             .map(|s| s.to_string())
@@ -217,6 +263,8 @@ fn parse_desktop_file(path: &Path, id: &str, context: &Context) -> Option<App> {
         program,
         listed: !exec.is_empty() && is_listed(&kf, &context.desktops),
         exec,
+        name,
+        icon,
     })
 }
 
@@ -280,7 +328,8 @@ fn scan_dir(
 
 struct Index {
     apps: HashMap<String, Rc<App>>,
-    scanned: Instant,
+    /// When the directories were last looked at for changes.
+    checked: Instant,
     /// What the directories looked like when they were read.
     stamp: Stamp,
     /// app_id -> desktop id, including negative results.
@@ -316,7 +365,7 @@ fn build_index(context: &Context) -> Index {
 
     Index {
         apps,
-        scanned: Instant::now(),
+        checked: Instant::now(),
         stamp,
         resolved: HashMap::new(),
     }
@@ -336,7 +385,7 @@ fn pinned_path() -> PathBuf {
 impl Apps {
     /// `terminal` is the command that programs for a terminal are run with.
     pub fn new(default_pinned: &[String], terminal: &str) -> Rc<Apps> {
-        let pinned = match std::fs::read_to_string(pinned_path()) {
+        let listed = match std::fs::read_to_string(pinned_path()) {
             Ok(text) => text
                 .lines()
                 .map(str::trim)
@@ -345,6 +394,16 @@ impl Apps {
                 .collect(),
             Err(_) => default_pinned.to_vec(),
         };
+
+        // Once each: the taskbar tells its items apart by these, and a
+        // second one could neither be moved nor unpinned on its own.
+        let mut pinned: Vec<String> = Vec::with_capacity(listed.len());
+
+        for id in listed {
+            if !pinned.contains(&id) {
+                pinned.push(id);
+            }
+        }
 
         let context = Context::new(terminal);
 
@@ -362,12 +421,21 @@ impl Apps {
 
     /// Read the applications again if some were installed or removed.
     pub fn refresh(&self) {
-        let now = stamp(&application_dirs());
-        let mut index = self.index.borrow_mut();
+        self.reload_if_changed(&mut self.index.borrow_mut());
+    }
 
-        if index.stamp != now {
+    /// Read the applications again if their directories changed; whether
+    /// they were.
+    fn reload_if_changed(&self, index: &mut Index) -> bool {
+        let changed = index.stamp != stamp(&application_dirs());
+
+        if changed {
             *index = build_index(&self.context);
+        } else {
+            index.checked = Instant::now();
         }
+
+        changed
     }
 
     /// The applications that application menus show, in no particular order.
@@ -385,24 +453,24 @@ impl Apps {
 
         let lower = app_id.to_lowercase();
         let short = |id: &str| id.rsplit('.').next().unwrap_or(id).to_lowercase();
+        let short_app_id = short(app_id);
 
-        index
-            .apps
-            .values()
-            .find(|a| a.id.to_lowercase() == lower)
-            .or_else(|| {
-                index
-                    .apps
-                    .values()
-                    .find(|a| !a.wm_class.is_empty() && a.wm_class.to_lowercase() == lower)
-            })
-            .or_else(|| index.apps.values().find(|a| short(&a.id) == lower))
-            .or_else(|| {
-                index
-                    .apps
-                    .values()
-                    .find(|a| a.id.to_lowercase() == short(app_id))
-            })
+        // Several entries can fit (an application and its hidden helper
+        // entries share a `StartupWMClass`): the one menus show wins, then
+        // the first by id, so that a window gets the same application every
+        // time the entries are read.
+        let pick = |fits: &dyn Fn(&App) -> bool| {
+            index
+                .apps
+                .values()
+                .filter(|a| fits(a))
+                .min_by(|a, b| (!a.listed, &a.id).cmp(&(!b.listed, &b.id)))
+        };
+
+        pick(&|a| a.id.to_lowercase() == lower)
+            .or_else(|| pick(&|a| !a.wm_class.is_empty() && a.wm_class.to_lowercase() == lower))
+            .or_else(|| pick(&|a| short(&a.id) == lower))
+            .or_else(|| pick(&|a| a.id.to_lowercase() == short_app_id))
             .map(|a| a.id.clone())
     }
 
@@ -415,16 +483,20 @@ impl Apps {
         let mut index = self.index.borrow_mut();
 
         if let Some(found) = index.resolved.get(app_id) {
-            if found.is_some() || index.scanned.elapsed().as_secs() < 20 {
+            if found.is_some() || index.checked.elapsed() < RECHECK {
                 return found.as_ref().and_then(|id| index.apps.get(id).cloned());
             }
         }
 
         let mut found = Self::resolve_in(&index, app_id);
 
-        if found.is_none() && index.scanned.elapsed().as_secs() >= 20 {
-            // Maybe it was installed after the panel started.
-            *index = build_index(&self.context);
+        // Maybe it was installed after the panel started. Only the
+        // directories are looked at: a window that never gets an application
+        // must not have every entry read again each time.
+        if found.is_none()
+            && index.checked.elapsed() >= RECHECK
+            && self.reload_if_changed(&mut index)
+        {
             found = Self::resolve_in(&index, app_id);
         }
 
@@ -484,15 +556,10 @@ impl Apps {
 /// Write the pinned list to the state directory.
 fn save_pinned(list: &[String]) {
     let path = pinned_path();
-
-    if let Some(dir) = path.parent() {
-        let _ = std::fs::create_dir_all(dir);
-    }
-
     let mut text = list.join("\n");
     text.push('\n');
 
-    if let Err(e) = std::fs::write(&path, text) {
+    if let Err(e) = crate::util::write_state(&path, &text) {
         log::warn!("cannot save pinned apps to {}: {e}", path.display());
     }
 }
@@ -504,7 +571,14 @@ pub fn set_icon(image: &gtk::Image, icon: &str) {
     } else if icon.is_empty() {
         image.set_icon_name(Some("application-x-executable"));
     } else {
-        image.set_icon_name(Some(icon));
+        // Some entries name the icon's file ("app.png") where a theme goes
+        // by the name alone.
+        let name = [".png", ".svg", ".xpm"]
+            .iter()
+            .find_map(|extension| icon.strip_suffix(extension))
+            .unwrap_or(icon);
+
+        image.set_icon_name(Some(name));
     }
 }
 
@@ -518,28 +592,52 @@ pub fn icon_image(icon: &str, size: i32) -> gtk::Image {
 
 #[cfg(test)]
 mod tests {
+    use super::{expand_field_codes, Context, Entry};
+
     #[test]
     fn terminal_programs() {
-        let context = super::Context {
+        let context = Context {
             terminal: "alacritty -e".into(),
             desktops: Vec::new(),
         };
 
-        assert_eq!(context.command("htop %U", true), "alacritty -e htop");
-        assert_eq!(context.command("htop %U", false), "htop");
-        assert_eq!(context.command("", true), "");
+        let entry = Entry::default();
+        assert_eq!(
+            context.command("htop %U", true, &entry),
+            "alacritty -e htop"
+        );
+        assert_eq!(context.command("htop %U", false, &entry), "htop");
+        assert_eq!(context.command("", true, &entry), "");
     }
 
     #[test]
     fn field_codes() {
+        let entry = Entry {
+            name: "It's a name",
+            icon: "app",
+            file: "/usr/share/applications/app.desktop",
+        };
+
         assert_eq!(
-            super::strip_field_codes("firefox --name x %U"),
+            expand_field_codes("firefox --name x %U", &entry),
             "firefox --name x"
         );
 
         assert_eq!(
-            super::strip_field_codes("sh -c 'echo 100%%' %f"),
+            expand_field_codes("sh -c 'echo 100%%' %f", &entry),
             "sh -c 'echo 100%'"
         );
+
+        assert_eq!(
+            expand_field_codes("app -caption %c %i %u", &entry),
+            "app -caption 'It'\\''s a name' --icon 'app'"
+        );
+
+        assert_eq!(
+            expand_field_codes("app %k", &entry),
+            "app '/usr/share/applications/app.desktop'"
+        );
+
+        assert_eq!(expand_field_codes("app %i", &Entry::default()), "app");
     }
 }

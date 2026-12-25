@@ -5,8 +5,23 @@ pub use glue_services::util::{spawn, Signal};
 
 use gtk::glib;
 use std::cell::Cell;
+use std::path::Path;
 use std::rc::Rc;
 use std::time::Duration;
+
+/// Write a small text file of the state directory, by way of a second file
+/// so that it is never half there: what is read back from an empty or cut
+/// off file would take the place of what was saved before.
+pub fn write_state(path: &Path, text: &str) -> std::io::Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+
+    let mut partial = path.as_os_str().to_owned();
+    partial.push(".tmp");
+    std::fs::write(&partial, text)?;
+    std::fs::rename(&partial, path)
+}
 
 /// Collapses bursts of triggers into one call after things calm down.
 pub struct Debounce {
