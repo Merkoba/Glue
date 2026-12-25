@@ -326,7 +326,7 @@ pub struct History {
     notes: Rc<Notifications>,
     wm: Rc<WmClient>,
     /// An entry was clicked, which is when the popup should get out of the
-    /// way of the window that came up.
+    /// way of the window that is about to come up (`ui::popdown_now`).
     pub chosen: Rc<Signal>,
     /// Set while the switch is being brought in line with the state, as
     /// opposed to flipped by the user.
@@ -462,10 +462,12 @@ impl History {
         let (notes, wm, n) = (self.notes.clone(), self.wm.clone(), note.clone());
         let chosen = self.chosen.clone();
 
+        // The popup goes first: a window that is focused while the popup
+        // still holds its grab on the keyboard gets no keys.
         main.connect_clicked(move |_| {
+            chosen.emit();
             go_to_window(&wm, &n);
             notes.revisit(&n);
-            chosen.emit();
         });
 
         row.append(&main);

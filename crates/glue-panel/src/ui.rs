@@ -93,6 +93,26 @@ fn close_popups_in(widget: &gtk::Widget) {
     }
 }
 
+/// Close `popover` and have the compositor know of it before anything that
+/// is done next, for what goes on to give a window the focus.
+///
+/// An open popup holds a grab on the keyboard, and a window that is focused
+/// while that grab is still there is never told so: it looks focused and
+/// gets no keys until the focus has gone elsewhere and come back. Closing
+/// the popup only queues that up to be sent when the main loop comes around
+/// again, by which time a request to gluewm, which goes over a socket of
+/// its own, may well be done with.
+pub fn popdown_now(popover: &gtk::Popover) {
+    popover.popdown();
+    flush(popover);
+}
+
+/// Send what is queued for the compositor now, as opposed to when the main
+/// loop comes around again.
+fn flush(widget: &impl IsA<gtk::Widget>) {
+    WidgetExt::display(widget).flush();
+}
+
 /// Action group and action a panel button keeps its right click under, for
 /// `pass_click` to find.
 const PASS_GROUP: &str = "pass";
@@ -176,8 +196,12 @@ fn pass_click(popover: &gtk::Popover) {
     };
 
     if left {
-        // Once GTK is done with the popdown.
-        glib::idle_add_local_once(move || button.emit_clicked());
+        // Once GTK is done with the popdown, and the compositor knows of it:
+        // the click may be one that focuses a window (see `popdown_now`).
+        glib::idle_add_local_once(move || {
+            flush(&button);
+            button.emit_clicked();
+        });
     } else {
         pass_secondary(button, surface, pointer);
     }

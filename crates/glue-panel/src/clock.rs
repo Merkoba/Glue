@@ -323,7 +323,7 @@ pub fn clock(hub: &Rc<Hub>) -> gtk::Widget {
 
         history.chosen.connect(move || {
             if let Some(popover) = weak.upgrade() {
-                popover.popdown();
+                ui::popdown_now(&popover);
             }
         });
     }
