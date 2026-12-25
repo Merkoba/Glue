@@ -58,6 +58,8 @@ pub enum Body {
     Groups(Vec<Group>),
     /// The key bindings (bindings.rs).
     Bindings,
+    /// The monitors (displays.rs).
+    Displays,
     /// About the program and its file (window.rs).
     About,
 }
@@ -845,6 +847,11 @@ pub fn pages(store: &Store) -> Vec<Page> {
         groups("general", "General", general()),
         groups("appearance", "Appearance", appearance()),
         groups("windows", "Windows", windows()),
+        Page {
+            id: "displays",
+            title: "Displays",
+            body: Body::Displays,
+        },
         groups("input", "Keyboard and mouse", input()),
         Page {
             id: "bindings",

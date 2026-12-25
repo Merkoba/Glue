@@ -21,6 +21,7 @@ pub use pointer::resize_cursor;
 
 use crate::geom::{self, Rect};
 use crate::ipc_server::IpcServer;
+use crate::monitors::Monitors;
 use crate::protocol::input::river_input_device_v1::RiverInputDeviceV1;
 use crate::protocol::input::river_input_manager_v1::RiverInputManagerV1;
 use crate::protocol::layer_shell::river_layer_shell_v1::RiverLayerShellV1;
@@ -79,6 +80,8 @@ pub struct Wm {
     pub cursor_shapes: Option<WpCursorShapeManagerV1>,
     pub wl_seats: Vec<WlSeatEntry>,
     pub wl_outputs: Vec<WlOutputEntry>,
+    /// The monitors and their configuration (monitors.rs).
+    pub monitors: Monitors,
 
     // Model.
     pub outputs: Vec<Output>,
@@ -160,6 +163,7 @@ impl Wm {
             cursor_shapes: None,
             wl_seats: Vec::new(),
             wl_outputs: Vec::new(),
+            monitors: Monitors::default(),
             outputs: Vec::new(),
             windows: Vec::new(),
             seats: Vec::new(),

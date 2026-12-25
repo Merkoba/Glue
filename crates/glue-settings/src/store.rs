@@ -93,8 +93,11 @@ fn lookup(doc: &DocumentMut, section: &str, key: &str) -> Option<Value> {
     read_value(doc.get(section)?.as_table_like()?.get(key)?)
 }
 
-/// Put a value into the document, making the section when it is not there.
-fn insert(doc: &mut DocumentMut, section: &str, key: &str, value: &Value) -> Result<(), String> {
+/// The table of a section of the document, made when it is not there.
+fn section_table<'a>(
+    doc: &'a mut DocumentMut,
+    section: &str,
+) -> Result<&'a mut dyn toml_edit::TableLike, String> {
     if !doc.contains_key(section) {
         let mut table = Table::new();
 
@@ -112,11 +115,40 @@ fn insert(doc: &mut DocumentMut, section: &str, key: &str, value: &Value) -> Res
         doc.insert(section, Item::Table(table));
     }
 
-    let table = doc
-        .get_mut(section)
+    doc.get_mut(section)
         .and_then(Item::as_table_like_mut)
-        .ok_or_else(|| format!("`{section}` in config.toml is not a section"))?;
+        .ok_or_else(|| format!("`{section}` in config.toml is not a section"))
+}
 
+/// Take a whole section out of the document. The comments from the end of
+/// the file that `section_table` put above it when making it stay, back at
+/// the end of the file.
+fn take_section(doc: &mut DocumentMut, section: &str) {
+    let Some(Item::Table(table)) = doc.remove(section) else {
+        return;
+    };
+
+    let prefix = table.decor().prefix().and_then(|p| p.as_str());
+    let comments = prefix.unwrap_or_default();
+
+    if comments.trim().is_empty() {
+        return;
+    }
+
+    // Without the empty line that was put between them and the section,
+    // which was only there when something came before them.
+    let comments = match comments.strip_suffix('\n') {
+        Some(rest) if !doc.is_empty() => rest,
+        _ => comments,
+    };
+
+    let after = doc.trailing().as_str().unwrap_or_default().to_string();
+    doc.set_trailing(format!("{comments}{after}"));
+}
+
+/// Put a value into the document, making the section when it is not there.
+fn insert(doc: &mut DocumentMut, section: &str, key: &str, value: &Value) -> Result<(), String> {
+    let table = section_table(doc, section)?;
     let mut new = write_value(value);
 
     // What is around the old value stays: a comment at the end of its line.
@@ -411,6 +443,61 @@ impl Store {
         insert(doc, section, key, &Value::Text(value.to_string()))
     }
 
+    /// The table `[section."name"]` of a document being changed (see
+    /// `change`), made when it is not there: for the sections that have one
+    /// table per thing they are about (the monitors).
+    pub fn table<'a>(
+        doc: &'a mut DocumentMut,
+        section: &str,
+        name: &str,
+    ) -> Result<&'a mut dyn toml_edit::TableLike, String> {
+        let parent = section_table(doc, section)?;
+
+        if !parent.contains_key(name) {
+            parent.insert(name, Item::Table(Table::new()));
+        }
+
+        parent
+            .get_mut(name)
+            .and_then(Item::as_table_like_mut)
+            .ok_or_else(|| format!("`{section}.{name}` in config.toml is not a section"))
+    }
+
+    /// Take the table `[section."name"]` out of a document being changed.
+    pub fn take_table(doc: &mut DocumentMut, section: &str, name: &str) {
+        remove(doc, section, name);
+    }
+
+    /// Whether the user's file has the table `[section."name"]`.
+    pub fn has_table(&self, section: &str, name: &str) -> bool {
+        let doc = self.doc.borrow();
+
+        doc.get(section)
+            .and_then(Item::as_table_like)
+            .and_then(|table| table.get(name))
+            .is_some_and(Item::is_table_like)
+    }
+
+    /// A section of the user's file as it is written, to put it back later
+    /// (`restore`); `None` when the file does not have it.
+    pub fn section(&self, section: &str) -> Option<Item> {
+        self.doc.borrow().get(section).cloned()
+    }
+
+    /// Put a section back the way `section` gave it.
+    pub fn restore(&self, section: &str, item: Option<Item>) -> Result<(), String> {
+        self.change(section, |doc| {
+            match item {
+                Some(item) => {
+                    doc.insert(section, item);
+                }
+                None => take_section(doc, section),
+            }
+
+            Ok(())
+        })
+    }
+
     /// Take a key out of a document being changed (see `change`).
     pub fn take(doc: &mut DocumentMut, section: &str, key: &str) {
         remove(doc, section, key);
@@ -520,6 +607,41 @@ mod tests {
         assert!(text.contains("# minutes"), "{text}");
 
         assert!(Config::from_user_str(&text).is_ok(), "{text}");
+    }
+
+    #[test]
+    fn tables_of_a_section() {
+        let mut d = doc("# mine\n[idle]\nlock = 5\n");
+        let table = Store::table(&mut d, "monitor", "Dell U2720Q 7XK2F").unwrap();
+        table.insert("scale", Item::Value(1.5.into()));
+        let table = Store::table(&mut d, "monitor", "Dell U2720Q 7XK2F").unwrap();
+        table.insert("mode", Item::Value("3840x2160@60".into()));
+        Store::table(&mut d, "monitor", "DP-1").unwrap();
+        let text = d.to_string();
+        let cfg = Config::from_user_str(&text).expect(&text);
+        let dell = &cfg.monitor["Dell U2720Q 7XK2F"];
+        assert_eq!(dell.scale, Some(1.5));
+        assert_eq!(
+            dell.mode.map(|m| m.to_string()),
+            Some("3840x2160@60".into())
+        );
+        assert!(cfg.monitor.contains_key("DP-1"));
+        assert!(text.contains("# mine"), "{text}");
+        Store::take_table(&mut d, "monitor", "DP-1");
+        let cfg = Config::from_user_str(&d.to_string()).unwrap();
+        assert_eq!(cfg.monitor.len(), 1);
+    }
+
+    #[test]
+    fn a_section_taken_out_leaves_the_comments() {
+        for before in ["[idle]\nlock = 5\n# height = 40\n", HEADER] {
+            let mut d = doc(before);
+            let table = Store::table(&mut d, "monitor", "DP-1").unwrap();
+            table.insert("scale", Item::Value(2.0.into()));
+            assert_ne!(d.to_string(), before);
+            take_section(&mut d, "monitor");
+            assert_eq!(d.to_string(), before);
+        }
     }
 
     #[test]

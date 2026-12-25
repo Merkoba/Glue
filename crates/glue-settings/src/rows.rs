@@ -70,7 +70,7 @@ type Refresh = Box<dyn Fn()>;
 /// Have the wheel scroll the page over a control that would change its value
 /// with it: a setting must not change because the pointer happened to be
 /// over it.
-fn wheel_scrolls_page(widget: &impl IsA<gtk::Widget>) {
+pub(crate) fn wheel_scrolls_page(widget: &impl IsA<gtk::Widget>) {
     let scroll = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::VERTICAL);
     scroll.set_propagation_phase(gtk::PropagationPhase::Capture);
 
@@ -93,7 +93,7 @@ fn wheel_scrolls_page(widget: &impl IsA<gtk::Widget>) {
 
 /// Run `commit` when an entry is done with: on Enter and when the focus
 /// leaves it. Not on every letter, which would apply half-typed values.
-fn on_commit(entry: &gtk::Entry, commit: impl Fn() + Clone + 'static) {
+pub(crate) fn on_commit(entry: &gtk::Entry, commit: impl Fn() + Clone + 'static) {
     let on_enter = commit.clone();
     entry.connect_activate(move |_| on_enter());
     let focus = gtk::EventControllerFocus::new();

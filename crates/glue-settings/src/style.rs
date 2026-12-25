@@ -62,6 +62,17 @@ textview.lines { padding: 6px 8px; }
 .binding-keys { font-family: monospace; min-width: 230px; }
 .binding-off { opacity: 0.5; }
 
+/* Displays */
+.display { margin-top: 18px; }
+.display-name { font-weight: bold; }
+.display-status { opacity: 0.6; margin-top: 18px; }
+.trial-bar {
+  background-color: @ACCENT_30@;
+  border-radius: 10px;
+  padding: 8px 14px;
+  margin-top: 12px;
+}
+
 /* What the store has to say */
 .problem { background-color: rgba(255, 123, 114, 0.15); color: #ff7b72; padding: 10px 16px; }
 .restart-bar { background-color: @ACCENT_30@; padding: 8px 16px; }

@@ -6,6 +6,7 @@ mod geom;
 mod input;
 mod ipc_server;
 mod keys;
+mod monitors;
 mod protocol;
 mod wm;
 
@@ -48,6 +49,10 @@ fn handle_incoming(wm: &mut Wm, incoming: Incoming) {
         Incoming::Rules { client } => {
             let rules = wm.ipc_rules();
             (client, Reply::Rules { rules })
+        }
+        Incoming::Monitors { client } => {
+            let monitors = wm.ipc_monitors();
+            (client, Reply::Monitors { monitors })
         }
         Incoming::SetRule { client, rule } => match wm.set_rule(rule) {
             Ok(()) => (client, Reply::Ok),

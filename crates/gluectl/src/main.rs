@@ -13,6 +13,7 @@ Usage:
   gluectl watch                  print the state every time it changes
   gluectl layout                 print where the monitors and windows are as JSON
   gluectl rules                  print the window rules in use as JSON
+  gluectl monitors               print the monitors, their modes and settings as JSON
   gluectl default-config         print the built-in default configuration
 
 Actions are the same as in config.toml key bindings, for example:
@@ -67,6 +68,8 @@ fn run() -> Result<(), String> {
         Request::Layout
     } else if args[0] == "rules" && args.len() == 1 {
         Request::Rules
+    } else if args[0] == "monitors" && args.len() == 1 {
+        Request::Monitors
     } else {
         Request::Action {
             action: args.join(" "),
@@ -101,6 +104,12 @@ fn run() -> Result<(), String> {
             Ok(Reply::Rules { rules }) => {
                 let text = serde_json::to_string_pretty(&rules)
                     .map_err(|e| format!("cannot print the rules: {e}"))?;
+
+                println!("{text}");
+            }
+            Ok(Reply::Monitors { monitors }) => {
+                let text = serde_json::to_string_pretty(&monitors)
+                    .map_err(|e| format!("cannot print the monitors: {e}"))?;
 
                 println!("{text}");
             }

@@ -18,8 +18,8 @@ font_size = 19
   for every key below, a search, and a page for the key bindings. It applies
   changes as they are made, writes only what differs from the defaults, and
   keeps the comments and the order of what you wrote. `glue-settings <page>`
-  opens it on a page: `general`, `appearance`, `windows`, `input`, `bindings`,
-  `panel`, `desktop`, `pickers`, `notifications`, `lock`, `calendar`, `about`.
+  opens it on a page: `general`, `appearance`, `windows`, `displays`, `input`,
+  `bindings`, `panel`, `desktop`, `pickers`, `notifications`, `lock`, `calendar`, `about`.
   A click on the panel's **Config** warning opens it too.
 - Run `gluectl default-config` to print the full default file, with comments.
 - Unknown keys are reported as errors, so typos do not go unnoticed. When the
@@ -525,6 +525,59 @@ selectors: `window.glue-lock`, `.lock-icon`, `.lock-status`, `.lock-status.error
 `.lock-track-title`, `.lock-track-artist`, `button.lock-button`,
 `button.lock-button.play`, `scale.lock-slider`, `.lock-volume-value`,
 `button.lock-sleep`.
+
+## `[monitor."..."]`
+
+Resolution, refresh rate, scale, place and rotation of the monitors. There is
+one section per monitor, and gluewm sets what it says when it starts, on a
+reload (**Super + Shift + R**) and whenever a monitor is plugged in. The
+Displays page of `glue-settings` writes these sections, and asks whether to
+keep each change: without an answer within 15 seconds it is taken back, so a
+mode the monitor cannot show does no harm.
+
+A section is named after the monitor: its make, model and serial number,
+which follow it to whatever socket it is plugged into, or its connector
+(`"DP-1"`). `gluectl monitors` prints both for the monitors there are
+(`identity` and `name`), with the modes each one offers. When both kinds of
+section fit a monitor, the one named after the monitor itself is used.
+
+```toml
+[monitor."Dell Inc. DELL U2720Q 7XK2F"]
+mode = "3840x2160@60"
+scale = 1.5
+position = "1920,0"
+
+[monitor."eDP-1"]
+scale = 1.25
+```
+
+| Key        | Meaning |
+|------------|---------|
+| `enabled`  | `false` turns the monitor off and takes it out of the desktop; its windows move to another one. A configuration that turns every monitor off is not applied. |
+| `mode`     | `"2560x1440@144"`: resolution and refresh rate in Hz, which may be rounded (`@60` also means 59.94). `"2560x1440"` takes the rate the monitor prefers for that size, or else its fastest. A mode the monitor does not offer is not applied (see `gluewm.log`). |
+| `scale`    | How large everything is drawn, `0.5` to `4`; fractions such as `1.25` and `1.5` work. |
+| `position` | `"x,y"`: the top left corner of the monitor among the others, in the pixels windows are placed in, which are the monitor's pixels divided by its scale. A 3840x2160 monitor at scale 1.5 is 2560x1440 there, so the monitor to its right goes at `"2560,0"`. |
+| `rotate`   | `"normal"`, `"90"`, `"180"`, `"270"` (clockwise), or mirrored: `"flipped"`, `"flipped-90"`, `"flipped-180"`, `"flipped-270"`. |
+| `vrr`      | Variable refresh rate (adaptive sync), `true` or `false`. |
+
+All of it is optional. What a section leaves out, and a monitor without a
+section, is left the way it is: to river's defaults, or to a tool such as
+`wlr-randr` or `kanshi`. Use one or the other for a given monitor, not both:
+gluewm asks for its settings once per change of the monitors or of the file
+and does not fight over them, so whoever comes last wins.
+
+A monitor that is turned on from being off, with no `position` in its
+section, is placed to the right of the others. While config.toml has an
+error, the monitor sections last read stay in use.
+
+A key or a section that is removed puts the monitor back the way gluewm
+found it, for as long as that gluewm runs; after a restart of gluewm alone,
+it is the next login that does.
+
+Title bars are drawn for the next whole scale and shown smaller on a monitor
+with a fractional one, like every program that does not know fractional
+scales; the panel, the lock screen and the other GTK programs draw at the
+exact scale.
 
 ---
 

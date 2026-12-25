@@ -11,6 +11,7 @@ wayland-client = "0.31"
 wayland-backend = "0.3"
 wayland-scanner = "0.31"
 wayland-protocols = { version = "0.32", features = ["client", "staging", "unstable"] }
+wayland-protocols-wlr = { workspace = true }
 xkbcommon = { version = "0.9", default-features = false }
 serde_json.workspace = true
 log.workspace = true

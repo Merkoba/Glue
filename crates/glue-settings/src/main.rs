@@ -1,10 +1,11 @@
 //! glue-settings: a window to change the configuration of glue. It edits
 //! config.toml and has gluewm read it again. One instance: starting it again
 //! brings the window that is up to the front; `glue-settings <page>` opens
-//! it on a page (general, appearance, windows, input, bindings, panel,
+//! it on a page (general, appearance, windows, displays, input, bindings, panel,
 //! desktop, pickers, notifications, lock, calendar, about).
 
 mod bindings;
+mod displays;
 mod pages;
 mod rows;
 mod store;

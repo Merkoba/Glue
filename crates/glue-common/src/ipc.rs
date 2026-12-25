@@ -6,10 +6,12 @@
 //! time something changes, a `launcher` or `clipboard` reply every time the
 //! action of that name runs, and a `dismiss` reply every time a layer surface
 //! takes the keyboard for itself. `layout` is answered with one `layout` reply,
-//! `rules` with one `rules` reply. A `window-menu` reply is pushed when the
-//! menu of a window is asked for. `hold-keys` is answered with `ok` and lasts
-//! for as long as the connection it came on.
+//! `rules` with one `rules` reply, `monitors` with one `monitors` reply. A
+//! `window-menu` reply is pushed when the menu of a window is asked for.
+//! `hold-keys` is answered with `ok` and lasts for as long as the connection
+//! it came on.
 
+use crate::config::Rotate;
 use crate::rules::Rule;
 use crate::SnapZone;
 use serde::{Deserialize, Serialize};
@@ -39,6 +41,9 @@ pub enum Request {
     /// app id and title), and save the rules. A rule that sets nothing
     /// removes the one it stands for.
     SetRule { rule: Rule },
+    /// Send the monitors once: the ones that are plugged in, with the modes
+    /// they offer and how they are set.
+    Monitors,
     /// Leave the key bindings off for as long as this connection is open, so
     /// that every key reaches the focused window: for a program that asks
     /// for the keys of a binding to be pressed (glue-settings). Tied to the
@@ -74,6 +79,10 @@ pub enum Reply {
     /// The window rules, in the order of rules.toml.
     Rules {
         rules: Vec<Rule>,
+    },
+    /// The monitors that are plugged in, the ones turned off included.
+    Monitors {
+        monitors: Vec<MonitorState>,
     },
     Ok,
     Error {
@@ -180,6 +189,49 @@ pub struct WindowLayout {
     pub frame: Rect,
     /// What the application draws.
     pub content: Rect,
+}
+
+/// A monitor that is plugged in, and how it is set.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct MonitorState {
+    /// Connector name such as "eDP-1".
+    pub name: String,
+    pub description: String,
+    pub make: String,
+    pub model: String,
+    pub serial: String,
+    /// The name of the `[monitor."..."]` section of config.toml that means
+    /// this monitor wherever it is plugged in; the connector name for a
+    /// monitor that does not say what it is, or says the same as another.
+    pub identity: String,
+    /// Whether a section of config.toml is in use for it.
+    pub configured: bool,
+    pub enabled: bool,
+    pub modes: Vec<MonitorModeState>,
+    /// Top left corner, in the coordinates windows are placed in.
+    pub x: i32,
+    pub y: i32,
+    pub scale: f64,
+    pub rotate: Rotate,
+    /// Variable refresh rate; `None` when the compositor does not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vrr: Option<bool>,
+    /// Size of the panel in millimeters; 0 when unknown.
+    pub physical_width: i32,
+    pub physical_height: i32,
+}
+
+/// A resolution and refresh rate a monitor offers.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MonitorModeState {
+    pub width: i32,
+    pub height: i32,
+    /// In mHz; 0 when unknown.
+    pub refresh: i32,
+    /// The one the monitor says suits it best.
+    pub preferred: bool,
+    /// The one in use.
+    pub current: bool,
 }
 
 /// Path of gluewm's socket for the current Wayland session.

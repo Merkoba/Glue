@@ -17,6 +17,7 @@ gtk = { package = "gtk4", version = "0.11", features = ["v4_12"] }
 zbus = "5"
 futures-util = "0.3"
 async-channel = "2"
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 
 # No LTO: it redoes the optimization of every dependency for each binary on
 # every build, for a gain nobody would notice in a window manager and panel.

@@ -1,7 +1,7 @@
 //! Requests to gluewm over its socket: one connection per request, kept
 //! open only for what lasts as long as it does (the key bindings held off).
 
-use glue_common::ipc::{self, Reply, Request};
+use glue_common::ipc::{self, MonitorState, Reply, Request};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::time::Duration;
@@ -46,6 +46,16 @@ pub fn hold_keys() -> Result<KeyHold, String> {
         (Reply::Ok, connection) => Ok(KeyHold {
             _connection: connection,
         }),
+        (Reply::Error { message }, _) => Err(message),
+        _ => Err("unexpected reply from gluewm".into()),
+    }
+}
+
+/// The monitors that are plugged in, as gluewm knows them. A gluewm from
+/// before this request refuses it.
+pub fn monitors() -> Result<Vec<MonitorState>, String> {
+    match request(&Request::Monitors)? {
+        (Reply::Monitors { monitors }, _) => Ok(monitors),
         (Reply::Error { message }, _) => Err(message),
         _ => Err("unexpected reply from gluewm".into()),
     }

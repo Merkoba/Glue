@@ -2,7 +2,7 @@ CODEBASE MAP — routing table. One or two lines per file; see AGENTS.md.
 
 PROCESSES
   river        compositor; runs glue-session --inner as its init
-  gluewm       window manager (river-window-management client) + IPC server
+  gluewm       window manager (river-window-management client) + IPC server; monitor configuration
   glue-panel   GTK4 layer-shell panel and desktop background, one each per monitor; IPC client;
                application launcher; clipboard history; notification service; polkit authentication agent;
                lock before sleep; idle handling (lock, screens off)
@@ -10,7 +10,8 @@ PROCESSES
   glue-calendar  calendar window (plain GTK4 application, single instance); no IPC, started as a command
   glue-lock    lock screen (ext-session-lock client, one lock surface per monitor); PAM; started as a command
   glue-settings  settings window (plain GTK4 application, single instance); edits config.toml; IPC client
-                 (a `reload` action per change, `hold-keys` while recording keys); started as a command
+                 (a `reload` action per change, `hold-keys` while recording keys, `monitors`); started as
+                 a command
 
 TOP LEVEL
   Cargo.toml                 workspace members, shared deps, build profiles
@@ -38,7 +39,8 @@ crates/glue-common  (shared by all binaries)
   src/action.rs              Action / SnapZone / Direction and the action string grammar (parse + tests)
   src/config.rs              Config types, load + merge of user config over embedded defaults
   default-config.toml        embedded defaults: general, appearance, snap, mouse, keyboard, input, bindings, panel,
-                             launcher, clipboard, notifications, polkit, desktop, calendar, lock, idle
+                             launcher, clipboard, notifications, polkit, desktop, calendar, lock, idle,
+                             monitor
                              (a new key also gets a row in glue-settings pages.rs)
   src/ipc.rs                 Request / Reply / State wire types, line encoding, socket path
   src/rules.rs               window rules: Rule / RuleSet, rules.toml (load, save), which rules match a window
@@ -67,10 +69,12 @@ crates/gluewm
   src/geom.rs                Rect and snapping/edge math (pure)
   src/input.rs               xkb keymaps/layouts, key repeat, libinput device settings
   src/keys.rs                key binding spec parsing ("Super+Shift+Left")
+  src/monitors.rs            [monitor."..."]: wlr-output-management-v1 client (its event handlers too), the
+                             monitors and their modes, applying the sections, the monitors over IPC
   src/ipc_server.rs          Unix socket server: clients, subscriptions, replies
 
 crates/gluectl
-  src/main.rs                commands: state, watch, layout, rules, default-config, [-w id] <action ...>
+  src/main.rs                commands: state, watch, layout, rules, monitors, default-config, [-w id] <action ...>
 
 crates/glue-services  (shared by the GTK programs that talk to the session: glue-panel, glue-lock)
   src/dbus.rs                zbus helpers, bookkeeping for services that only run while an applet is open
@@ -161,11 +165,13 @@ crates/glue-settings
   src/style.rs               stylesheet generated from [panel] colors and font size
   src/store.rs               config.toml as an editable document (toml_edit): values over the defaults, check
                              before a change is taken, delayed write, watching the file, what needs a panel restart
-  src/wm.rs                  IPC requests to gluewm: `reload`, key bindings held off (`hold-keys`)
+  src/wm.rs                  IPC requests to gluewm: `reload`, key bindings held off (`hold-keys`), `monitors`
   src/pages.rs               the pages, their groups and settings: which key each row edits, with which control
   src/rows.rs                the row of a setting: one control per kind of value, reset to the default
   src/bindings.rs            key bindings page: a row per default action and per own binding, pressing keys
                              for a binding, taking keys over from another, add / turn off / reset
+  src/displays.rs            displays page: a card per monitor (asked of gluewm), its [monitor."..."] section,
+                             changes taken back unless kept
   src/window.rs              the window: sidebar, search, pages, about page, problem and panel restart bars
 
 IPC  (JSON lines over $XDG_RUNTIME_DIR/glue-$WAYLAND_DISPLAY.sock or $GLUE_SOCKET)
@@ -180,6 +186,8 @@ IPC  (JSON lines over $XDG_RUNTIME_DIR/glue-$WAYLAND_DISPLAY.sock or $GLUE_SOCKE
                   or a window opens (wm.rs)
                   -> glue-panel wmclient.rs -> ui.rs (open popups close)
   rules           -> Wm::ipc_rules (wm/rules.rs): the window rules, asked by glue-panel window_menu.rs and gluectl
+  monitors        -> Wm::ipc_monitors (monitors.rs): the monitors, their modes and settings; asked by
+                  glue-settings displays.rs and gluectl
   set-rule        -> Wm::set_rule (wm/rules.rs): replaces a rule and saves rules.toml; sent by glue-panel
                   window_menu.rs
   hold-keys       -> ipc_server.rs keys_held -> Wm::sync_key_hold (wm.rs) -> wm/manage.rs: key bindings off
@@ -188,7 +196,7 @@ IPC  (JSON lines over $XDG_RUNTIME_DIR/glue-$WAYLAND_DISPLAY.sock or $GLUE_SOCKE
   window-menu     reply pushed to subscribers on a right click on a title bar (deco.rs) or the `window-menu`
                   action -> glue-panel wmclient.rs -> window_menu.rs
   clients         glue-panel/src/wmclient.rs, gluectl/src/main.rs, glue-lock/src/backdrop.rs (one `get`),
-                  glue-settings/src/wm.rs (`reload` action, `hold-keys`)
+                  glue-settings/src/wm.rs (`reload` action, `hold-keys`, `monitors`)
 
 ACTIONS  (grammar: glue-common/src/action.rs; execution: Wm::run_action in gluewm/src/wm/actions.rs)
   sources         key bindings + mouse bindings ([bindings], [mouse] via wm/manage.rs manage_seats),
@@ -208,6 +216,9 @@ FLOWS
                       config warning -> glue-settings (a second start activates the first) -> store.rs writes
                       config.toml -> IPC `reload` action -> the config flow above; panel sections ->
                       window.rs restart bar -> `pkill -x glue-panel` (glue-session starts it again)
+  monitors            river (wlr-output-management) heads -> gluewm monitors.rs <- [monitor."..."] of config.toml
+                      (start, reload, hotplug) -> configuration applied by river; glue-settings displays.rs ->
+                      IPC monitors (what there is) -> store.rs writes the section -> the config flow above
   window rules        rules.toml -> glue-common rules.rs -> gluewm wm/rules.rs (new window, in manage());
                       window menu (taskbar.rs item / title bar via the window-menu reply) -> window_menu.rs rules
                       page -> IPC rules / set-rule -> wm/rules.rs -> rules.toml; `reload` reads it again

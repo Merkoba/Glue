@@ -458,10 +458,14 @@ impl Wm {
     }
 
     pub fn reload_config(&mut self) {
-        let (cfg, error) = Config::load();
+        let (mut cfg, error) = Config::load();
 
         if let Some(e) = &error {
             log::error!("config: {e}");
+
+            // The defaults in use for a broken file have no monitor sections,
+            // which would set every monitor back: a typo must not do that.
+            cfg.monitor = self.cfg.monitor.clone();
         }
 
         let keyboard_changed = cfg.keyboard != self.cfg.keyboard;
@@ -484,6 +488,8 @@ impl Wm {
 
         self.apply_input_config();
         self.reload_rules();
+        self.monitors.forget_attempt();
+        self.reconcile_monitors();
         log::info!("configuration reloaded");
     }
 

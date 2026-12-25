@@ -410,3 +410,23 @@ lock = 10
 # Turn the screens off; they come back on with the first key or pointer
 # movement. 0 leaves them on.
 screen_off = 15
+
+[monitor]
+# Resolution, scale, place and rotation of the monitors. gluewm sets them when
+# it starts, on a reload and whenever a monitor is plugged in. There is one
+# section per monitor, named after the monitor (make, model and serial number,
+# which follows it to whatever socket it is plugged into) or after its
+# connector; `gluectl monitors` prints both for the monitors there are. A
+# monitor without a section, and whatever a section leaves out, is left the
+# way it is: to the compositor, or to wlr-randr or kanshi. Do not set the same
+# thing here and in one of those. Glue Settings writes these sections on its
+# Displays page.
+#
+# [monitor."Dell Inc. DELL U2720Q 7XK2F"]
+# enabled = true           # false turns the monitor off
+# mode = "3840x2160@60"    # or "3840x2160" for the best refresh rate
+# scale = 1.5              # 0.5 to 4
+# position = "1920,0"      # top left corner, in pixels after scaling
+# rotate = "normal"        # "90", "180", "270" (clockwise), "flipped",
+#                          # "flipped-90", "flipped-180", "flipped-270"
+# vrr = false              # variable refresh rate (adaptive sync)

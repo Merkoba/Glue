@@ -509,6 +509,9 @@ bindings, where a binding gets new keys by pressing them. Changes apply as
 you make them. It writes `~/.config/glue/config.toml` for you: only what
 differs from the defaults, with the comments you put in the file left alone.
 Changes to the panel show after a panel restart, which the window offers.
+Its Displays page sets the resolution, refresh rate, scale, rotation and
+place of each monitor (the `[monitor."..."]` sections), and takes a change
+back unless it is confirmed, so no `wlr-randr` or `kanshi` is needed.
 
 The file can be written by hand just as well, containing only the settings
 you want to override, for example:
@@ -546,6 +549,7 @@ gluectl state                    # windows, monitors, workspaces as JSON
 gluectl watch                    # one JSON line per change, for scripts
 gluectl layout                   # where the monitors and the windows on screen are, as JSON
 gluectl rules                    # the window rules in use, as JSON
+gluectl monitors                 # the monitors, the modes they offer and how they are set, as JSON
 ```
 
 The same socket (`$XDG_RUNTIME_DIR/glue-$WAYLAND_DISPLAY.sock`, one JSON
@@ -556,8 +560,9 @@ object per line) is what the panel uses; see
 
 - Developed and tested on a single monitor. The multi-monitor code paths
   (independent workspaces, a panel per monitor, moving windows between
-  monitors, hot-plugging) are written but have not been exercised on real
-  hardware yet.
+  monitors, hot-plugging, the monitor settings of several monitors) are
+  written but have not been exercised on real hardware yet. Monitors are
+  placed by typing coordinates; there is no picture to drag them around in.
 - Bluetooth pairing covers devices that need no PIN or only a confirmation
   (headphones, speakers, mice, most keyboards). Confirmations are accepted
   automatically for pairings you start from the panel.

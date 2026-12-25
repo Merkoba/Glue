@@ -4,7 +4,7 @@
 //! binaries. The user's `~/.config/glue/config.toml` is merged on top of it
 //! table by table, so it only has to contain overrides.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
@@ -29,6 +29,9 @@ pub struct Config {
     pub calendar: Calendar,
     pub lock: Lock,
     pub idle: Idle,
+    /// Settings of the monitors, by what stands for one: its make, model and
+    /// serial number (`monitor_identity`), or its connector ("DP-1").
+    pub monitor: BTreeMap<String, Monitor>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -325,6 +328,180 @@ pub struct Idle {
     pub screen_off: u32,
 }
 
+/// What is asked of one monitor (gluewm). What is left out stays the way
+/// the compositor, or another program, has it.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Monitor {
+    /// false turns the monitor off and takes it out of the desktop.
+    pub enabled: Option<bool>,
+    pub mode: Option<MonitorMode>,
+    pub scale: Option<f64>,
+    pub position: Option<MonitorPosition>,
+    pub rotate: Option<Rotate>,
+    /// Variable refresh rate (adaptive sync).
+    pub vrr: Option<bool>,
+}
+
+/// A resolution and refresh rate, written "2560x1440" or "2560x1440@144".
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MonitorMode {
+    pub width: i32,
+    pub height: i32,
+    /// In Hz; without one the monitor's best rate for the size is used.
+    pub refresh: Option<f64>,
+}
+
+impl MonitorMode {
+    pub fn parse(s: &str) -> Option<MonitorMode> {
+        let (size, refresh) = match s.split_once('@') {
+            Some((size, refresh)) => (size, Some(refresh.trim().parse::<f64>().ok()?)),
+            None => (s, None),
+        };
+
+        let (width, height) = size.split_once('x')?;
+        let width = width.trim().parse::<i32>().ok()?;
+        let height = height.trim().parse::<i32>().ok()?;
+        let refresh_ok = refresh.is_none_or(|r| r.is_finite() && r > 0.0 && r <= 1000.0);
+
+        (width > 0 && height > 0 && refresh_ok).then_some(MonitorMode {
+            width,
+            height,
+            refresh,
+        })
+    }
+}
+
+impl std::fmt::Display for MonitorMode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}x{}", self.width, self.height)?;
+
+        match self.refresh {
+            Some(refresh) => write!(f, "@{}", (refresh * 1000.0).round() / 1000.0),
+            None => Ok(()),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for MonitorMode {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let s = String::deserialize(d)?;
+
+        MonitorMode::parse(&s).ok_or_else(|| {
+            serde::de::Error::custom(format!(
+                "invalid mode {s:?}, expected \"1920x1080\" or \"1920x1080@60\""
+            ))
+        })
+    }
+}
+
+/// Where the top left corner of a monitor is among the others, written
+/// "1920,0": in the pixels windows are placed in (after scaling).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MonitorPosition {
+    pub x: i32,
+    pub y: i32,
+}
+
+impl MonitorPosition {
+    pub fn parse(s: &str) -> Option<MonitorPosition> {
+        let (x, y) = s.split_once(',')?;
+        let x = x.trim().parse::<i32>().ok()?;
+        let y = y.trim().parse::<i32>().ok()?;
+        let range = -100_000..=100_000;
+        (range.contains(&x) && range.contains(&y)).then_some(MonitorPosition { x, y })
+    }
+}
+
+impl std::fmt::Display for MonitorPosition {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{},{}", self.x, self.y)
+    }
+}
+
+impl<'de> Deserialize<'de> for MonitorPosition {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let s = String::deserialize(d)?;
+
+        MonitorPosition::parse(&s).ok_or_else(|| {
+            serde::de::Error::custom(format!("invalid position {s:?}, expected \"1920,0\""))
+        })
+    }
+}
+
+/// How the picture of a monitor is turned (clockwise) and mirrored.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Rotate {
+    #[default]
+    #[serde(rename = "normal")]
+    Normal,
+    #[serde(rename = "90")]
+    R90,
+    #[serde(rename = "180")]
+    R180,
+    #[serde(rename = "270")]
+    R270,
+    #[serde(rename = "flipped")]
+    Flipped,
+    #[serde(rename = "flipped-90")]
+    Flipped90,
+    #[serde(rename = "flipped-180")]
+    Flipped180,
+    #[serde(rename = "flipped-270")]
+    Flipped270,
+}
+
+impl Rotate {
+    pub const ALL: [Rotate; 8] = [
+        Rotate::Normal,
+        Rotate::R90,
+        Rotate::R180,
+        Rotate::R270,
+        Rotate::Flipped,
+        Rotate::Flipped90,
+        Rotate::Flipped180,
+        Rotate::Flipped270,
+    ];
+
+    /// The way it is written in config.toml.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Rotate::Normal => "normal",
+            Rotate::R90 => "90",
+            Rotate::R180 => "180",
+            Rotate::R270 => "270",
+            Rotate::Flipped => "flipped",
+            Rotate::Flipped90 => "flipped-90",
+            Rotate::Flipped180 => "flipped-180",
+            Rotate::Flipped270 => "flipped-270",
+        }
+    }
+
+    /// Whether width and height trade places.
+    pub fn is_sideways(self) -> bool {
+        matches!(
+            self,
+            Rotate::R90 | Rotate::R270 | Rotate::Flipped90 | Rotate::Flipped270
+        )
+    }
+}
+
+/// Smallest and largest scale a monitor can be given.
+pub const MONITOR_SCALE_RANGE: (f64, f64) = (0.5, 4.0);
+
+/// What stands for a monitor wherever it is plugged in: its make, model and
+/// serial number. `None` for a monitor that says none of them; its connector
+/// is all there is to go by then.
+pub fn monitor_identity(make: &str, model: &str, serial: &str) -> Option<String> {
+    let parts: Vec<&str> = [make, model, serial]
+        .into_iter()
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .collect();
+
+    (!parts.is_empty()).then(|| parts.join(" "))
+}
+
 /// A day of the week.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -567,6 +744,15 @@ impl Config {
         self.notifications.max_visible = self.notifications.max_visible.clamp(1, 20);
         self.notifications.width = self.notifications.width.clamp(240, 1000);
         self.notifications.history = self.notifications.history.clamp(0, 500);
+        let (scale_min, scale_max) = MONITOR_SCALE_RANGE;
+
+        for monitor in self.monitor.values_mut() {
+            // `nan` is valid TOML and survives clamp().
+            monitor.scale = monitor
+                .scale
+                .filter(|scale| !scale.is_nan())
+                .map(|scale| scale.clamp(scale_min, scale_max));
+        }
     }
 }
 
@@ -693,6 +879,44 @@ mod tests {
         assert_eq!((c.idle.lock, c.idle.screen_off), (0, 15));
         assert!(Config::from_user_str("[idle]\nlock = -1\n").is_err());
         assert!(Config::from_user_str("[idle]\nsuspend = 30\n").is_err());
+    }
+
+    #[test]
+    fn monitors() {
+        assert!(Config::defaults().monitor.is_empty());
+
+        let c = Config::from_user_str(
+            "[monitor.\"DP-1\"]\nmode = \"2560x1440@143.9\"\nscale = 9\nrotate = \"90\"\n\
+             [monitor.\"Dell U2720Q 7XK2F\"]\nposition = \"-1920, 0\"\nenabled = false\n",
+        )
+        .unwrap();
+
+        let dp = &c.monitor["DP-1"];
+        let mode = dp.mode.unwrap();
+        assert_eq!(
+            (mode.width, mode.height, mode.refresh),
+            (2560, 1440, Some(143.9))
+        );
+        assert_eq!(mode.to_string(), "2560x1440@143.9");
+        assert_eq!(dp.scale, Some(4.0));
+        assert_eq!(dp.rotate, Some(Rotate::R90));
+        assert_eq!((dp.enabled, dp.position, dp.vrr), (None, None, None));
+        let dell = &c.monitor["Dell U2720Q 7XK2F"];
+        assert_eq!(dell.position, Some(MonitorPosition { x: -1920, y: 0 }));
+        assert_eq!(dell.enabled, Some(false));
+        let c = Config::from_user_str("[monitor.a]\nscale = nan\nmode = \"800x600\"\n").unwrap();
+        assert_eq!(c.monitor["a"].scale, None);
+        assert_eq!(c.monitor["a"].mode.unwrap().to_string(), "800x600");
+        assert!(Config::from_user_str("[monitor.a]\nmode = \"800\"\n").is_err());
+        assert!(Config::from_user_str("[monitor.a]\nmode = \"0x600\"\n").is_err());
+        assert!(Config::from_user_str("[monitor.a]\nposition = \"left\"\n").is_err());
+        assert!(Config::from_user_str("[monitor.a]\nrotate = \"45\"\n").is_err());
+        assert!(Config::from_user_str("[monitor.a]\nscal = 2\n").is_err());
+        assert_eq!(
+            monitor_identity(" Dell ", "", "7XK2F"),
+            Some("Dell 7XK2F".into())
+        );
+        assert_eq!(monitor_identity("", " ", ""), None);
     }
 
     #[test]

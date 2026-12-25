@@ -3,6 +3,7 @@
 //! say (a problem with the file, a panel that has to restart).
 
 use crate::bindings::{Bindings, SECTION as BINDINGS_SECTION};
+use crate::displays::{Displays, SECTION as DISPLAYS_SECTION};
 use crate::pages::{self, Body, Group};
 use crate::rows::{self, Row};
 use crate::store::Store;
@@ -44,6 +45,7 @@ pub struct Window {
     pages: Vec<PageView>,
     /// Kept for as long as its page is shown.
     _bindings: Option<Rc<Bindings>>,
+    _displays: Option<Rc<Displays>>,
 }
 
 /// A heading, what there is to say under it, and its settings on a card.
@@ -250,6 +252,7 @@ impl Window {
         stack.set_vexpand(true);
         let mut views = Vec::new();
         let mut bindings = None;
+        let mut displays = None;
 
         for page in pages::pages(store) {
             let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -270,6 +273,7 @@ impl Window {
                     .map(|setting| setting.section.to_string())
                     .collect(),
                 Body::Bindings => vec![BINDINGS_SECTION.to_string()],
+                Body::Displays => vec![DISPLAYS_SECTION.to_string()],
                 Body::About => Vec::new(),
             };
 
@@ -294,6 +298,11 @@ impl Window {
                     let view = Bindings::new(store);
                     content.append(&view.widget);
                     bindings = Some(view);
+                }
+                Body::Displays => {
+                    let view = Displays::new(store);
+                    content.append(&view.widget);
+                    displays = Some(view);
                 }
                 Body::About => content.append(&about(store)),
             }
@@ -372,6 +381,7 @@ impl Window {
             stack,
             pages: views,
             _bindings: bindings,
+            _displays: displays,
         });
 
         // Weak references below: the widgets are owned by the window.

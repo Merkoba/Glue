@@ -83,6 +83,9 @@ impl Dispatch<WlRegistry, ()> for Wm {
                 "river_libinput_config_v1" => {
                     state.libinput_config = Some(registry.bind(name, version.min(2), qh, ()));
                 }
+                "zwlr_output_manager_v1" => {
+                    state.monitors.manager = Some(registry.bind(name, version.min(4), qh, ()));
+                }
                 "wl_compositor" => {
                     state.compositor = Some(registry.bind(name, version.min(4), qh, ()));
                 }

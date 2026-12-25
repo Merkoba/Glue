@@ -93,6 +93,9 @@ pub enum Incoming {
     Rules {
         client: usize,
     },
+    Monitors {
+        client: usize,
+    },
     SetRule {
         client: usize,
         rule: Rule,
@@ -236,6 +239,7 @@ impl IpcServer {
                     window,
                 }),
                 Ok(Request::Rules) => out.push(Incoming::Rules { client: slot }),
+                Ok(Request::Monitors) => out.push(Incoming::Monitors { client: slot }),
                 Ok(Request::SetRule { rule }) => out.push(Incoming::SetRule { client: slot, rule }),
                 Ok(Request::HoldKeys) => {
                     client.holds_keys = true;
