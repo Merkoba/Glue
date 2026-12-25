@@ -7,6 +7,7 @@ use crate::window_menu::{self, Home};
 use crate::Hub;
 use glue_common::ipc::{State, WindowState};
 use glue_common::process;
+use glue_services::mpris::Player;
 use gtk::prelude::*;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -590,7 +591,8 @@ impl Taskbar {
                     .player_for(&w.app_id, app.as_ref().map(|a| a.id.as_str()), w.pid);
 
             if let Some(player) = player {
-                menu.header(&player.track());
+                let header = menu.header(&player.track());
+                let mut buttons = Vec::new();
                 let row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
                 row.set_halign(gtk::Align::Center);
                 row.add_css_class("media-row");
@@ -601,15 +603,7 @@ impl Taskbar {
                         "Previous",
                         player.can_previous,
                     ),
-                    (
-                        if player.playing() {
-                            "media-playback-pause-symbolic"
-                        } else {
-                            "media-playback-start-symbolic"
-                        },
-                        "PlayPause",
-                        true,
-                    ),
+                    (play_icon(&player), "PlayPause", true),
                     ("media-skip-forward-symbolic", "Next", player.can_next),
                 ];
 
@@ -635,9 +629,30 @@ impl Taskbar {
                     });
 
                     row.append(&b);
+                    buttons.push((b, method));
                 }
 
                 menu.list.append(&row);
+                let mpris = hub.mpris.clone();
+                let bus = player.bus.clone();
+
+                // Skipping tracks leaves the menu open, so what it shows of
+                // the player follows the player for as long as it is up.
+                hub.mpris.changed.connect_object(&header, move |header| {
+                    let Some(player) = mpris.player(&bus) else {
+                        return;
+                    };
+
+                    header.set_text(&player.track());
+
+                    for (button, method) in &buttons {
+                        match *method {
+                            "Previous" => button.set_sensitive(player.can_previous),
+                            "Next" => button.set_sensitive(player.can_next),
+                            _ => button.set_icon_name(play_icon(&player)),
+                        }
+                    }
+                });
 
                 if let Some(volume) = player.volume.filter(|_| player.can_control) {
                     menu.list.append(&self.player_volume(&player.bus, volume));
@@ -699,6 +714,15 @@ impl Taskbar {
 
             window_menu::window_section(hub, menu, w, &home);
         }
+    }
+}
+
+/// The icon of the play / pause button of a player's menu.
+fn play_icon(player: &Player) -> &'static str {
+    if player.playing() {
+        "media-playback-pause-symbolic"
+    } else {
+        "media-playback-start-symbolic"
     }
 }
 

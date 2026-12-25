@@ -281,6 +281,11 @@ impl Mpris {
         self.players.borrow().clone()
     }
 
+    /// The player that owns a bus name, as it is now.
+    pub fn player(&self, bus: &str) -> Option<Player> {
+        self.players.borrow().iter().find(|p| p.bus == bus).cloned()
+    }
+
     /// The player belonging to an application, if it has one. The process
     /// of the window decides where it can: of two instances of a program
     /// (two mpv windows) each has its own player, and both name the same
