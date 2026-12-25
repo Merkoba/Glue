@@ -13,7 +13,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::rc::{Rc, Weak};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::time::Duration;
 use zbus::fdo::RequestNameFlags;
 use zbus::message::Header;
@@ -241,8 +241,8 @@ struct Incoming {
     app: String,
     /// The `desktop-entry` hint, which usually is the app id of the windows.
     desktop: String,
-    /// The sending process and its ancestors, nearest first.
-    pids: Vec<i32>,
+    /// Different for every call; see `Note::stamp`.
+    stamp: u64,
     icon: String,
     summary: String,
     body: String,
@@ -258,6 +258,9 @@ struct Incoming {
 
 enum Event {
     Notify(Box<Incoming>),
+    /// Who sent the notification with this stamp: the sending process and
+    /// its ancestors, nearest first.
+    Sender(u64, Vec<i32>),
     Close(u32),
 }
 
@@ -272,6 +275,8 @@ enum Outgoing {
 struct Server {
     tx: async_channel::Sender<Event>,
     next_id: AtomicU32,
+    /// Number of `Notify` calls so far.
+    stamps: AtomicU64,
 }
 
 #[zbus::interface(name = "org.freedesktop.Notifications")]
@@ -320,15 +325,13 @@ impl Server {
             app_name
         };
 
-        // Read now, while the sender is still there: a helper such as
-        // notify-send is gone long before anybody clicks.
-        let pids = caller_pids(conn, &header).await;
+        let stamp = self.stamps.fetch_add(1, Ordering::Relaxed) + 1;
 
         let incoming = Incoming {
             id,
             app,
             desktop,
-            pids,
+            stamp,
             icon: app_icon,
             summary,
             body,
@@ -342,7 +345,22 @@ impl Server {
             timeout: expire_timeout,
         };
 
-        let _ = self.tx.send(Event::Notify(Box::new(incoming))).await;
+        // Passed on before anything is waited for: every call runs as a
+        // task of its own, and one that waits is overtaken by the calls
+        // after it. A notification closed right after it was updated would
+        // come back up, with nobody left to close it.
+        let _ = self.tx.try_send(Event::Notify(Box::new(incoming)));
+
+        // Who sent it is asked of the bus, which takes a moment, and follows
+        // by itself. Asked before the call is answered, while the sender is
+        // still there: a helper such as notify-send is gone long before
+        // anybody clicks.
+        let pids = caller_pids(conn, &header).await;
+
+        if !pids.is_empty() {
+            let _ = self.tx.try_send(Event::Sender(stamp, pids));
+        }
+
         id
     }
 
@@ -442,15 +460,17 @@ pub struct Note {
     /// replaced another under the same id.
     pub stamp: u64,
     desktop: String,
-    /// The sending process and its ancestors, nearest first.
-    pids: Vec<i32>,
+    /// The sending process and its ancestors, nearest first. Empty until
+    /// the bus has told (see `Notifications::set_sender`), and if it never
+    /// does.
+    pids: RefCell<Vec<i32>>,
     transient: bool,
     /// How long the popup stays up; `None` for until it is dismissed.
     stays: Option<Duration>,
 }
 
 impl Note {
-    fn new(incoming: Incoming, default_timeout: u32, stamp: u64) -> Note {
+    fn new(incoming: Incoming, default_timeout: u32) -> Note {
         // The picture of this notification if there is a usable one, the
         // icon of the application otherwise.
         let icon = match (incoming.image, incoming.image_path) {
@@ -488,9 +508,9 @@ impl Note {
             default_action: !default.is_empty(),
             critical: incoming.critical,
             time: glib::DateTime::now_local().ok(),
-            stamp,
+            stamp: incoming.stamp,
             desktop: incoming.desktop,
-            pids: incoming.pids,
+            pids: RefCell::default(),
             transient: incoming.transient,
             stays,
         }
@@ -508,7 +528,7 @@ impl Note {
         // A window of the sender itself, or of the nearest process it runs
         // under: the terminal, for a program in one. A process with several
         // windows is asked for the one that names the application.
-        for pid in &self.pids {
+        for pid in self.pids.borrow().iter() {
             let own: Vec<&WindowState> = windows.iter().filter(|w| w.pid == *pid).collect();
 
             if let Some(first) = own.first() {
@@ -628,8 +648,6 @@ pub struct Notifications {
     dnd: Cell<bool>,
     /// Another notification service has the bus name, so nothing arrives here.
     foreign: Cell<bool>,
-    /// Number of notifications received so far.
-    count: Cell<u64>,
     /// Signals on their way to the applications, sent in this order.
     out: RefCell<Option<async_channel::Sender<Outgoing>>>,
     /// The list of popups changed.
@@ -676,6 +694,7 @@ async fn serve(notifications: Weak<Notifications>) {
     let server = Server {
         tx,
         next_id: AtomicU32::new(1),
+        stamps: AtomicU64::new(0),
     };
 
     if let Err(e) = conn.object_server().at(PATH, server).await {
@@ -730,6 +749,7 @@ async fn serve(notifications: Weak<Notifications>) {
 
         match event {
             Event::Notify(incoming) => notifications.receive(*incoming),
+            Event::Sender(stamp, pids) => notifications.set_sender(stamp, pids),
             Event::Close(id) => notifications.close(id, CLOSED),
         }
     }
@@ -743,7 +763,6 @@ impl Notifications {
             history: RefCell::default(),
             dnd: Cell::new(false),
             foreign: Cell::new(false),
-            count: Cell::new(0),
             out: RefCell::default(),
             popups_changed: Signal::default(),
             changed: Signal::default(),
@@ -794,9 +813,8 @@ impl Notifications {
 
     /// Take in a notification an application sent.
     fn receive(self: &Rc<Self>, incoming: Incoming) {
-        let stamp = self.count.get() + 1;
-        self.count.set(stamp);
-        let note = Rc::new(Note::new(incoming, self.cfg.timeout, stamp));
+        let stamp = incoming.stamp;
+        let note = Rc::new(Note::new(incoming, self.cfg.timeout));
         let keep = self.cfg.history as usize;
 
         if !note.transient && keep > 0 {
@@ -853,6 +871,23 @@ impl Notifications {
 
         self.popups_changed.emit();
         self.changed.emit();
+    }
+
+    /// Note who sent the notification with this stamp, if it is still
+    /// around: what a click on it looks for a window by.
+    fn set_sender(&self, stamp: u64, pids: Vec<i32>) {
+        let popups = self.popups.borrow();
+        let history = self.history.borrow();
+
+        // One that is in both lists is the same note in both.
+        let note = popups
+            .iter()
+            .chain(history.iter())
+            .find(|n| n.stamp == stamp);
+
+        if let Some(note) = note {
+            *note.pids.borrow_mut() = pids;
+        }
     }
 
     /// The time of a popup is up. Does nothing if the notification was

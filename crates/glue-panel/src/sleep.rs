@@ -40,14 +40,15 @@ async fn inhibit(conn: &Connection) -> Option<OwnedFd> {
 }
 
 /// Lock the session unless `[lock] on_sleep` is off. Returns once it is
-/// locked, or once glue-lock is gone without having locked it.
+/// locked, or once glue-lock is gone or given up on without having locked
+/// it (lock.rs).
 async fn lock_screen() {
     // Read now, like the rest of [lock]: a change needs no panel restart.
     // A broken config gives the defaults, which lock.
     let (cfg, _) = Config::load();
 
-    // No time limit: logind sleeps without the panel when this takes too
-    // long, and the wake-up is handled apart from this wait.
+    // logind sleeps without the panel when this takes too long, and the
+    // wake-up is handled apart from this wait.
     if cfg.lock.on_sleep {
         crate::lock::lock_screen().await;
     }
