@@ -4,13 +4,13 @@
 //! for the panel: its clipboard only hears of copies while one of its
 //! windows has the keyboard.
 
+use crate::wayland_loop::{poll, pollfd, turn, Turn};
 use std::io::{Read, Write};
-use std::os::fd::{AsFd, AsRawFd, BorrowedFd};
+use std::os::fd::AsFd;
 use std::os::unix::net::UnixStream;
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use wayland_client::backend::WaylandError;
 use wayland_client::globals::{registry_queue_init, GlobalListContents};
 use wayland_client::protocol::{wl_registry, wl_seat::WlSeat};
 use wayland_client::{Connection, Dispatch, EventQueue, Proxy, QueueHandle};
@@ -134,96 +134,26 @@ fn run(
     };
 
     while !watch.done {
-        queue
-            .dispatch_pending(&mut watch)
-            .map_err(|e| format!("Wayland dispatch failed: {e}"))?;
+        match turn(&mut queue, &mut watch, &mut woken)? {
+            Turn::Events => {}
+            // Nobody is left to set anything, or to listen.
+            Turn::Closed => return Ok(()),
+            Turn::Woken => {
+                // Of several texts only the last one would stay.
+                if let Some(text) = to_set.try_iter().last() {
+                    let source = manager.create_data_source(&handle, Arc::<str>::from(text));
 
-        let flush_blocked = match queue.flush() {
-            Ok(()) => false,
-            Err(WaylandError::Io(e)) if e.kind() == std::io::ErrorKind::WouldBlock => true,
-            Err(e) => return Err(format!("lost connection to the compositor: {e}")),
-        };
+                    for mime in TEXT_TYPES.into_iter().chain([OWN_TYPE]) {
+                        source.offer(mime.to_string());
+                    }
 
-        let Some(guard) = queue.prepare_read() else {
-            continue;
-        };
-
-        let out = if flush_blocked { libc::POLLOUT } else { 0 };
-
-        let mut fds = [
-            pollfd(guard.connection_fd(), libc::POLLIN | out),
-            pollfd(woken.as_fd(), libc::POLLIN),
-        ];
-
-        if let Err(e) = poll(&mut fds, -1) {
-            return Err(format!("poll failed: {e}"));
-        }
-
-        if fds[0].revents & (libc::POLLIN | libc::POLLHUP | libc::POLLERR) != 0 {
-            match guard.read() {
-                Ok(_) => {}
-                Err(WaylandError::Io(e)) if e.kind() == std::io::ErrorKind::WouldBlock => {}
-                Err(e) => return Err(format!("lost connection to the compositor: {e}")),
-            }
-        } else {
-            drop(guard);
-        }
-
-        if fds[1].revents != 0 {
-            let mut bytes = [0; 64];
-
-            // Only there to wake the thread; what it says does not matter.
-            // Its end means nobody is left to set anything, or to listen.
-            loop {
-                match woken.read(&mut bytes) {
-                    Ok(0) => return Ok(()),
-                    Ok(_) => {}
-                    Err(_) => break,
+                    device.set_selection(Some(&source));
                 }
-            }
-
-            // Of several texts only the last one would stay.
-            if let Some(text) = to_set.try_iter().last() {
-                let source = manager.create_data_source(&handle, Arc::<str>::from(text));
-
-                for mime in TEXT_TYPES.into_iter().chain([OWN_TYPE]) {
-                    source.offer(mime.to_string());
-                }
-
-                device.set_selection(Some(&source));
             }
         }
     }
 
     Ok(())
-}
-
-/// A `pollfd` waiting for `events` on `fd`.
-fn pollfd(fd: BorrowedFd, events: libc::c_short) -> libc::pollfd {
-    libc::pollfd {
-        fd: fd.as_raw_fd(),
-        events,
-        revents: 0,
-    }
-}
-
-/// Wait until one of `fds` has something, or `timeout` milliseconds passed
-/// (never, when negative). Returns how many have something.
-fn poll(fds: &mut [libc::pollfd], timeout: i32) -> std::io::Result<usize> {
-    loop {
-        // SAFETY: the pointer and length describe `fds`, which outlives the call.
-        let n = unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, timeout) };
-
-        if n >= 0 {
-            return Ok(n as usize);
-        }
-
-        let error = std::io::Error::last_os_error();
-
-        if error.kind() != std::io::ErrorKind::Interrupted {
-            return Err(error);
-        }
-    }
 }
 
 impl Watch {

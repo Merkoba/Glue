@@ -28,6 +28,7 @@ pub struct Config {
     pub desktop: Desktop,
     pub calendar: Calendar,
     pub lock: Lock,
+    pub idle: Idle,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -312,6 +313,16 @@ pub struct Lock {
     pub on_sleep: bool,
     /// Show a button that puts the machine to sleep from the lock screen.
     pub sleep_button: bool,
+}
+
+/// What happens when nobody touches the machine (glue-panel).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Idle {
+    /// Minutes until the screen is locked; 0 for never.
+    pub lock: u32,
+    /// Minutes until the screens are turned off; 0 for never.
+    pub screen_off: u32,
 }
 
 /// A day of the week.
@@ -672,6 +683,16 @@ mod tests {
         let c = Config::from_user_str(user).unwrap();
         assert!(c.lock.wallpaper && !c.lock.media && !c.lock.on_sleep && !c.lock.sleep_button);
         assert!(Config::from_user_str("[lock]\nblur = 3\n").is_err());
+    }
+
+    #[test]
+    fn idle() {
+        let c = Config::defaults();
+        assert_eq!((c.idle.lock, c.idle.screen_off), (10, 15));
+        let c = Config::from_user_str("[idle]\nlock = 0\n").unwrap();
+        assert_eq!((c.idle.lock, c.idle.screen_off), (0, 15));
+        assert!(Config::from_user_str("[idle]\nlock = -1\n").is_err());
+        assert!(Config::from_user_str("[idle]\nsuspend = 30\n").is_err());
     }
 
     #[test]

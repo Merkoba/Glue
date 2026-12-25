@@ -8,8 +8,11 @@ mod clipboard_view;
 mod clipboard_watch;
 mod clock;
 mod desktop;
+mod idle;
+mod idle_watch;
 mod launcher;
 mod launcher_view;
+mod lock;
 mod modules;
 mod network;
 mod notify;
@@ -18,6 +21,7 @@ mod osd;
 mod picker;
 mod polkit;
 mod polkit_view;
+mod screensaver;
 mod sleep;
 mod style;
 mod sysmon;
@@ -25,6 +29,7 @@ mod taskbar;
 mod tray;
 mod ui;
 mod util;
+mod wayland_loop;
 mod window_menu;
 mod wmclient;
 
@@ -41,6 +46,8 @@ pub struct Hub {
     pub cfg: Config,
     /// Shared by the desktop surfaces of all monitors.
     pub backdrop: Rc<desktop::Backdrop>,
+    /// Locks the screen and turns the screens off after idle time.
+    pub idle: Rc<idle::Idle>,
     pub wm: Rc<wmclient::WmClient>,
     pub apps: Rc<apps::Apps>,
     pub mpris: Rc<mpris::Mpris>,
@@ -277,10 +284,11 @@ fn sync_panels(
 }
 
 /// Returns a handler for gluewm state changes that re-reads the `[desktop]`
-/// section whenever gluewm reloaded its configuration or was restarted, so
-/// a new wallpaper needs no panel restart. The rest of the panel is built
-/// once from the configuration and keeps what it started with.
-fn desktop_reloader(hub: &Rc<Hub>) -> impl Fn() + 'static {
+/// and `[idle]` sections whenever gluewm reloaded its configuration or was
+/// restarted, so a new wallpaper or idle time needs no panel restart. The
+/// rest of the panel is built once from the configuration and keeps what it
+/// started with.
+fn config_reloader(hub: &Rc<Hub>) -> impl Fn() + 'static {
     let hub = hub.clone();
 
     // Reload count of the gluewm connected right now, and whether there
@@ -307,9 +315,12 @@ fn desktop_reloader(hub: &Rc<Hub>) -> impl Fn() + 'static {
         }
 
         match Config::load() {
-            (cfg, None) => hub.backdrop.reload(&cfg.desktop),
-            // Keep the current desktop over falling back to the defaults.
-            (_, Some(e)) => log::error!("config: {e} (desktop not reloaded)"),
+            (cfg, None) => {
+                hub.backdrop.reload(&cfg.desktop);
+                hub.idle.reload(&cfg.idle);
+            }
+            // Keep what there is over falling back to the defaults.
+            (_, Some(e)) => log::error!("config: {e} (desktop and idle times not reloaded)"),
         }
     }
 }
@@ -360,10 +371,11 @@ fn main() -> glib::ExitCode {
             sysmon: sysmon::Sysmon::new(&cfg.panel),
             battery: battery::Battery::new(&cfg.panel),
             backdrop: desktop::Backdrop::new(&display, &cfg.desktop),
+            idle: idle::Idle::new(&cfg.idle),
             cfg: cfg.clone(),
         });
 
-        hub.wm.changed.connect(desktop_reloader(&hub));
+        hub.wm.changed.connect(config_reloader(&hub));
         hub.wm.dismiss.connect(ui::close_popups);
 
         launcher_view::Launcher::start(app, &hub);

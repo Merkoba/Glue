@@ -305,6 +305,11 @@ asking for the password (`on_sleep` in `[lock]` turns that off). The
 **Sleep** button in the corner of the lock screen suspends the computer
 without unlocking it first (`sleep_button` turns it off).
 
+After ten minutes without a key pressed or the pointer moved the screen
+locks by itself, and after fifteen the screens are turned off, unless
+something asks for the screen to stay on (a video that is playing, a call).
+`[idle]` in the config sets the times, or turns either off.
+
 See `[lock]` in the config to leave out the wallpaper or the media buttons.
 
 ## Installing
@@ -546,9 +551,6 @@ object per line) is what the panel uses; see
 - Wi-Fi supports open, WPA2 and WPA3 personal networks. Enterprise (802.1X)
   networks must be created once with `nmtui` or `nm-connection-editor`;
   afterwards they connect from the panel like any saved network.
-- The screen is locked when you ask for it (Super + L) and before the
-  computer sleeps. Locking after some idle time takes a tool such as
-  `swayidle` that runs `glue-lock`.
 - Window positions are not remembered across a restart of gluewm itself;
   windows are re-centered in that case.
 

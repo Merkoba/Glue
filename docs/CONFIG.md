@@ -18,7 +18,8 @@ font_size = 19
   file has an error, glue uses the defaults for everything and the panel shows
   a **Config** warning whose tooltip names the problem. Logs say the same.
 - Apply changes: `gluectl reload` or **Super + Shift + R** for the window
-  manager and the desktop (`[desktop]`: wallpapers, color). Panel settings
+  manager, the desktop (`[desktop]`: wallpapers, color) and the idle times
+  (`[idle]`). Panel settings
   (`[panel]`, `[launcher]`, `[clipboard]`) need a panel restart: `pkill glue-panel` (the session starts
   it again). `[calendar]` is read when the calendar starts, `[lock]` every
   time the screen is locked.
@@ -465,6 +466,32 @@ the screen is locked.
 
 `glue-lock --preview` shows the lock screen in an ordinary window, without
 locking anything; the right password closes it.
+
+## `[idle]`
+
+What happens when nobody touches the computer: no key pressed, the pointer
+not moved. glue-panel does this, so no `swayidle` is needed. Times are in
+minutes, and a reload (**Super + Shift + R**) applies changes.
+
+| Key          | Default | Meaning |
+|--------------|---------|---------|
+| `lock`       | `10`    | Lock the screen with `glue-lock` after this many minutes. `0` never locks it. |
+| `screen_off` | `15`    | Turn the screens off after this many minutes; the first key or pointer movement turns them back on. Windows stay where they are. `0` leaves the screens on. |
+
+The two are independent: with `screen_off` below `lock` the screens go dark
+before the session is locked, with `lock = 0` they go dark and nothing is
+locked.
+
+The time does not count while a program asks for the screen to stay on:
+
+- a window that is shown holds a Wayland idle inhibitor (mpv, Firefox
+  playing a video, most players and games), or
+- a program asked `org.freedesktop.ScreenSaver` on the session bus
+  (`Inhibit`), as browsers and games often do. glue-panel is that service
+  unless another one already is. When the last such program lets go or
+  exits, the time starts over from zero.
+
+Music alone does not keep the screen on.
 
 The password is checked by PAM with the service `glue-lock`
 (`/etc/pam.d/glue-lock`). Without that service the one of `swaylock` is

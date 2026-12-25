@@ -8,11 +8,8 @@
 
 use crate::dbus;
 use futures_util::StreamExt;
-use glue_common::{process, Config};
+use glue_common::Config;
 use glue_services::power::{LOGIND, LOGIND_PATH, MANAGER};
-use gtk::prelude::*;
-use gtk::{gio, glib};
-use std::ffi::OsStr;
 use zbus::zvariant::OwnedFd;
 use zbus::Connection;
 
@@ -49,37 +46,10 @@ async fn lock_screen() {
     // A broken config gives the defaults, which lock.
     let (cfg, _) = Config::load();
 
-    if !cfg.lock.on_sleep {
-        return;
-    }
-
-    // Found on PATH, like the `spawn glue-lock` binding does.
-    let child = gio::Subprocess::newv(
-        &[OsStr::new("glue-lock")],
-        gio::SubprocessFlags::STDOUT_PIPE,
-    );
-
-    let child = match child {
-        Ok(child) => child,
-        Err(e) => {
-            log::error!("sleep: cannot start glue-lock: {e}");
-            return;
-        }
-    };
-
-    let Some(stdout) = child.stdout_pipe() else {
-        return;
-    };
-
-    let lines = gio::DataInputStream::new(&stdout);
-
     // No time limit: logind sleeps without the panel when this takes too
     // long, and the wake-up is handled apart from this wait.
-    match lines.read_line_utf8_future(glib::Priority::DEFAULT).await {
-        Ok(Some(line)) if line == process::LOCKED_NOTE => log::info!("sleep: screen locked"),
-        // Turned away by the compositor when a lock screen is already up.
-        Ok(_) => log::info!("sleep: glue-lock did not lock (is the screen locked already?)"),
-        Err(e) => log::warn!("sleep: lost glue-lock: {e}"),
+    if cfg.lock.on_sleep {
+        crate::lock::lock_screen().await;
     }
 }
 

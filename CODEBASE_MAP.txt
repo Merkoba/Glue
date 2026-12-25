@@ -5,7 +5,7 @@ PROCESSES
   gluewm       window manager (river-window-management client) + IPC server
   glue-panel   GTK4 layer-shell panel and desktop background, one each per monitor; IPC client;
                application launcher; clipboard history; notification service; polkit authentication agent;
-               lock before sleep
+               lock before sleep; idle handling (lock, screens off)
   gluectl      CLI IPC client
   glue-calendar  calendar window (plain GTK4 application, single instance); no IPC, started as a command
   glue-lock    lock screen (ext-session-lock client, one lock surface per monitor); PAM; started as a command
@@ -34,7 +34,7 @@ crates/glue-common  (shared by all binaries)
   src/action.rs              Action / SnapZone / Direction and the action string grammar (parse + tests)
   src/config.rs              Config types, load + merge of user config over embedded defaults
   default-config.toml        embedded defaults: general, appearance, snap, mouse, keyboard, input, bindings, panel,
-                             launcher, clipboard, notifications, polkit, desktop, calendar, lock
+                             launcher, clipboard, notifications, polkit, desktop, calendar, lock, idle
   src/ipc.rs                 Request / Reply / State wire types, line encoding, socket path
   src/rules.rs               window rules: Rule / RuleSet, rules.toml (load, save), which rules match a window
   src/process.rs             detached shell commands (spawn action, autostart, panel launches), process name,
@@ -107,7 +107,13 @@ crates/glue-panel
   src/polkit.rs              polkit authentication agent (system D-Bus): registration, requests, conversation
                              with polkit's helper that checks the password
   src/polkit_view.rs         the agent's password dialog (overlay layer surface on the focused monitor)
-  src/sleep.rs               lock before sleep: logind delay inhibitor (system D-Bus), starts glue-lock
+  src/sleep.rs               lock before sleep: logind delay inhibitor (system D-Bus)
+  src/lock.rs                starts glue-lock and waits until the session is locked (before sleep, after idle time)
+  src/idle.rs                [idle]: what is waited for (lock, screens off), held off by D-Bus inhibits, live reload
+  src/idle_watch.rs          ext-idle-notify-v1 + wlr-output-power-management-v1 client on a thread of its own:
+                             idle timeouts, screens off and on
+  src/screensaver.rs         org.freedesktop.ScreenSaver server (session D-Bus): Inhibit / UnInhibit
+  src/wayland_loop.rs        poll loop of the threads with a Wayland connection of their own
   src/sysmon.rs              system monitor modules (cpu, ram, temp, net-up, net-down): shared sampler of
                              /proc and /sys, text labels
   src/battery.rs             battery module: sampler of /sys/class/power_supply, icon + percent, low battery

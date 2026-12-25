@@ -395,3 +395,14 @@ on_sleep = true
 # Show a Sleep button in a corner of the lock screen, to suspend the computer
 # without unlocking it first.
 sleep_button = true
+
+[idle]
+# What happens when nobody touches the computer, in minutes without a key
+# pressed or the pointer moved. glue-panel does this. The time does not count
+# while something asks for the screen to stay on: a video that is playing,
+# a call, a game. A reload (Super+Shift+R) applies changes.
+# Lock the screen (glue-lock). 0 never locks it.
+lock = 10
+# Turn the screens off; they come back on with the first key or pointer
+# movement. 0 leaves them on.
+screen_off = 15
