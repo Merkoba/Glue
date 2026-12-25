@@ -1,8 +1,9 @@
-//! The indicators on the right side of the panel: keyboard layout, Wi-Fi and
-//! Bluetooth, and the volume that the clock's indicator shows.
+//! The indicators on the right side of the panel: keyboard layout, network
+//! (the `wifi` module) and Bluetooth, and the volume that the clock's
+//! indicator shows.
 
-use crate::bluetooth::{Bluetooth, BtDevice};
-use crate::network::{signal_icon, AccessPoint, Security};
+use crate::bluetooth::{Bluetooth, BtDevice, BtStatus};
+use crate::network::{signal_icon, AccessPoint, Link, NetStatus, Reach, Security};
 use crate::ui::{self, Indicator};
 use crate::Hub;
 use gtk::prelude::*;
@@ -296,29 +297,49 @@ pub(crate) fn applet_row(
     (button, line)
 }
 
-/// A panel indicator with a fixed icon whose click opens an applet popup
-/// with a title and an on/off switch. Returns the indicator's button, the
-/// popup, the switch and the box for the popup's content.
-///
-/// The icon is fixed on purpose: showing live state on the panel would mean
-/// watching the service behind the applet all the time.
-fn switch_applet(
-    class: &str,
-    title: &str,
-    icons: &[&'static str],
-) -> (gtk::Button, gtk::Popover, gtk::Switch, gtk::Box) {
+/// A panel indicator with an icon whose click opens an applet popup with a
+/// title and an on/off switch. Returns the indicator, the popup, the switch
+/// and the box for the popup's content. The icon is the caller's to set
+/// (`show_status`).
+fn switch_applet(class: &str, title: &str) -> (Indicator, gtk::Popover, gtk::Switch, gtk::Box) {
     let ind = Indicator::new(true);
     ind.button.add_css_class(class);
     ind.label.set_visible(false);
-    ind.button.set_tooltip_text(Some(title));
-    ind.icon.set_icon_name(Some(ui::pick_icon(icons)));
     let (popover, head, body) = ui::applet_popover(&ind.button, title);
     let switch = gtk::Switch::new();
     switch.set_valign(gtk::Align::Center);
     head.append(&switch);
     let p = popover.clone();
     ind.button.connect_clicked(move |_| p.popup());
-    (ind.button, popover, switch, body)
+    (ind, popover, switch, body)
+}
+
+/// How an indicator shows the state of what is behind it.
+struct Look {
+    /// Icon names, the preferred one first (`ui::pick_icon`).
+    icons: Vec<&'static str>,
+    tooltip: String,
+}
+
+/// Keep the icon and tooltip of `ind` at what `look` returns, which is asked
+/// again whenever `changed` is emitted.
+fn show_status(ind: &Indicator, changed: &crate::util::Signal, look: impl Fn() -> Look + 'static) {
+    // Weak: the signal belongs to a service that outlives the panel of a
+    // monitor that is unplugged.
+    let (button, icon) = (ind.button.downgrade(), ind.icon.downgrade());
+
+    let update = move || {
+        let (Some(button), Some(icon)) = (button.upgrade(), icon.upgrade()) else {
+            return;
+        };
+
+        let look = look();
+        icon.set_icon_name(Some(ui::pick_icon(&look.icons)));
+        button.set_tooltip_text(Some(&look.tooltip));
+    };
+
+    update();
+    changed.connect(update);
 }
 
 /// Show the state a service reports on an applet's switch, without that
@@ -364,16 +385,109 @@ struct WifiApplet {
     updating_switch: Cell<bool>,
 }
 
+/// Icons of the network indicator: before anything is known, and per state.
+/// Themes do not have all of them, so each state falls back on a plainer one.
+const NET_PLAIN: &[&str] = &[
+    "network-wireless-symbolic",
+    "network-wireless-signal-excellent-symbolic",
+    "network-wireless",
+];
+
+const NET_WIFI: &[&str] = &[
+    "network-wireless-connected-symbolic",
+    "network-wireless-signal-excellent-symbolic",
+];
+
+const NET_WIRED: &[&str] = &["network-wired-symbolic", "network-wired"];
+const NET_OTHER: &[&str] = &["network-transmit-receive-symbolic"];
+const NET_VPN: &[&str] = &["network-vpn-symbolic", "network-vpn"];
+
+const NET_CONNECTING: &[&str] = &[
+    "network-wireless-acquiring-symbolic",
+    "network-wired-acquiring-symbolic",
+];
+
+const NET_OFFLINE: &[&str] = &[
+    "network-wireless-offline-symbolic",
+    "network-offline-symbolic",
+    "network-wired-disconnected-symbolic",
+];
+
+const NET_WIFI_OFF: &[&str] = &[
+    "network-wireless-disabled-symbolic",
+    "network-wireless-hardware-disabled-symbolic",
+];
+
+/// How the network indicator shows `status`.
+fn network_look(status: &NetStatus) -> Look {
+    let name = status.name.as_deref().unwrap_or_default();
+    let mut icons: Vec<&'static str> = Vec::new();
+
+    let mut tooltip = match status.link {
+        _ if !status.available => "Network".to_string(),
+        Link::Wifi if name.is_empty() => "Wi-Fi".to_string(),
+        Link::Wifi => format!("Wi-Fi: {name}"),
+        // Its name is of no use ("Wired connection 1").
+        Link::Wired => "Ethernet".to_string(),
+        Link::Other if name.is_empty() => "Connected".to_string(),
+        Link::Other => format!("Connected: {name}"),
+        Link::Connecting if name.is_empty() => "Connecting…".to_string(),
+        Link::Connecting => format!("Connecting to {name}…"),
+        Link::None if status.wifi_enabled => "Not connected".to_string(),
+        Link::None => "Not connected (Wi-Fi is off)".to_string(),
+    };
+
+    let connected = matches!(status.link, Link::Wifi | Link::Wired | Link::Other);
+
+    if connected {
+        match status.reach {
+            Reach::Full => {}
+            Reach::Portal => tooltip.push_str(" (sign-in needed)"),
+            Reach::Limited => tooltip.push_str(" (no internet)"),
+        }
+
+        // The VPN is what is worth knowing at a glance; what it runs over
+        // is in the tooltip.
+        if let Some(vpn) = &status.vpn {
+            tooltip.push_str(&format!("\nVPN: {vpn}"));
+            icons.extend(NET_VPN);
+        }
+
+        if status.reach != Reach::Full {
+            icons.push(match status.link {
+                Link::Wired => "network-wired-no-route-symbolic",
+                _ => "network-wireless-no-route-symbolic",
+            });
+        }
+    }
+
+    match status.link {
+        _ if !status.available => {}
+        Link::Wifi => icons.extend(NET_WIFI),
+        Link::Wired => icons.extend(NET_WIRED),
+        Link::Other => icons.extend(NET_OTHER.iter().chain(NET_WIRED)),
+        Link::Connecting => icons.extend(NET_CONNECTING),
+        Link::None if status.wifi_enabled => icons.extend(NET_OFFLINE),
+        Link::None => icons.extend(NET_WIFI_OFF.iter().chain(NET_OFFLINE)),
+    }
+
+    icons.extend(NET_PLAIN);
+
+    Look { icons, tooltip }
+}
+
 pub fn wifi(hub: &Rc<Hub>) -> gtk::Widget {
-    let (button, popover, switch, body) = switch_applet(
-        "wifi",
-        "Wi-Fi",
-        &[
-            "network-wireless-symbolic",
-            "network-wireless-signal-excellent-symbolic",
-            "network-wireless",
-        ],
-    );
+    let (ind, popover, switch, body) = switch_applet("wifi", "Wi-Fi");
+    let button = ind.button.clone();
+    let net = hub.net.clone();
+
+    show_status(&ind, &hub.net.status_changed, move || {
+        network_look(&net.status())
+    });
+
+    // The connection state is followed for as long as the panel runs; the
+    // list of networks in the popup is not (see below).
+    hub.net.watch_status();
 
     let applet = Rc::new(WifiApplet {
         hub: hub.clone(),
@@ -397,8 +511,8 @@ pub fn wifi(hub: &Rc<Hub>) -> gtk::Widget {
         }
     });
 
-    // Nothing runs while the popup is closed: the network service only
-    // watches NetworkManager and scans between these two calls.
+    // The networks are only looked at while the popup is open: the network
+    // service only lists and scans between these two calls.
     let a = applet.clone();
 
     popover.connect_show(move |_| {
@@ -615,17 +729,59 @@ impl WifiApplet {
 
 // ----- Bluetooth ----------------------------------------------------------
 
+/// Icons of the Bluetooth indicator, per state.
+const BT_PLAIN: &[&str] = &[
+    "bluetooth-symbolic",
+    "network-bluetooth-symbolic",
+    "bluetooth-active-symbolic",
+    "bluetooth",
+];
+
+const BT_CONNECTED: &[&str] = &[
+    "bluetooth-connected-symbolic",
+    "network-bluetooth-activated-symbolic",
+    "bluetooth-active-symbolic",
+];
+
+const BT_OFF: &[&str] = &[
+    "bluetooth-disabled-symbolic",
+    "network-bluetooth-inactive-symbolic",
+];
+
+/// How the Bluetooth indicator shows `status`.
+fn bluetooth_look(status: &BtStatus) -> Look {
+    let connected = status.powered && !status.connected.is_empty();
+    let mut icons: Vec<&'static str> = Vec::new();
+
+    let tooltip = if !status.available {
+        "Bluetooth".to_string()
+    } else if !status.powered {
+        icons.extend(BT_OFF);
+        "Bluetooth is off".to_string()
+    } else if connected {
+        icons.extend(BT_CONNECTED);
+        format!("Bluetooth: {}", status.connected.join(", "))
+    } else {
+        "Bluetooth: nothing connected".to_string()
+    };
+
+    icons.extend(BT_PLAIN);
+
+    Look { icons, tooltip }
+}
+
 pub fn bluetooth(hub: &Rc<Hub>) -> gtk::Widget {
-    let (button, popover, switch, body) = switch_applet(
-        "bluetooth",
-        "Bluetooth",
-        &[
-            "bluetooth-symbolic",
-            "network-bluetooth-symbolic",
-            "bluetooth-active-symbolic",
-            "bluetooth",
-        ],
-    );
+    let (ind, popover, switch, body) = switch_applet("bluetooth", "Bluetooth");
+    let button = ind.button.clone();
+    let bt = hub.bt.clone();
+
+    show_status(&ind, &hub.bt.status_changed, move || {
+        bluetooth_look(&bt.status())
+    });
+
+    // Whether it is on and what is connected is followed for as long as the
+    // panel runs; the list of devices in the popup is not (see below).
+    hub.bt.watch_status();
 
     let updating_switch = Rc::new(Cell::new(false));
     let (bt, u) = (hub.bt.clone(), updating_switch.clone());
@@ -735,8 +891,8 @@ pub fn bluetooth(hub: &Rc<Hub>) -> gtk::Widget {
 
     let (bt, r) = (hub.bt.clone(), rebuild);
 
-    // Nothing runs while the popup is closed: the Bluetooth service only
-    // watches BlueZ and discovers between these two calls.
+    // The devices are only looked at while the popup is open: the Bluetooth
+    // service only lists and discovers between these two calls.
     popover.connect_show(move |_| {
         bt.begin_discovery();
         r();

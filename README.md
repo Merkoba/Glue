@@ -202,14 +202,17 @@ whether a monitor answers; some need DDC/CI turned on in their own menu.
   `ram`, `temp`, `net-down`, `net-up`), so any of them can be removed.
 - **Tray** – StatusNotifier items with their menus.
 - **Keyboard layout** – click to switch (`us` / `lat` by default).
-- **Wi-Fi** – an icon; click for the list of networks, click one to connect
-  or disconnect. Saved networks can be forgotten with the bin icon. Uses
-  NetworkManager.
-- **Bluetooth** – an icon; click for devices, click one to pair, connect or
-  disconnect. Uses BlueZ.
-- Wi-Fi and Bluetooth only work while their popup is open: nothing is
-  watched, scanned or refreshed in the background, so the panel icons do not
-  show the connection state.
+- **Wi-Fi** (the network indicator) – an icon that shows the connection:
+  Wi-Fi, Ethernet, a VPN, connecting, no internet, or not connected. Hover for which network or VPN. Click for the list of Wi-Fi
+  networks, click one to connect or disconnect. Saved networks can be
+  forgotten with the bin icon. Uses NetworkManager.
+- **Bluetooth** – an icon that shows whether it is off, on or has a device
+  connected; hover for which. Click for devices, click one to pair, connect or disconnect. Uses
+  BlueZ.
+- The two icons follow NetworkManager and BlueZ through change
+  notifications, so nothing is polled: the panel only hears from them when
+  a connection comes or goes. Networks and devices are only scanned for and
+  listed while a popup is open.
 - **Battery** – on laptops, an icon and the percentage; hover for the time
   left. A notification warns at 15% and again at 5% (`battery_low` and
   `battery_critical` in the config). Hidden on machines without a battery.

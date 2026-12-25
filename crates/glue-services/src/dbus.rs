@@ -101,6 +101,36 @@ pub async fn signals(
     zbus::MessageStream::for_match_rule(rule.build(), conn, Some(64)).await
 }
 
+/// Subscribe to the `PropertiesChanged` signals of one interface of `sender`,
+/// on one object when `path` is given. The interface is matched by the bus
+/// daemon (it is the signal's first argument), so changes of the sender's
+/// other interfaces are never delivered and cost no wakeup.
+pub async fn property_changes(
+    conn: &Connection,
+    sender: &str,
+    iface: &str,
+    path: Option<&str>,
+) -> zbus::Result<zbus::MessageStream> {
+    let mut rule = zbus::MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .sender(sender.to_string())?
+        .interface(PROPERTIES)?
+        .member("PropertiesChanged")?
+        .arg(0, iface.to_string())?;
+
+    if let Some(p) = path {
+        rule = rule.path(p.to_string())?;
+    }
+
+    zbus::MessageStream::for_match_rule(rule.build(), conn, Some(64)).await
+}
+
+/// The properties a `PropertiesChanged` signal reports with their new value.
+pub fn changed_props(msg: &zbus::Message) -> Option<Props> {
+    let (_, changed, _): (String, Props, Vec<String>) = msg.body().deserialize().ok()?;
+    Some(changed)
+}
+
 /// The bus daemon's `NameOwnerChanged` signals: (name, old owner, new owner),
 /// with an empty owner standing for "none".
 pub async fn owner_changes(conn: &Connection) -> zbus::Result<zbus::MessageStream> {

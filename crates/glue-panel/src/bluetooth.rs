@@ -1,14 +1,22 @@
 //! Bluetooth through BlueZ's D-Bus API.
 //!
-//! Everything here is on demand: the bus is only watched and queried, and
-//! the adapter only discovers, while an applet popup is open
-//! (`begin_discovery` .. `end_discovery`). With every popup closed there are
-//! no signal subscriptions and no refreshes.
+//! There are two parts with lifetimes of their own, which share nothing but
+//! the bus connection:
+//!
+//! - The status (`watch_status`, `status`, `status_changed`) is what the
+//!   panel icon shows: whether Bluetooth is on and what is connected. It is
+//!   followed for as long as the panel runs, through signals that only
+//!   arrive when the adapter is switched or a device connects or
+//!   disconnects. Nothing is polled.
+//! - The device list (`state`, `changed`) is on demand: the devices are only
+//!   watched and queried, and the adapter only discovers, while an applet
+//!   popup is open (`begin_discovery` .. `end_discovery`). With every popup
+//!   closed that part has no signal subscriptions and no refreshes.
 
 use crate::dbus::{self, Demand, Props};
 use crate::util::{Debounce, Signal};
 use gtk::glib;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 use zbus::zvariant::{ObjectPath, OwnedObjectPath, Value};
@@ -37,6 +45,16 @@ pub struct BtState {
     pub devices: Vec<BtDevice>,
 }
 
+/// What the panel icon shows.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BtStatus {
+    /// A Bluetooth adapter exists.
+    pub available: bool,
+    pub powered: bool,
+    /// Names of the connected devices, sorted.
+    pub connected: Vec<String>,
+}
+
 pub struct Bluetooth {
     conn: RefCell<Option<Connection>>,
     adapter: RefCell<Option<String>>,
@@ -48,6 +66,14 @@ pub struct Bluetooth {
     pub message: RefCell<Option<String>>,
     pub changed: Signal,
     debounce: RefCell<Option<Rc<Debounce>>>,
+    /// What the panel icons show; current once `watch_status` has run.
+    status: RefCell<BtStatus>,
+    pub status_changed: Signal,
+    status_debounce: RefCell<Option<Rc<Debounce>>>,
+    status_watched: Cell<bool>,
+    /// Number of the latest status refresh, so one that was overtaken while
+    /// it waited for its answer can tell.
+    status_serial: Cell<u64>,
 }
 
 /// Pairing agent. glue has no dialogs for PIN entry, so it only supports
@@ -82,9 +108,35 @@ impl Agent {
 
 type Managed = HashMap<OwnedObjectPath, HashMap<String, Props>>;
 
+/// Everything BlueZ knows: adapters and devices with their properties.
+async fn managed_objects(conn: &Connection) -> zbus::Result<Managed> {
+    dbus::call(
+        conn,
+        BLUEZ,
+        "/",
+        dbus::OBJECT_MANAGER,
+        "GetManagedObjects",
+        &(),
+    )
+    .await
+}
+
+/// The adapter that is used: the first one by path.
+fn adapter_of(objects: &Managed) -> Option<(&str, &Props)> {
+    objects
+        .iter()
+        .filter_map(|(path, ifaces)| Some((path.as_str(), ifaces.get(ADAPTER)?)))
+        .min_by_key(|(path, _)| *path)
+}
+
+/// What a device is called.
+fn device_name(props: &Props) -> Option<String> {
+    dbus::p_str(props, "Alias").or_else(|| dbus::p_str(props, "Name"))
+}
+
 impl Bluetooth {
     /// Create the service. It stays idle (no bus connection, no listeners)
-    /// until an applet opens.
+    /// until the status is watched or an applet opens.
     pub fn new() -> Rc<Bluetooth> {
         let bt = Rc::new(Bluetooth {
             conn: RefCell::new(None),
@@ -95,6 +147,11 @@ impl Bluetooth {
             message: RefCell::new(None),
             changed: Signal::default(),
             debounce: RefCell::new(None),
+            status: RefCell::new(BtStatus::default()),
+            status_changed: Signal::default(),
+            status_debounce: RefCell::new(None),
+            status_watched: Cell::new(false),
+            status_serial: Cell::new(0),
         });
 
         let weak = Rc::downgrade(&bt);
@@ -106,10 +163,182 @@ impl Bluetooth {
         });
 
         *bt.debounce.borrow_mut() = Some(debounce);
+        let weak = Rc::downgrade(&bt);
+
+        let status_debounce = Debounce::new(300, move || {
+            if let Some(bt) = weak.upgrade() {
+                crate::util::spawn(async move { bt.refresh_status().await });
+            }
+        });
+
+        *bt.status_debounce.borrow_mut() = Some(status_debounce);
         bt
     }
 
-    /// The system bus connection, made the first time an applet opens.
+    /// What the panel icon shows. Empty until `watch_status` has had its
+    /// first answer.
+    pub fn status(&self) -> BtStatus {
+        self.status.borrow().clone()
+    }
+
+    /// Follow whether Bluetooth is on and what is connected from now on, for
+    /// the panel icons. Called by every icon; only the first call does
+    /// something.
+    pub fn watch_status(self: &Rc<Self>) {
+        if self.status_watched.replace(true) {
+            return;
+        }
+
+        let this = self.clone();
+
+        crate::util::spawn(async move {
+            let Some(conn) = this.connection().await else {
+                return;
+            };
+
+            let Some(debounce) = this.status_debounce.borrow().clone() else {
+                return;
+            };
+
+            // BlueZ has no property that sums up its devices, so their
+            // changes are listened to, and looked at before anything is
+            // asked: a device reports more than connecting (signal strength
+            // while an applet has the adapter discovering, for one), and
+            // only what the icon shows may cost a refresh. The listeners
+            // live as long as the panel, so their handles are not kept
+            // (dropping one does not stop its task).
+            for (iface, prop) in [(DEVICE, "Connected"), (ADAPTER, "Powered")] {
+                match dbus::property_changes(&conn, BLUEZ, iface, None).await {
+                    Ok(stream) => {
+                        let d = debounce.clone();
+
+                        glib::spawn_future_local(dbus::for_each(stream, move |msg| {
+                            if dbus::changed_props(&msg).is_some_and(|p| p.contains_key(prop)) {
+                                d.trigger();
+                            }
+                        }));
+                    }
+                    Err(e) => log::warn!("bluetooth: cannot watch {iface}: {e}"),
+                }
+            }
+
+            // An adapter plugged in, or a device that shows up connected.
+            // Devices merely found while discovering are of no interest.
+            if let Ok(stream) = dbus::signals(
+                &conn,
+                Some(BLUEZ),
+                dbus::OBJECT_MANAGER,
+                Some("InterfacesAdded"),
+                None,
+            )
+            .await
+            {
+                let d = debounce.clone();
+
+                glib::spawn_future_local(dbus::for_each(stream, move |msg| {
+                    let Ok((_, ifaces)) = msg
+                        .body()
+                        .deserialize::<(OwnedObjectPath, HashMap<String, Props>)>()
+                    else {
+                        return;
+                    };
+
+                    let connected = ifaces
+                        .get(DEVICE)
+                        .is_some_and(|p| dbus::p_bool(p, "Connected") == Some(true));
+
+                    if connected || ifaces.contains_key(ADAPTER) {
+                        d.trigger();
+                    }
+                }));
+            }
+
+            // An adapter unplugged. A device that goes away says that it
+            // disconnected first, except when there is something wrong, so
+            // those only count while one is shown as connected.
+            if let Ok(stream) = dbus::signals(
+                &conn,
+                Some(BLUEZ),
+                dbus::OBJECT_MANAGER,
+                Some("InterfacesRemoved"),
+                None,
+            )
+            .await
+            {
+                let d = debounce.clone();
+                let weak = Rc::downgrade(&this);
+
+                glib::spawn_future_local(dbus::for_each(stream, move |msg| {
+                    let Ok((_, ifaces)) =
+                        msg.body().deserialize::<(OwnedObjectPath, Vec<String>)>()
+                    else {
+                        return;
+                    };
+
+                    let has = |iface: &str| ifaces.iter().any(|i| i == iface);
+
+                    let shown = weak
+                        .upgrade()
+                        .is_some_and(|bt| !bt.status.borrow().connected.is_empty());
+
+                    if has(ADAPTER) || (shown && has(DEVICE)) {
+                        d.trigger();
+                    }
+                }));
+            }
+
+            // BlueZ starting or stopping.
+            let _ = dbus::on_owner_change(&conn, BLUEZ, move || debounce.trigger()).await;
+
+            this.refresh_status().await;
+        });
+    }
+
+    /// Read what the panel icon shows again and announce it if it changed.
+    async fn refresh_status(self: Rc<Self>) {
+        let Some(conn) = self.conn.borrow().clone() else {
+            return;
+        };
+
+        let serial = self.status_serial.get() + 1;
+        self.status_serial.set(serial);
+        let mut new = BtStatus::default();
+
+        if let Ok(objects) = managed_objects(&conn).await {
+            if let Some((adapter, props)) = adapter_of(&objects) {
+                new.available = true;
+                new.powered = dbus::p_bool(props, "Powered").unwrap_or(false);
+
+                for (path, ifaces) in &objects {
+                    let Some(props) = ifaces.get(DEVICE) else {
+                        continue;
+                    };
+
+                    let connected = dbus::p_bool(props, "Connected").unwrap_or(false);
+
+                    if connected && path.as_str().starts_with(adapter) {
+                        let name = device_name(props);
+                        new.connected
+                            .push(name.unwrap_or_else(|| "Unknown device".into()));
+                    }
+                }
+
+                new.connected.sort();
+            }
+        }
+
+        // A later refresh started while this one waited: its answer counts.
+        if self.status_serial.get() != serial {
+            return;
+        }
+
+        if *self.status.borrow() != new {
+            *self.status.borrow_mut() = new;
+            self.status_changed.emit();
+        }
+    }
+
+    /// The system bus connection, made the first time it is needed.
     async fn connection(&self) -> Option<Connection> {
         let cached = self.conn.borrow().clone();
 
@@ -221,29 +450,12 @@ impl Bluetooth {
         let mut new = BtState::default();
         let mut adapter = None;
 
-        let objects = dbus::call::<_, Managed>(
-            &conn,
-            BLUEZ,
-            "/",
-            dbus::OBJECT_MANAGER,
-            "GetManagedObjects",
-            &(),
-        )
-        .await;
-
-        if let Ok(objects) = objects {
-            let mut paths: Vec<&OwnedObjectPath> = objects.keys().collect();
-            paths.sort_by(|a, b| a.as_str().cmp(b.as_str()));
-
-            for path in paths {
-                let ifaces = &objects[path];
-
-                if let (Some(props), None) = (ifaces.get(ADAPTER), &adapter) {
-                    adapter = Some(path.to_string());
-                    new.available = true;
-                    new.powered = dbus::p_bool(props, "Powered").unwrap_or(false);
-                    new.discovering = dbus::p_bool(props, "Discovering").unwrap_or(false);
-                }
+        if let Ok(objects) = managed_objects(&conn).await {
+            if let Some((path, props)) = adapter_of(&objects) {
+                adapter = Some(path.to_string());
+                new.available = true;
+                new.powered = dbus::p_bool(props, "Powered").unwrap_or(false);
+                new.discovering = dbus::p_bool(props, "Discovering").unwrap_or(false);
             }
 
             for (path, ifaces) in &objects {
@@ -258,7 +470,7 @@ impl Bluetooth {
                     continue;
                 }
 
-                let name = dbus::p_str(props, "Alias").or_else(|| dbus::p_str(props, "Name"));
+                let name = device_name(props);
                 let paired = dbus::p_bool(props, "Paired").unwrap_or(false);
                 let connected = dbus::p_bool(props, "Connected").unwrap_or(false);
                 let has_name = dbus::p_str(props, "Name").is_some();

@@ -104,7 +104,7 @@ crates/glue-panel
   src/clipboard_watch.rs     ext-data-control-v1 client on a thread of its own: copies made in the session,
                              setting the clipboard
   src/clipboard_view.rs      clipboard history: a picker over the copied texts
-  src/modules.rs             right-side indicators: keyboard layout, Wi-Fi, Bluetooth (+ popups), volume on the clock,
+  src/modules.rs             right-side indicators: keyboard layout, network (`wifi`), Bluetooth (+ popups, state on the icons), volume on the clock,
                              modifier + wheel to grow/shrink the focused window
   src/clock.rs               clock module: volume on the panel, right click to show the desktop, "more" popup with live date and time,
                              buttons (calendar, mixer, clipboard history, system and network monitors), hosts the notification history,
@@ -128,8 +128,9 @@ crates/glue-panel
   src/battery.rs             battery module: sampler of /sys/class/power_supply, icon + percent, low battery
                              warning sent to the notification service (session D-Bus)
   src/tray.rs                StatusNotifierItem host (and watcher if none running)
-  src/network.rs             NetworkManager Wi-Fi (D-Bus)
-  src/bluetooth.rs           BlueZ (D-Bus)
+  src/network.rs             NetworkManager (system D-Bus): connection state for the panel icon, Wi-Fi networks
+                             while a popup is open
+  src/bluetooth.rs           BlueZ (system D-Bus): on / connected for the panel icon, devices while a popup is open
   src/ui.rs                  popup, menu and layer surface building blocks
   src/util.rs                Debounce, small helpers (Signal and spawn come from glue-services)
 

@@ -218,9 +218,12 @@ its keys to `"none"`.
 | `foreground`     | `"#e8eaed"` | Panel text and icons. |
 
 The layout indicator hides itself when only one layout is configured. The
-Wi-Fi and Bluetooth indicators are always shown (they do not look at
-NetworkManager / BlueZ until clicked); remove them from `modules` on machines
-without Wi-Fi or Bluetooth.
+Wi-Fi and Bluetooth indicators are always shown. `wifi` is the network
+indicator: its icon shows the connection in use, Ethernet and VPNs included,
+so it is of use on machines without Wi-Fi too. `bluetooth` shows whether it
+is off, on or has a device connected; remove it from `modules` on machines
+without Bluetooth.
+Both hear of changes from NetworkManager / BlueZ and poll nothing.
 
 `battery` shows the charge of a laptop's battery: an icon for the level and
 the percentage, colored once it is low. Hover it for the state and the time

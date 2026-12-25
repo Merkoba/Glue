@@ -1,13 +1,22 @@
-//! Wi-Fi through NetworkManager's D-Bus API.
+//! NetworkManager's D-Bus API: the connection state and the Wi-Fi networks.
 //!
-//! Everything here is on demand: the bus is only watched, queried and asked
-//! to scan while an applet popup is open (`begin_scan` .. `end_scan`). With
-//! every popup closed there are no signal subscriptions, timers or refreshes.
+//! There are two parts with lifetimes of their own, which share nothing but
+//! the bus connection:
+//!
+//! - The status (`watch_status`, `status`, `status_changed`) is what the
+//!   panel icon shows. It is followed for as long as the panel runs, through
+//!   one subscription to the properties of NetworkManager's root object.
+//!   Those only change when a connection comes or goes, so nothing is polled
+//!   and nothing happens while the network stays as it is.
+//! - The Wi-Fi networks (`state`, `changed`) are on demand: access points
+//!   are only watched, queried and scanned for while an applet popup is open
+//!   (`begin_scan` .. `end_scan`). With every popup closed that part has no
+//!   signal subscriptions, timers or refreshes.
 
 use crate::dbus::{self, Demand, Props};
 use crate::util::{Debounce, Signal};
 use gtk::glib;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value};
@@ -17,6 +26,7 @@ const NM: &str = "org.freedesktop.NetworkManager";
 const NM_PATH: &str = "/org/freedesktop/NetworkManager";
 const DEVICE: &str = "org.freedesktop.NetworkManager.Device";
 const WIRELESS: &str = "org.freedesktop.NetworkManager.Device.Wireless";
+const ACTIVE: &str = "org.freedesktop.NetworkManager.Connection.Active";
 const AP: &str = "org.freedesktop.NetworkManager.AccessPoint";
 const SETTINGS: &str = "org.freedesktop.NetworkManager.Settings";
 const SETTINGS_PATH: &str = "/org/freedesktop/NetworkManager/Settings";
@@ -28,6 +38,57 @@ const KEY_MGMT_SAE: u32 = 0x400;
 
 /// How often to ask for a fresh scan while an applet is open.
 const RESCAN_SECS: u32 = 8;
+
+/// NetworkManager's overall state (`NMState`): connecting, and the lowest of
+/// the connected ones.
+const NM_CONNECTING: u32 = 40;
+const NM_CONNECTED: u32 = 50;
+
+/// State of an active connection (`NMActiveConnectionState`) that is up.
+const ACTIVE_UP: u32 = 2;
+
+/// What the connection in use runs over.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Link {
+    /// Not connected.
+    #[default]
+    None,
+    Connecting,
+    Wifi,
+    Wired,
+    /// Connected over something else (mobile broadband, a tunnel, ...).
+    Other,
+}
+
+/// How far the connection in use reaches, as NetworkManager's connectivity
+/// check sees it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Reach {
+    /// The internet, or unknown (the check can be turned off).
+    #[default]
+    Full,
+    /// A sign-in page is in the way.
+    Portal,
+    /// The local network at most.
+    Limited,
+}
+
+/// What the panel icon shows: whether there is a connection, and of which
+/// kind. Signal strength is left out on purpose: it changes all the time,
+/// and following it would keep the panel busy for a few bars.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct NetStatus {
+    /// NetworkManager is running.
+    pub available: bool,
+    pub wifi_enabled: bool,
+    pub link: Link,
+    /// Name of the connection in use or being made; for Wi-Fi that is the
+    /// network's name unless the profile was renamed.
+    pub name: Option<String>,
+    pub reach: Reach,
+    /// Name of a VPN that is up.
+    pub vpn: Option<String>,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Security {
@@ -83,6 +144,14 @@ pub struct Network {
     pub message: RefCell<Option<String>>,
     pub changed: Signal,
     debounce: RefCell<Option<Rc<Debounce>>>,
+    /// What the panel icons show; current once `watch_status` has run.
+    status: RefCell<NetStatus>,
+    pub status_changed: Signal,
+    status_debounce: RefCell<Option<Rc<Debounce>>>,
+    status_watched: Cell<bool>,
+    /// Number of the latest status refresh, so one that was overtaken while
+    /// it waited for answers can tell.
+    status_serial: Cell<u64>,
 }
 
 pub fn signal_icon(strength: u32) -> &'static str {
@@ -120,7 +189,7 @@ fn ssid_of(props: &Props, key: &str) -> Option<String> {
 
 impl Network {
     /// Create the service. It stays idle (no bus connection, no listeners)
-    /// until an applet opens.
+    /// until the status is watched or an applet opens.
     pub fn new() -> Rc<Network> {
         let net = Rc::new(Network {
             conn: RefCell::new(None),
@@ -130,6 +199,11 @@ impl Network {
             message: RefCell::new(None),
             changed: Signal::default(),
             debounce: RefCell::new(None),
+            status: RefCell::new(NetStatus::default()),
+            status_changed: Signal::default(),
+            status_debounce: RefCell::new(None),
+            status_watched: Cell::new(false),
+            status_serial: Cell::new(0),
         });
 
         let weak = Rc::downgrade(&net);
@@ -141,7 +215,136 @@ impl Network {
         });
 
         *net.debounce.borrow_mut() = Some(debounce);
+        let weak = Rc::downgrade(&net);
+
+        // Connecting walks through several states within a second or two.
+        let status_debounce = Debounce::new(300, move || {
+            if let Some(net) = weak.upgrade() {
+                crate::util::spawn(async move { net.refresh_status().await });
+            }
+        });
+
+        *net.status_debounce.borrow_mut() = Some(status_debounce);
         net
+    }
+
+    /// What the panel icon shows. Empty until `watch_status` has had its
+    /// first answer.
+    pub fn status(&self) -> NetStatus {
+        self.status.borrow().clone()
+    }
+
+    /// Follow the connection state from now on, for the panel icons. Called
+    /// by every icon; only the first call does something.
+    pub fn watch_status(self: &Rc<Self>) {
+        if self.status_watched.replace(true) {
+            return;
+        }
+
+        let this = self.clone();
+
+        crate::util::spawn(async move {
+            let Some(conn) = this.connection().await else {
+                return;
+            };
+
+            let Some(debounce) = this.status_debounce.borrow().clone() else {
+                return;
+            };
+
+            // Only the root object: its properties sum up the connections,
+            // and they are quiet while nothing connects or disconnects. The
+            // listeners live as long as the panel, so their handles are not
+            // kept (dropping one does not stop its task).
+            match dbus::property_changes(&conn, NM, NM, Some(NM_PATH)).await {
+                Ok(stream) => {
+                    let d = debounce.clone();
+                    glib::spawn_future_local(dbus::for_each(stream, move |_| d.trigger()));
+                }
+                Err(e) => log::warn!("network: cannot watch the connection state: {e}"),
+            }
+
+            // NetworkManager starting or stopping.
+            let _ = dbus::on_owner_change(&conn, NM, move || debounce.trigger()).await;
+
+            this.refresh_status().await;
+        });
+    }
+
+    /// Read the connection state again and announce it if it changed.
+    async fn refresh_status(self: Rc<Self>) {
+        let Some(conn) = self.conn.borrow().clone() else {
+            return;
+        };
+
+        let serial = self.status_serial.get() + 1;
+        self.status_serial.set(serial);
+        let mut new = NetStatus::default();
+
+        if let Ok(nm) = dbus::get_all(&conn, NM, NM_PATH, NM).await {
+            let path_of = |key: &str| dbus::p_str(&nm, key).filter(|p| p != "/");
+            let primary = path_of("PrimaryConnection");
+            let activating = path_of("ActivatingConnection");
+            let state = dbus::p_u32(&nm, "State").unwrap_or(0);
+            new.available = true;
+            new.wifi_enabled = dbus::p_bool(&nm, "WirelessEnabled").unwrap_or(false);
+
+            // The connection with the default route decides; without one
+            // (only a container bridge is up, say) there is no connection.
+            if state >= NM_CONNECTED && primary.is_some() {
+                new.link = match dbus::p_str(&nm, "PrimaryConnectionType").as_deref() {
+                    Some("802-11-wireless") => Link::Wifi,
+                    Some("802-3-ethernet") => Link::Wired,
+                    _ => Link::Other,
+                };
+
+                new.reach = match dbus::p_u32(&nm, "Connectivity") {
+                    Some(2) => Reach::Portal,
+                    Some(1 | 3) => Reach::Limited,
+                    _ => Reach::Full,
+                };
+            } else if state == NM_CONNECTING || activating.is_some() {
+                new.link = Link::Connecting;
+            }
+
+            let shown = match new.link {
+                Link::None => None,
+                Link::Connecting => activating,
+                _ => primary,
+            };
+
+            // A handful at most: the connection in use, a VPN, bridges.
+            for path in dbus::p_paths(&nm, "ActiveConnections") {
+                let Ok(active) = dbus::get_all(&conn, NM, &path, ACTIVE).await else {
+                    continue;
+                };
+
+                let id = dbus::p_str(&active, "Id");
+
+                // WireGuard is a device of its own to NetworkManager, not
+                // one of its VPN plugins.
+                let vpn = dbus::p_bool(&active, "Vpn").unwrap_or(false)
+                    || dbus::p_str(&active, "Type").is_some_and(|t| t == "wireguard");
+
+                if vpn && new.vpn.is_none() && dbus::p_u32(&active, "State") == Some(ACTIVE_UP) {
+                    new.vpn = id.clone();
+                }
+
+                if shown.as_deref() == Some(path.as_str()) {
+                    new.name = id;
+                }
+            }
+        }
+
+        // A later refresh started while this one waited: its answer counts.
+        if self.status_serial.get() != serial {
+            return;
+        }
+
+        if *self.status.borrow() != new {
+            *self.status.borrow_mut() = new;
+            self.status_changed.emit();
+        }
     }
 
     pub fn state(&self) -> NetState {
@@ -184,7 +387,7 @@ impl Network {
         *self.state.borrow_mut() = NetState::default();
     }
 
-    /// The system bus connection, made the first time an applet opens.
+    /// The system bus connection, made the first time it is needed.
     async fn connection(&self) -> Option<Connection> {
         let cached = self.conn.borrow().clone();
 
