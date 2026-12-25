@@ -676,7 +676,15 @@ impl Wm {
             Some((w.id, part))
         });
 
-        let Some((window, part)) = found else { return };
+        // Not on a decoration any more, whatever was noted before: no leave
+        // comes for a surface that was destroyed under the pointer.
+        let Some((window, part)) = found else {
+            if let Some(p) = self.pointer_state(wl_seat) {
+                p.over = None;
+            }
+
+            return;
+        };
 
         if let Some(p) = self.pointer_state(wl_seat) {
             p.over = Some((window, part, x, y));
@@ -714,6 +722,18 @@ impl Wm {
             return;
         };
 
+        // The window closed or lost its title bar with the pointer on it,
+        // and this event was already on its way: nothing is left to act on,
+        // and focusing a window that is gone would leave it in the focus
+        // history for good.
+        if self.deco_mut(window).is_none() {
+            if let Some(p) = self.pointer_state(wl_seat) {
+                p.over = None;
+            }
+
+            return;
+        }
+
         // A right click on the title bar asks for the menu of the window,
         // which the panel shows where the click was.
         if button == BTN_RIGHT && pressed && part == Part::Bar {
@@ -726,6 +746,18 @@ impl Wm {
 
         if button != BTN_LEFT {
             return;
+        }
+
+        // A release only gets here while river has not started the move or
+        // resize its press asked for: once it has, no surface has the
+        // pointer and river reports the release itself. It never does for a
+        // button let go before that (a quick click, or one queued up behind
+        // a slow sequence), and the window would stay stuck to the pointer
+        // until the next click. So the operation ends here.
+        if !pressed {
+            if let Some(seat) = self.seat_by_wl_name(wl_seat).map(|s| s.id) {
+                self.op_release(seat);
+            }
         }
 
         let (hit, edges) = self.deco_hover(wl_seat, window, Some((part, x, y)));

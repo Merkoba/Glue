@@ -306,6 +306,16 @@ impl Seat {
         }
     }
 
+    /// Whether a move or resize may begin: none is running, and river was
+    /// told that the last one is over. River ignores a start while it still
+    /// has an operation, and the end of that one is only sent in the next
+    /// manage sequence: a press arriving before it (a double click queued up
+    /// behind a slow sequence) would begin an operation here that river
+    /// never starts, while its own, released long ago, never ends.
+    pub(super) fn can_start_op(&self) -> bool {
+        self.op.is_none() && !self.op_end_pending
+    }
+
     /// Take the seat's key and pointer bindings back from river.
     pub(super) fn destroy_bindings(&mut self) {
         for b in self.key_bindings.drain(..) {

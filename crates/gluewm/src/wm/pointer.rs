@@ -54,7 +54,7 @@ impl Wm {
             return;
         };
 
-        if seat.op.is_some() {
+        if !seat.can_start_op() {
             return;
         }
 
@@ -84,7 +84,7 @@ impl Wm {
             return;
         };
 
-        if seat.op.is_some() {
+        if !seat.can_start_op() {
             return;
         }
 
@@ -193,8 +193,8 @@ impl Wm {
         let mut bottom = start.bottom() + if drag_bottom { dy } else { 0 };
 
         // The dragged edges stick to the screen edges and the panel of the
-        // monitor the dragged edge or corner is on, falling back to the
-        // window's monitor when it is off every screen.
+        // monitor the dragged edge or corner is on (the nearest one when it
+        // is off every screen).
         let (cx, cy) = start.center();
 
         let probe_x = match (drag_right, drag_left) {
@@ -213,7 +213,6 @@ impl Wm {
 
         let area = self
             .output_at(probe_x, probe_y)
-            .or_else(|| self.output_at(cx, cy))
             .and_then(|o| self.output(o))
             .map(|o| self.float_area(o, bar));
 
@@ -288,13 +287,12 @@ impl Wm {
             origin = (ox, oy);
         }
 
-        // Size used for magnetism: after pulling loose the window is about
-        // to return to its floating size.
-        let size = if pulled_loose {
-            (w.float.w, w.float.h)
-        } else {
-            w.actual.unwrap_or((w.float.w, w.float.h))
-        };
+        // Size used for magnetism: the floating one, which is the size a
+        // floating window has. The size on screen lags behind it for a few
+        // frames after pulling loose, while the client still shows the
+        // window as large as its zone, and edges would stick in the wrong
+        // places until it has caught up.
+        let size = (w.float.w, w.float.h);
 
         let target = self.drag_target_at(ptr);
         let out = self.output_at(ptr.0, ptr.1).and_then(|o| self.output(o));
