@@ -424,8 +424,9 @@ impl History {
         self.rows
             .sync(&entries, |entry| self.row(entry, now.as_ref()));
 
+        // On two lines, as one long line would widen the whole popup.
         let message = if self.notes.is_foreign() {
-            "Another notification service is running. The panel takes over when it exits."
+            "Another notification service is running.\nThe panel takes over when it exits."
         } else {
             "No notifications."
         };

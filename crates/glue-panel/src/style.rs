@@ -163,7 +163,9 @@ button.applet-row:active .row-action { background-color: @ACCENT@; }
 /* The icons beside the date and time: a little smaller than other row
    buttons, for two rows of them to be about as high as the date and time. */
 popover.glue-applet button.more-corner { min-width: 38px; min-height: 38px; }
-button.clock-now { padding: 6px 4px; border-radius: 8px; }
+/* The margin sets the date and time apart from the icons on either side, a
+   little further than the icons are from each other. */
+button.clock-now { padding: 6px 4px; margin: 0 8px; border-radius: 8px; }
 /* The way out, at the bottom of the clock popup: "Exit", filled in red so
    that it reads as a button, and the ways out it turns into, which only go
    red under the pointer. Those are kept narrow, for the five of them to fit
