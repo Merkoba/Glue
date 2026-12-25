@@ -347,7 +347,7 @@ See `[lock]` in the config to leave out the wallpaper or the media buttons.
 ### Requirements
 
 At run time: [river] 0.4 or newer, and for the full experience
-`jabo` (screenshots), `curl` (titles of copied links), `wpctl` (WirePlumber), `playerctl`, `brightnessctl` (laptops), `ddcutil` (monitor brightness), NetworkManager and BlueZ. An icon theme
+[`jabo`](#recommended-software) (screenshots), `curl` (titles of copied links), `wpctl` (WirePlumber), `playerctl`, `brightnessctl` (laptops), `ddcutil` (monitor brightness), NetworkManager and BlueZ. An icon theme
 with symbolic icons (Adwaita, Breeze, Papirus, ...) should be installed.
 
 Password prompts need polkit running as a system service, with its
@@ -527,6 +527,16 @@ there: river opens as a window.
 
 Logs are written to `~/.local/state/glue/` (`river.log`, `gluewm.log`,
 `glue-panel.log`).
+
+## Recommended software
+
+glue is a desktop, not a set of applications. These are separate programs
+made to be used with it; none is required.
+
+| Program | What it is |
+|---------|------------|
+| [Jabo](https://github.com/Merkoba/Jabo) | Screenshots of a region, a window or a monitor, saved and copied with no window in between. The Print keys and the screenshot button in the clock's popup run it by default, and it asks gluewm where the windows are. |
+| [Timba](https://github.com/Merkoba/Timba) | A small, fast image viewer: one window per image, native Wayland, animated GIFs. |
 
 ## Configuration
 
