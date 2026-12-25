@@ -77,12 +77,18 @@ if [ "$1" = "--inner" ]; then
         fi
     fi
 
+    # river, which runs this script as its init process. It takes the script
+    # down when it exits; one that crashed or was killed does not, and what
+    # is supervised here would then be started over and over for good.
+    compositor=$PPID
+
     supervise() {
         name=$1
         quick=0
         while :; do
             start=$(date +%s)
             "$name" >>"$logdir/$name.log" 2>&1
+            kill -0 "$compositor" 2>/dev/null || exit 0
             # Back off if it keeps dying immediately.
             if [ $(($(date +%s) - start)) -lt 3 ]; then
                 quick=$((quick + 1))
@@ -141,6 +147,13 @@ status=$?
 # up, and the next session would find the portals of this one.
 if [ -z "$GLUE_SESSION_NESTED" ] && command -v systemctl >/dev/null 2>&1; then
     systemctl --user stop glue-session.target graphical-session.target >/dev/null 2>&1
+
+    # The user's service manager outlives the session. What it was told of
+    # this one (see --inner) goes again, the display first of all: services
+    # started later would look for a compositor that is no longer there.
+    systemctl --user unset-environment \
+        WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE \
+        QT_QPA_PLATFORMTHEME QT_QUICK_CONTROLS_STYLE >/dev/null 2>&1
 fi
 
 exit "$status"

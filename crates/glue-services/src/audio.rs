@@ -196,7 +196,16 @@ impl Audio {
             target.div_ceil(step) * step
         };
 
-        let snapped = if snapped == current { target } else { snapped };
+        // Snapping must not turn the step around or swallow it: below a
+        // limit that is no multiple of the step (96% + 5 up to 98%) it would
+        // land on 95%.
+        let turned = if delta > 0 {
+            snapped <= current
+        } else {
+            snapped >= current
+        };
+
+        let snapped = if turned { target } else { snapped };
 
         if snapped != current {
             self.set_volume(snapped.min(max.max(current)));

@@ -2,8 +2,11 @@
 
 use crate::dbus::{self, Props};
 use crate::util::Signal;
+use futures_util::future::{self, Either};
+use gtk::glib;
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::time::Duration;
 use zbus::zvariant::Value;
 use zbus::Connection;
 
@@ -11,6 +14,23 @@ const PREFIX: &str = "org.mpris.MediaPlayer2.";
 const PATH: &str = "/org/mpris/MediaPlayer2";
 const ROOT_IFACE: &str = "org.mpris.MediaPlayer2";
 const PLAYER_IFACE: &str = "org.mpris.MediaPlayer2.Player";
+
+/// How long a player gets to say what it is. One that hangs (a stopped
+/// process still owns its name) is left out rather than waited for.
+const ANSWER_LIMIT: Duration = Duration::from_secs(5);
+
+/// The properties of one interface of a player, unless it takes too long.
+async fn player_props(conn: &Connection, bus: &str, iface: &str) -> Option<dbus::Props> {
+    let asked = std::pin::pin!(dbus::get_all(conn, bus, PATH, iface));
+
+    match future::select(asked, glib::timeout_future(ANSWER_LIMIT)).await {
+        Either::Left((props, _)) => props.ok(),
+        Either::Right(_) => {
+            log::warn!("mpris: {bus} does not answer, leaving it out");
+            None
+        }
+    }
+}
 
 #[derive(Debug, Clone, Default)]
 pub struct Player {
@@ -129,14 +149,10 @@ impl Mpris {
             )
             .await;
 
-            if let Ok(list) = dbus::daemon_call::<_, Vec<String>>(&conn, "ListNames", &()).await {
-                for name in list.into_iter().filter(|n| n.starts_with(PREFIX)) {
-                    this.add(&conn, name).await;
-                }
-            }
-
-            drop(this);
-
+            // The listeners run before the players there are now are
+            // asked, and each of those is asked on its own: a player that
+            // is slow to answer holds up neither the others nor the changes
+            // that come in meanwhile.
             if let Ok(stream) = names {
                 let weak = weak.clone();
                 let conn = conn.clone();
@@ -161,6 +177,8 @@ impl Mpris {
             }
 
             if let Ok(stream) = props {
+                let weak = weak.clone();
+
                 crate::util::spawn(dbus::for_each(stream, move |msg| {
                     let Some(this) = weak.upgrade() else { return };
                     let header = msg.header();
@@ -201,6 +219,13 @@ impl Mpris {
                     }
                 }));
             }
+
+            if let Ok(list) = dbus::daemon_call::<_, Vec<String>>(&conn, "ListNames", &()).await {
+                for name in list.into_iter().filter(|n| n.starts_with(PREFIX)) {
+                    let (this, conn) = (this.clone(), conn.clone());
+                    crate::util::spawn(async move { this.add(&conn, name).await });
+                }
+            }
         });
 
         this
@@ -220,14 +245,17 @@ impl Mpris {
             .await
             .unwrap_or(0);
 
-        if let Ok(root) = dbus::get_all(conn, &bus, PATH, ROOT_IFACE).await {
+        // Without these it is no player to show; the name and the desktop
+        // entry it can do without.
+        let Some(props) = player_props(conn, &bus, PLAYER_IFACE).await else {
+            return;
+        };
+
+        apply_player_props(&mut player, &props);
+
+        if let Some(root) = player_props(conn, &bus, ROOT_IFACE).await {
             player.identity = dbus::p_str(&root, "Identity").unwrap_or_default();
             player.desktop_entry = dbus::p_str(&root, "DesktopEntry").unwrap_or_default();
-        }
-
-        match dbus::get_all(conn, &bus, PATH, PLAYER_IFACE).await {
-            Ok(props) => apply_player_props(&mut player, &props),
-            Err(_) => return,
         }
 
         {
@@ -253,7 +281,10 @@ impl Mpris {
         self.players.borrow().clone()
     }
 
-    /// The player belonging to an application, if it has one.
+    /// The player belonging to an application, if it has one. The process
+    /// of the window decides where it can: of two instances of a program
+    /// (two mpv windows) each has its own player, and both name the same
+    /// desktop entry.
     pub fn player_for(&self, app_id: &str, desktop_id: Option<&str>, pid: i32) -> Option<Player> {
         let players = self.players.borrow();
 
@@ -266,16 +297,18 @@ impl Mpris {
 
         let short = |s: &str| s.rsplit('.').next().unwrap_or(s).to_string();
 
-        let by_entry = players.iter().find(|p| {
-            let entry = p.desktop_entry.to_lowercase();
+        let by_pid = players.iter().find(|p| pid > 0 && p.pid == pid as u32);
 
-            !entry.is_empty()
-                && ids
-                    .iter()
-                    .any(|id| *id == entry || short(id) == short(&entry))
-        });
+        let by_entry = || {
+            players.iter().find(|p| {
+                let entry = p.desktop_entry.to_lowercase();
 
-        let by_pid = || players.iter().find(|p| pid > 0 && p.pid == pid as u32);
+                !entry.is_empty()
+                    && ids
+                        .iter()
+                        .any(|id| *id == entry || short(id) == short(&entry))
+            })
+        };
 
         let by_name = || {
             players.iter().find(|p| {
@@ -290,7 +323,7 @@ impl Mpris {
             })
         };
 
-        by_entry.or_else(by_pid).or_else(by_name).cloned()
+        by_pid.or_else(by_entry).or_else(by_name).cloned()
     }
 
     /// Call a method of the Player interface: PlayPause, Next, Previous, ...
