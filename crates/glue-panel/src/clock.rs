@@ -1,7 +1,7 @@
 //! The clock module: shows no time on the panel itself but the volume
 //! (modules.rs), or an icon when there is none. A right click shows the
-//! desktop. A click opens the panel's
-//! "more" popup: the date and the time, live down to the second, which open
+//! desktop. A click opens the main menu (the "more" popup in the code, with
+//! the `more-` classes): the date and the time, live down to the second, which open
 //! the calendar; two rows of icons on either side of them for what has no
 //! place of its own on the panel (the launcher, the clipboard history,
 //! showing the desktop, the settings, the mixer and the lock; the files, the

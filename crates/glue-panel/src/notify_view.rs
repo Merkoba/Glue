@@ -1,5 +1,5 @@
 //! The widgets of the notifications (notify.rs): the stack of popups in a
-//! corner of the focused monitor, and the history shown in the clock's popup.
+//! corner of the focused monitor, and the history shown in the main menu.
 
 use crate::notify::{Icon, Note, Notifications};
 use crate::util::Signal;

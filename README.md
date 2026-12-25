@@ -222,7 +222,7 @@ whether a monitor answers; some need DDC/CI turned on in their own menu.
   left. A notification warns at 15% and again at 5% (`battery_low` and
   `battery_critical` in the config). Hidden on machines without a battery.
 - **Clock and volume** – one element at the end of the panel, which shows
-  no time but the volume (`Vol: 88%`). Click it for the date
+  no time but the volume (`Vol: 88%`). Click it for the **main menu**: the date
   and the time, down to the second (`26th October 2026`, `1:32:33 pm`), and
   for what has no place of its own on the panel: click the date and time
   for the calendar; left of them are the launcher, the clipboard history
@@ -247,7 +247,7 @@ whether a monitor answers; some need DDC/CI turned on in their own menu.
   or a click beside it closes it. Applications you start often come first.
   See `[launcher]` in the config.
 - **Clipboard history** – the panel keeps the texts you copy. **Ctrl + `**
-  (or the button in the clock's popup) lists them, newest first: type to search, Enter to copy one again,
+  (or the button in the main menu) lists them, newest first: type to search, Enter to copy one again,
   Shift + Delete to forget one. Links show the title of their page, which
   Shift + Enter copies. Images, files and what password managers mark as
   secret are not kept. See `[clipboard]` in the config; `enabled = false`
@@ -256,7 +256,7 @@ whether a monitor answers; some need DDC/CI turned on in their own menu.
   (`org.freedesktop.Notifications`), so `notify-send` and applications just
   work, with no other daemon. Popups appear in a corner of the focused
   monitor: click one to go to the window it came from, the
-  cross to dismiss it. Past notifications are listed in the clock's popup,
+  cross to dismiss it. Past notifications are listed in the main menu,
   next to a do-not-disturb switch (critical notifications still pop up).
   See `[notifications]` in the config; `enabled = false` leaves the job to
   mako, dunst or another daemon.
@@ -268,7 +268,7 @@ whether a monitor answers; some need DDC/CI turned on in their own menu.
 
 ### The calendar
 
-`glue-calendar` opens with a click on the date and time in the clock's popup, from
+`glue-calendar` opens with a click on the date and time in the main menu, from
 the launcher, or from a binding of your own (`"Super+c" = "spawn glue-calendar"`).
 Starting it again brings the window that is up to the front.
 
@@ -535,7 +535,7 @@ made to be used with it; none is required.
 
 | Program | What it is |
 |---------|------------|
-| [Jabo](https://github.com/Merkoba/Jabo) | Screenshots of a region, a window or a monitor, saved and copied with no window in between. The Print keys and the screenshot button in the clock's popup run it by default, and it asks gluewm where the windows are. |
+| [Jabo](https://github.com/Merkoba/Jabo) | Screenshots of a region, a window or a monitor, saved and copied with no window in between. The Print keys and the screenshot button in the main menu run it by default, and it asks gluewm where the windows are. |
 | [Timba](https://github.com/Merkoba/Timba) | A small, fast image viewer: one window per image, native Wayland, animated GIFs. |
 
 ### KDE applications
@@ -569,7 +569,7 @@ None of it needs Plasma itself installed, only the packages named above.
 ## Configuration
 
 Everything works without a config file. To change something, open the
-settings window: **Super + ,**, the settings button in the clock's popup, or
+settings window: **Super + ,**, the settings button in the main menu, or
 "Glue Settings" in the launcher (`glue-settings`). It has a control for
 every setting and a search over all of them, and a page for the key
 bindings, where a binding gets new keys by pressing them. Changes apply as

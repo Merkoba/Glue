@@ -113,7 +113,7 @@ crates/glue-panel
   src/clipboard_view.rs      clipboard history: a picker over the copied texts
   src/modules.rs             right-side indicators: keyboard layout, network (`wifi`), Bluetooth (+ popups, state on the icons), volume on the clock,
                              modifier + wheel to grow/shrink the focused window
-  src/clock.rs               clock module: volume on the panel, right click to show the desktop, "more" popup with live date and time,
+  src/clock.rs               clock module: volume on the panel, right click to show the desktop, the main menu ("more" popup) with live date and time,
                              buttons (calendar, launcher, clipboard history, show desktop, settings, mixer, lock, files, terminal, screenshot,
                              system and network monitors, About), hosts the notification history,
                              exit row (lock, log out, sleep, reboot, shut down)

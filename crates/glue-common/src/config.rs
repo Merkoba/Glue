@@ -121,18 +121,18 @@ pub struct Panel {
     pub pinned: Vec<String>,
     pub volume_step: u32,
     pub volume_max: u32,
-    /// Shell command behind the mixer button of the clock's popup.
+    /// Shell command behind the mixer button of the main menu.
     pub mixer_command: String,
-    /// Shell command behind the screenshot button of the clock's popup.
+    /// Shell command behind the screenshot button of the main menu.
     pub screenshot_command: String,
     pub modules: Vec<String>,
     /// Seconds between two samples of the system monitors.
     pub monitor_interval: u32,
     /// Shell command run on a click on the cpu, ram and temp monitors, and
-    /// behind the system monitor button of the clock's popup.
+    /// behind the system monitor button of the main menu.
     pub monitor_command: String,
     /// Shell command run on a click on the network monitors, and behind the
-    /// network monitor button of the clock's popup.
+    /// network monitor button of the main menu.
     pub network_command: String,
     /// Battery charge in percent from which the low battery warning is
     /// given; 0 for no warning.
@@ -195,7 +195,7 @@ pub struct Notifications {
     pub max_visible: u32,
     /// Popup width in pixels.
     pub width: i32,
-    /// Notifications kept in the history of the clock popup.
+    /// Notifications kept in the history of the main menu.
     pub history: u32,
 }
 

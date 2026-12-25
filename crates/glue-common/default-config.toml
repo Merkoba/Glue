@@ -234,19 +234,19 @@ pinned = []
 volume_step = 1
 # Upper limit for the wheel, in percent (100 = no amplification).
 volume_max = 100
-# Command behind the mixer button left of the date and time in the clock's
-# popup: "pwvucontrol", "pavucontrol", "alacritty -e wiremix", ... "" leaves
+# Command behind the mixer button left of the date and time in the main
+# menu: "pwvucontrol", "pavucontrol", "alacritty -e wiremix", ... "" leaves
 # the button out.
 mixer_command = "pwvucontrol"
 # Command behind the screenshot button right of the date and time in the
-# clock's popup: "jabo region", "grim", ... "" leaves the button out.
+# main menu: "jabo region", "grim", ... "" leaves the button out.
 screenshot_command = "jabo region"
 # Parts shown on the right side of the panel, in order. Remove entries to
 # hide them. Available: cpu, ram, temp, net-down, net-up, tray, layout,
 # wifi, bluetooth, battery, clock.
 # The clock shows no time on the panel, but the volume ("Vol: 88%"): scroll
-# over it to change it, middle click to mute. Click it for the date and
-# time (click those for the calendar), buttons for the mixer, the clipboard
+# over it to change it, middle click to mute. Click it for the main menu:
+# the date and time (click those for the calendar), buttons for the mixer, the clipboard
 # history and the system and network monitors, and the notification history.
 # cpu, ram, temp, net-down and net-up are the system monitors: CPU and
 # memory use in percent, CPU temperature in degrees Celsius, and the
@@ -273,8 +273,8 @@ monitor_interval = 3
 # Commands run when a system monitor is clicked ("" = nothing):
 # monitor_command for cpu, ram and temp, network_command for net-down and
 # net-up. Programs for a terminal need the terminal in front.
-# Both are also behind buttons right of the date and time in the clock's
-# popup: the system monitor and, right of it, the network monitor.
+# Both are also behind buttons right of the date and time in the main
+# menu: the system monitor and, right of it, the network monitor.
 monitor_command = "alacritty -e htop"
 network_command = "alacritty -e nethogs"
 # Battery charge in percent at which a notification warns that it is low,
@@ -306,8 +306,8 @@ rows = 8
 # Command that runs the programs that need a terminal (htop, vim, ...).
 # The program's own command is added at its end: "alacritty -e", "foot",
 # "kitty", "xterm -e", "gnome-terminal --", ...
-# Its first word is the terminal behind the terminal button in the clock's
-# popup ("" leaves that button out).
+# Its first word is the terminal behind the terminal button in the main
+# menu ("" leaves that button out).
 terminal = "alacritty -e"
 
 [clipboard]
@@ -351,7 +351,7 @@ timeout = 6
 max_visible = 4
 # Popup width in pixels.
 width = 400
-# Notifications kept in the history, which is in the clock's popup together
+# Notifications kept in the history, which is in the main menu together
 # with the do-not-disturb switch. The history is lost when the panel exits.
 history = 50
 
@@ -381,7 +381,7 @@ color = "#101216"
 
 [calendar]
 # glue-calendar, a program of its own: a click on the date and time in the
-# clock's popup starts it, and so does a binding with the action "spawn glue-calendar".
+# main menu starts it, and so does a binding with the action "spawn glue-calendar".
 # It shows the months around a day, what there is to know about that day
 # (week, moon, signs, season), and keeps a note for every day. This section
 # is read when the calendar starts.

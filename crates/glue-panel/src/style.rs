@@ -78,9 +78,13 @@ button.indicator.warning { color: #ffb454; }
 .battery.critical { color: #ff7b72; }
 
 /* Popups */
+/* The theme clips the background to the padding box, which leaves the
+   translucent border over whatever is behind the popup: against a screen
+   edge that reads as a pixel of gap. The background goes under the border. */
 popover.glue-menu, popover.glue-applet { font-size: @FONT@px; }
 popover.glue-menu > contents, popover.glue-applet > contents {
   background-color: @RAISED@;
+  background-clip: border-box;
   color: @FG@;
   border-radius: 12px;
   border: 1px solid @FG_12@;
@@ -156,7 +160,7 @@ button.applet-row:active .row-action { background-color: @ACCENT@; }
 .applet-note { opacity: 0.65; padding: 6px 4px; }
 .applet-error { color: #ff7b72; padding: 6px 4px; }
 
-/* Clock popup; tabular digits keep it from changing width every second. */
+/* Main menu; tabular digits keep it from changing width every second. */
 .clock-time { font-size: @FONT_HUGE@px; font-weight: bold; font-feature-settings: "tnum"; padding: 0 12px; }
 .clock-date { opacity: 0.75; padding: 0 12px 2px 12px; }
 .more-head { margin-bottom: 4px; }
@@ -166,7 +170,7 @@ popover.glue-applet button.more-corner { min-width: 38px; min-height: 38px; }
 /* The margin sets the date and time apart from the icons on either side, a
    little further than the icons are from each other. */
 button.clock-now { padding: 6px 4px; margin: 0 8px; border-radius: 8px; }
-/* The way out, at the bottom of the clock popup: "Exit", filled in red so
+/* The way out, at the bottom of the main menu: "Exit", filled in red so
    that it reads as a button, and the ways out it turns into, which only go
    red under the pointer. Those are kept narrow, for the five of them to fit
    the width of the popup. These name the popup so that they outweigh the
@@ -190,7 +194,7 @@ popover.glue-applet button.exit-toggle:hover { background-color: rgba(255, 123, 
 popover.glue-applet button.exit-toggle:active,
 popover.glue-applet button.exit-option:active { background-color: rgba(255, 123, 114, 0.38); }
 
-/* Notifications: the popups, and the history in the clock popup */
+/* Notifications: the popups, and the history in the main menu */
 window.glue-notify { background: transparent; font-size: @FONT@px; color: @FG@; }
 window.glue-notify button {
   background: none;

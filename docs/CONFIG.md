@@ -13,7 +13,8 @@ border_width = 3
 font_size = 19
 ```
 
-- `glue-settings` (**Super + ,**, the settings button in the clock's popup, or
+- `glue-settings` (**Super + ,**, the settings button in the main menu, which a click on the
+  clock at the right end of the panel opens, or
   "Glue Settings" in the launcher) is a window that edits this file: a control
   for every key below, a search, and a page for the key bindings. It applies
   changes as they are made, writes only what differs from the defaults, and
@@ -206,12 +207,12 @@ it however the keys are spelled (`"super+Q"` for `"Super+q"`).
 | `pinned`         | `[]`    | Desktop file ids (file name without `.desktop`, e.g. `"firefox"`, `"org.kde.dolphin"`) pinned to the taskbar. Once you pin or unpin from the panel, the list is kept in `~/.local/state/glue/pinned` and that file takes precedence; delete it to go back to this setting. |
 | `volume_step`    | `1`     | Percent per mouse-wheel notch on the clock, which shows the volume. |
 | `volume_max`     | `100`   | Highest volume the wheel goes to, in percent (up to 200 to allow amplification). |
-| `mixer_command`  | `"pwvucontrol"` | Shell command behind the mixer button left of the date and time in the clock's popup: `"pwvucontrol"`, `"pavucontrol"`, `"alacritty -e wiremix"`, ... `""` leaves the button out. |
-| `screenshot_command` | `"jabo region"` | Shell command behind the screenshot button right of the date and time in the clock's popup, run once the popup has closed. `""` leaves the button out. |
-| `modules`        | `["cpu", "ram", "temp", "net-down", "net-up", "tray", "layout", "wifi", "bluetooth", "battery", "clock"]` | What appears on the right side, in order. Remove entries to hide them. Available: `cpu`, `ram`, `temp`, `net-down`, `net-up`, `tray`, `layout`, `wifi`, `bluetooth`, `battery`, `clock`. The clock also shows the volume (`Vol: 88%`): scroll to change it, middle click to mute, right click to show the desktop. `volume`, once a module of its own, still stands for the clock in a list without one. |
+| `mixer_command`  | `"pwvucontrol"` | Shell command behind the mixer button left of the date and time in the main menu: `"pwvucontrol"`, `"pavucontrol"`, `"alacritty -e wiremix"`, ... `""` leaves the button out. |
+| `screenshot_command` | `"jabo region"` | Shell command behind the screenshot button right of the date and time in the main menu, run once the popup has closed. `""` leaves the button out. |
+| `modules`        | `["cpu", "ram", "temp", "net-down", "net-up", "tray", "layout", "wifi", "bluetooth", "battery", "clock"]` | What appears on the right side, in order. Remove entries to hide them. Available: `cpu`, `ram`, `temp`, `net-down`, `net-up`, `tray`, `layout`, `wifi`, `bluetooth`, `battery`, `clock`. The clock also shows the volume (`Vol: 88%`): scroll to change it, middle click to mute, right click to show the desktop, click for the **main menu** (the date and time, the buttons around them, the notification history and the way out of the session). `volume`, once a module of its own, still stands for the clock in a list without one. |
 | `monitor_interval` | `3`   | Seconds between two updates of the system monitors and of the battery (1 to 60). |
-| `monitor_command` | `"alacritty -e htop"` | Shell command run on a click on `cpu`, `ram` or `temp`, and behind the system monitor button right of the date and time in the clock's popup. `""` for nothing, and no button. A program for a terminal needs the terminal in front, as here. |
-| `network_command` | `"alacritty -e nethogs"` | The same for `net-down` and `net-up`, and for the network monitor button right of the system monitor one in the clock's popup. nethogs must be allowed to capture packets without being root (NixOS: `programs.nethogs.enable`). |
+| `monitor_command` | `"alacritty -e htop"` | Shell command run on a click on `cpu`, `ram` or `temp`, and behind the system monitor button right of the date and time in the main menu. `""` for nothing, and no button. A program for a terminal needs the terminal in front, as here. |
+| `network_command` | `"alacritty -e nethogs"` | The same for `net-down` and `net-up`, and for the network monitor button right of the system monitor one in the main menu. nethogs must be allowed to capture packets without being root (NixOS: `programs.nethogs.enable`). |
 | `battery_low`    | `15`    | Battery charge in percent at which a notification warns that the battery is low. `0` for no warning. |
 | `battery_critical` | `5`   | The same for a second warning, which stays up until dismissed and shows through do-not-disturb. `0` for no warning. |
 | `workspace_indicator` | `true` | Briefly show the workspace numbers, with the new one highlighted, in the middle of the monitor when its workspace changes. |
@@ -257,7 +258,7 @@ applications.
 |------------|------------------|---------|
 | `width`    | `640`            | Width in pixels (320 to 2000). |
 | `rows`     | `8`              | Applications shown at once (1 to 30); the list scrolls beyond that. |
-| `terminal` | `"alacritty -e"` | Command that runs the programs that need a terminal (`Terminal=true` in their desktop file: htop, vim, ...). The program's own command is added at its end, so write it the way your terminal takes one: `"foot"`, `"kitty"`, `"xterm -e"`, `"gnome-terminal --"`. Also used for such programs when pinned to the taskbar. Its first word is the terminal behind the terminal button in the clock's popup; `""` leaves that button out. |
+| `terminal` | `"alacritty -e"` | Command that runs the programs that need a terminal (`Terminal=true` in their desktop file: htop, vim, ...). The program's own command is added at its end, so write it the way your terminal takes one: `"foot"`, `"kitty"`, `"xterm -e"`, `"gnome-terminal --"`. Also used for such programs when pinned to the taskbar. Its first word is the terminal behind the terminal button in the main menu; `""` leaves that button out. |
 
 | Keys | Effect |
 |------|--------|
@@ -290,7 +291,7 @@ glue-panel keeps the texts that are copied, and the `clipboard` action
 (**Ctrl + `**) lists them on the focused monitor, newest first, under a
 search field. A mark in front of each says what it is: a green bar for a
 single line, a red stack of bars for several lines, a globe for a link.
-Picking one makes it what is pasted again. The clock's popup
+Picking one makes it what is pasted again. The main menu
 has a button that opens the same list.
 
 | Key          | Default | Meaning |
@@ -353,7 +354,7 @@ the history brings up its window in the same way. Buttons the
 application added are shown below the text. Critical notifications have a red
 outline and stay until clicked.
 
-The history is in the clock's popup, newest first, so it needs `clock` in
+The history is in the main menu, newest first, so it needs `clock` in
 the panel's `modules`. It is kept in memory only: nothing is written to disk
 and it starts empty when the panel does. Notifications marked transient by
 their application (volume changes and the like) are not kept. The same popup
@@ -362,7 +363,7 @@ notifications pop up; the others go straight to the history. It is off again
 after a panel restart.
 
 If another notification service is already running when the panel starts,
-the panel leaves notifications to it, says so in the clock's popup, and takes
+the panel leaves notifications to it, says so in the main menu, and takes
 over by itself when that service exits. Like
 the rest of the panel, this section is read when the panel starts.
 
@@ -428,7 +429,7 @@ there wins. Useful selectors: `window.glue-panel`, `button.task`,
 
 `glue-calendar` is a program of its own: a window with the month of the
 selected day, what there is to know about that day, and a note for every
-day. A click on the date and time in the clock's popup starts it, the launcher lists it,
+day. A click on the date and time in the main menu starts it, the launcher lists it,
 and a binding can start it too:
 
 ```toml
