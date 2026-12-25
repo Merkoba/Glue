@@ -123,7 +123,8 @@ crates/glue-panel
                              history list widget
   src/polkit.rs              polkit authentication agent (system D-Bus): registration, requests, conversation
                              with polkit's helper that checks the password
-  src/about.rs               the About window: picture, live session numbers, system facts (overlay layer surface on the focused monitor)
+  src/about.rs               the About window: picture, live session numbers, system facts, reload config /
+                             restart panel / restart gluewm buttons (overlay layer surface on the focused monitor)
   src/polkit_view.rs         the agent's password dialog (overlay layer surface on the focused monitor)
   src/sleep.rs               lock before sleep: logind delay inhibitor (system D-Bus)
   src/lock.rs                starts glue-lock and waits until the session is locked (before sleep, after idle time)
@@ -215,7 +216,7 @@ ACTIONS  (grammar: glue-common/src/action.rs; execution: Wm::run_action in gluew
   sources         key bindings + mouse bindings ([bindings], [mouse] via wm/manage.rs manage_seats),
                   gluectl, glue-settings (`reload` after a change), glue-panel (taskbar.rs clicks, window_menu.rs entries, modules.rs layout button and modifier + wheel,
                   clock.rs clipboard button, right click and log out; desktop.rs `reload` after a
-                  wallpaper was set),
+                  wallpaper was set; about.rs `reload` button),
                   title bar buttons and double click (gluewm deco.rs)
 
 FLOWS

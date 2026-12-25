@@ -352,18 +352,21 @@ window.glue-dialog { background: transparent; font-size: @FONT@px; color: @FG@; 
 .dialog-box button { padding: 0 20px; border-radius: 8px; }
 
 /* About: a card over the dimmed monitor, with a glow in the accent color
-   that slowly comes and goes while it is up. */
+   that slowly comes and goes while it is up. The glow is a layer of its own
+   behind the card, and only its opacity is animated: a shadow whose size
+   changes has to be blurred anew on every frame, which did not stay smooth. */
 @keyframes about-in { from { opacity: 0; } to { opacity: 1; } }
-@keyframes about-glow {
-  from { box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35), 0 24px 70px rgba(0, 0, 0, 0.6), 0 0 50px @ACCENT_22@; }
-  50% { box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35), 0 24px 70px rgba(0, 0, 0, 0.6), 0 0 110px @ACCENT_30@; }
-  to { box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35), 0 24px 70px rgba(0, 0, 0, 0.6), 0 0 50px @ACCENT_22@; }
-}
+@keyframes about-glow { from { opacity: 0; } 50% { opacity: 1; } to { opacity: 0; } }
 window.glue-about { background-color: rgba(0, 0, 0, 0.55); font-size: @FONT@px; color: @FG@; animation: about-in 220ms ease-out; }
 .about-box {
   background-color: @RAISED@;
   border-radius: 18px;
   border: 1px solid @FG_12@;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35), 0 24px 70px rgba(0, 0, 0, 0.6), 0 0 50px @ACCENT_22@;
+}
+.about-glow {
+  border-radius: 18px;
+  box-shadow: 0 0 110px @ACCENT_30@;
   animation: about-glow 6s ease-in-out infinite;
 }
 /* The lower edge of the picture melts into the card. */

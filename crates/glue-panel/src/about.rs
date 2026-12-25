@@ -1,7 +1,9 @@
 //! The About window: a card over the dimmed monitor with glue's picture, what
 //! is going on in the session (windows, workspace, uptime, memory; kept
 //! current while it is up) and what it runs on (system, displays, toolkit).
-//! One at a time; Escape or a click beside the card closes it.
+//! It also has the buttons that reload the config and restart the panel and
+//! the window manager. One at a time; Escape or a click beside the card
+//! closes it.
 
 use crate::wmclient::{connector_of, focused_monitor, WmClient};
 use crate::{ui, util, Hub};
@@ -23,6 +25,10 @@ const SIDE_MARGIN: i32 = 24;
 
 /// What the settings button runs.
 const SETTINGS_COMMAND: &str = "glue-settings";
+
+/// What the button that restarts the window manager runs; glue-session
+/// starts it again, and the windows stay where they are.
+const RESTART_WM: &str = "pkill -x gluewm";
 
 /// The programs glue is made of, for the line at the bottom.
 const PARTS: &str =
@@ -86,8 +92,6 @@ pub fn show(hub: &Rc<Hub>) {
     let card = gtk::Box::new(gtk::Orientation::Vertical, 0);
     card.add_css_class("about-box");
     card.set_size_request(width, -1);
-    card.set_halign(gtk::Align::Center);
-    card.set_valign(gtk::Align::Center);
 
     // For the picture to follow the rounded corners.
     card.set_overflow(gtk::Overflow::Hidden);
@@ -139,8 +143,33 @@ pub fn show(hub: &Rc<Hub>) {
     buttons.append(&folder);
     buttons.append(&copy);
     buttons.append(&done);
+    let reload = gtk::Button::with_label("Reload config");
+    reload.set_tooltip_text(Some("Read config.toml and rules.toml again"));
+    let restart_panel = gtk::Button::with_label("Restart panel");
+    restart_panel.set_tooltip_text(Some("Start glue-panel again; this window closes with it"));
+    let restart_wm = gtk::Button::with_label("Restart window manager");
+    restart_wm.set_tooltip_text(Some("Start gluewm again; the windows stay open"));
+    let session = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+    session.set_homogeneous(true);
+    session.append(&reload);
+    session.append(&restart_panel);
+    session.append(&restart_wm);
+    body.append(&session);
     body.append(&buttons);
-    window.set_child(Some(&card));
+
+    // The glow, behind the card and as large as it: the card is laid over
+    // it and gives the size.
+    let glow = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    glow.add_css_class("about-glow");
+    glow.set_can_target(false);
+
+    let frame = gtk::Overlay::new();
+    frame.set_halign(gtk::Align::Center);
+    frame.set_valign(gtk::Align::Center);
+    frame.set_child(Some(&glow));
+    frame.add_overlay(&card);
+    frame.set_measure_overlay(&card, true);
+    window.set_child(Some(&frame));
 
     let about = Rc::new(About {
         window: window.clone(),
@@ -192,6 +221,52 @@ pub fn show(hub: &Rc<Hub>) {
             about.window.clipboard().set_text(&about.report());
             button.set_label("Copied");
         }
+    });
+
+    let weak = Rc::downgrade(&about);
+
+    reload.connect_clicked(move |button| {
+        if let Some(about) = weak.upgrade() {
+            about.wm.action("reload", None);
+            button.set_label("Reloaded");
+        }
+    });
+
+    let weak = Rc::downgrade(&about);
+
+    restart_panel.connect_clicked(move |_| {
+        let Some(about) = weak.upgrade() else {
+            return;
+        };
+
+        about.close();
+
+        // This is the panel: leaving is the restart, as glue-session starts
+        // it again. Unlike `pkill`, it leaves the panels of other sessions
+        // alone.
+        match gio::Application::default() {
+            Some(app) => app.quit(),
+            None => log::error!("no application to quit, the panel was not restarted"),
+        }
+    });
+
+    let weak = Rc::downgrade(&about);
+    let armed = Cell::new(false);
+
+    restart_wm.connect_clicked(move |button| {
+        let Some(about) = weak.upgrade() else {
+            return;
+        };
+
+        // A restarted gluewm starts over on the first workspace, so a slip
+        // of the pointer should not do it: the first click only asks.
+        if !armed.replace(true) {
+            button.set_label("Click again to restart");
+            return;
+        }
+
+        about.close();
+        process::spawn_shell(RESTART_WM);
     });
 
     let keys = gtk::EventControllerKey::new();
