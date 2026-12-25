@@ -5,11 +5,13 @@
 
 use crate::store::{Store, Value};
 use crate::wm;
+use glue_common::config::binding_keys;
 use glue_common::Action;
 use gtk::prelude::*;
 use gtk::{gdk, glib};
 use std::cell::RefCell;
 use std::rc::Rc;
+use toml_edit::{DocumentMut, Item};
 
 /// The section of the bindings.
 pub const SECTION: &str = "bindings";
@@ -125,7 +127,7 @@ fn text(value: Option<Value>) -> Option<String> {
 /// The modifiers and the key of a binding, for comparing two of them
 /// however they are written. `None` for what is not a binding.
 fn parse_keys(spec: &str) -> Option<(u8, String)> {
-    let keys = glue_common::config::binding_keys(spec)?;
+    let keys = binding_keys(spec)?;
     let key = spec.rsplit('+').next()?.trim();
 
     let known = gdk::Key::from_name(key).is_some()
@@ -133,6 +135,30 @@ fn parse_keys(spec: &str) -> Option<(u8, String)> {
         || KEYPAD.iter().any(|(_, name)| *name == key);
 
     known.then_some(keys)
+}
+
+/// Whether an action written in the file leaves its keys without one.
+fn is_off(action: &str) -> bool {
+    let action = action.trim();
+    action.is_empty() || action == OFF
+}
+
+/// The entries of the user's file for the same keys as `keys` under another
+/// spelling ("super+Q" for "Super+q").
+fn respellings(doc: &DocumentMut, keys: &str) -> Vec<String> {
+    let (Some(wanted), Some(table)) = (
+        binding_keys(keys),
+        doc.get(SECTION).and_then(Item::as_table_like),
+    ) else {
+        return Vec::new();
+    };
+
+    table
+        .iter()
+        .map(|(other, _)| other)
+        .filter(|other| *other != keys && binding_keys(other).as_ref() == Some(&wanted))
+        .map(str::to_string)
+        .collect()
 }
 
 /// The binding for a key press, as config.toml spells it; `None` for a
@@ -388,13 +414,27 @@ impl Bindings {
         let mut defaults: Vec<(String, String)> = Vec::new();
         let mut in_use: Vec<(String, String)> = Vec::new();
 
-        for keys in self.store.keys(SECTION) {
+        let all = self.store.keys(SECTION);
+        let set = |keys: &str| self.store.is_set(SECTION, keys);
+
+        // The keys the user's file binds, however it spells them: its entry
+        // takes the place of a default on the same keys (config.rs), which
+        // is not in use then.
+        let own: Vec<(u8, String)> = all
+            .iter()
+            .filter(|keys| set(keys))
+            .filter_map(|keys| binding_keys(keys))
+            .collect();
+
+        for keys in all {
             if let Some(action) = text(self.store.default(SECTION, &keys)) {
                 defaults.push((keys.clone(), action));
             }
 
+            let replaced = !set(&keys) && binding_keys(&keys).is_some_and(|k| own.contains(&k));
+
             match text(self.store.get(SECTION, &keys)) {
-                Some(action) if action.trim() != OFF => in_use.push((keys, action)),
+                Some(action) if !replaced && !is_off(&action) => in_use.push((keys, action)),
                 _ => {}
             }
         }
@@ -483,6 +523,12 @@ impl Bindings {
     fn apply(&self, steps: &[Step]) -> Result<(), String> {
         self.store.change(SECTION, |doc| {
             for (keys, action) in steps {
+                // What the file says of these keys under another spelling
+                // would go on holding for them.
+                for other in respellings(doc, keys) {
+                    Store::take(doc, SECTION, &other);
+                }
+
                 let default = text(self.store.default(SECTION, keys));
 
                 match action {
@@ -668,7 +714,10 @@ impl Bindings {
             return;
         }
 
-        self.report(self.apply(&[(binding.keys.clone(), Some(action.to_string()))]));
+        // No action is the binding turned off, not one that does nothing
+        // and still has a row of its own.
+        let action = (!is_off(action)).then(|| action.to_string());
+        self.report(self.apply(&[(binding.keys.clone(), action)]));
     }
 
     /// The binding in use on the same keys as `keys`, however written.

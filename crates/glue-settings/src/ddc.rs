@@ -238,6 +238,15 @@ impl Ddc {
         }
 
         *self.looked_for.borrow_mut() = Some(connectors);
+
+        // The buses known are those of the monitors there were: until they
+        // are looked for again, a slider could set the brightness of
+        // whatever monitor is on its bus now.
+        self.found.borrow_mut().clear();
+        self.levels.borrow_mut().clear();
+        self.sliders.borrow_mut().clear();
+        self.queue.borrow_mut().clear();
+
         self.push(Job::Detect);
     }
 

@@ -273,7 +273,9 @@ impl RuleSet {
         };
 
         let body = toml::to_string(&file).map_err(|e| format!("cannot encode the rules: {e}"))?;
+        // A link is written through, to the file it points at.
         let path = rules_path();
+        let path = std::fs::canonicalize(&path).unwrap_or(path);
         let io = |e: std::io::Error| format!("cannot write {}: {e}", path.display());
 
         if let Some(dir) = path.parent() {

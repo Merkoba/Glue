@@ -17,7 +17,7 @@ use glue_common::config::{MonitorMode, MonitorPosition, Rotate, MONITOR_SCALE_RA
 use glue_common::ipc::MonitorState;
 use gtk::glib;
 use gtk::prelude::*;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 use toml_edit::{Item, Value};
@@ -67,6 +67,10 @@ pub struct Displays {
     /// The monitors the cards show, to tell when they have to be built
     /// again; `None` has them built again whatever gluewm says.
     shown: RefCell<Option<Vec<MonitorState>>>,
+    /// The cards are being taken down to be built again. An entry among
+    /// them that has the focus loses it then, which it takes for being done
+    /// with: what was half typed in it must not be applied.
+    rebuilding: Cell<bool>,
     trial: RefCell<Option<Trial>>,
 }
 
@@ -203,6 +207,7 @@ impl Displays {
                 cards,
                 brightness,
                 shown: RefCell::default(),
+                rebuilding: Cell::new(false),
                 trial: RefCell::default(),
             }
         });
@@ -300,9 +305,7 @@ impl Displays {
             return;
         }
 
-        while let Some(card) = self.cards.first_child() {
-            self.cards.remove(&card);
-        }
+        self.clear_cards();
 
         if monitors.is_empty() {
             self.say("The compositor reports no monitors.");
@@ -339,12 +342,20 @@ impl Displays {
         }
     }
 
-    /// Show `text` in the place of the cards.
-    fn say(&self, text: &str) {
+    /// Take the cards down.
+    fn clear_cards(&self) {
+        self.rebuilding.set(true);
+
         while let Some(card) = self.cards.first_child() {
             self.cards.remove(&card);
         }
 
+        self.rebuilding.set(false);
+    }
+
+    /// Show `text` in the place of the cards.
+    fn say(&self, text: &str) {
+        self.clear_cards();
         self.status.set_text(text);
         self.status.set_visible(true);
         *self.shown.borrow_mut() = None;
@@ -391,6 +402,11 @@ impl Displays {
 
     /// Make a change to the section and start waiting for it to be kept.
     fn try_change(&self, edit: impl FnOnce(&mut toml_edit::DocumentMut) -> Result<(), String>) {
+        // Not a change the user made (see `rebuilding`).
+        if self.rebuilding.get() {
+            return;
+        }
+
         let before = self.store.section(SECTION);
 
         // The cards are built again either way: to show what the change
