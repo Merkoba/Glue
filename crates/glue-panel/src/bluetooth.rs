@@ -129,6 +129,14 @@ fn adapter_of(objects: &Managed) -> Option<(&str, &Props)> {
         .min_by_key(|(path, _)| *path)
 }
 
+/// Whether the object at `path` (a device) is one of the adapter at
+/// `adapter`. Not a plain prefix: `hci1` is not the adapter of what is
+/// under `hci10`.
+fn on_adapter(path: &str, adapter: &str) -> bool {
+    path.strip_prefix(adapter)
+        .is_some_and(|rest| rest.starts_with('/'))
+}
+
 /// What a device is called.
 fn device_name(props: &Props) -> Option<String> {
     dbus::p_str(props, "Alias").or_else(|| dbus::p_str(props, "Name"))
@@ -208,17 +216,12 @@ impl Bluetooth {
             // live as long as the panel, so their handles are not kept
             // (dropping one does not stop its task).
             for (iface, prop) in [(DEVICE, "Connected"), (ADAPTER, "Powered")] {
-                match dbus::property_changes(&conn, BLUEZ, iface, None).await {
-                    Ok(stream) => {
-                        let d = debounce.clone();
+                let d = debounce.clone();
+                let watch =
+                    dbus::on_property_change(&conn, BLUEZ, iface, prop, move || d.trigger());
 
-                        glib::spawn_future_local(dbus::for_each(stream, move |msg| {
-                            if dbus::changed_props(&msg).is_some_and(|p| p.contains_key(prop)) {
-                                d.trigger();
-                            }
-                        }));
-                    }
-                    Err(e) => log::warn!("bluetooth: cannot watch {iface}: {e}"),
+                if let Err(e) = watch.await {
+                    log::warn!("bluetooth: cannot watch {iface}: {e}");
                 }
             }
 
@@ -316,7 +319,7 @@ impl Bluetooth {
 
                     let connected = dbus::p_bool(props, "Connected").unwrap_or(false);
 
-                    if connected && path.as_str().starts_with(adapter) {
+                    if connected && on_adapter(path.as_str(), adapter) {
                         let name = device_name(props);
                         new.connected
                             .push(name.unwrap_or_else(|| "Unknown device".into()));
@@ -463,9 +466,11 @@ impl Bluetooth {
                     continue;
                 };
 
-                if adapter
+                // Without an adapter nothing is listed: a device cannot be
+                // used through an adapter that is gone.
+                if !adapter
                     .as_deref()
-                    .is_some_and(|a| !path.as_str().starts_with(a))
+                    .is_some_and(|a| on_adapter(path.as_str(), a))
                 {
                     continue;
                 }

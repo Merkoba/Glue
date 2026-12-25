@@ -9,6 +9,7 @@ use glue_common::config::{self, Config, DEFAULT_CONFIG};
 use gtk::prelude::*;
 use gtk::{gio, glib};
 use std::cell::{Cell, RefCell};
+use std::io::Write;
 use std::path::PathBuf;
 use std::rc::{Rc, Weak};
 use std::time::Duration;
@@ -46,9 +47,10 @@ pub struct Store {
     defaults: DocumentMut,
     doc: RefCell<DocumentMut>,
     /// The file as it was last read or written, to tell the changes of
-    /// others from our own.
-    disk: RefCell<String>,
-    /// The file is not TOML at all, so there is nothing to edit.
+    /// others from our own; `None` when it could not be read.
+    disk: RefCell<Option<String>>,
+    /// The file could not be read or is not TOML at all, so there is
+    /// nothing to edit.
     broken: Cell<bool>,
     /// What is wrong with the file or with the last change, for the window.
     problem: RefCell<Option<String>>,
@@ -197,34 +199,39 @@ impl Store {
         &self.path
     }
 
-    /// The text of the file; empty when there is none.
-    fn read_file(&self) -> String {
+    /// The text of the file; empty when there is none. A file that is there
+    /// and cannot be read (no permission, not UTF-8) is an error, not an
+    /// empty one: the next change would be written over all that is in it.
+    fn read_file(&self) -> Result<String, String> {
         match std::fs::read_to_string(&self.path) {
-            Ok(text) => text,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-            Err(e) => {
-                log::error!("cannot read {}: {e}", self.path.display());
-                String::new()
-            }
+            Ok(text) => Ok(text),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+            Err(e) => Err(format!("cannot read {}: {e}", self.path.display())),
         }
     }
 
-    /// Take `text` as the file's content.
-    fn load(&self, text: String) {
-        match text.parse::<DocumentMut>() {
-            Ok(doc) => {
+    /// Take what `read_file` gave as the file's content.
+    fn load(&self, read: Result<String, String>) {
+        let parsed = read.as_ref().map_err(String::clone).and_then(|text| {
+            let doc = text.parse::<DocumentMut>().map_err(|e| e.to_string())?;
+            Ok((doc, Config::from_user_str(text).err()))
+        });
+
+        match parsed {
+            Ok((doc, problem)) => {
                 *self.doc.borrow_mut() = doc;
                 self.broken.set(false);
-                *self.problem.borrow_mut() = Config::from_user_str(&text).err();
+                *self.problem.borrow_mut() = problem;
             }
             Err(e) => {
+                log::error!("{e}");
                 *self.doc.borrow_mut() = DocumentMut::new();
                 self.broken.set(true);
-                *self.problem.borrow_mut() = Some(e.to_string());
+                *self.problem.borrow_mut() = Some(e);
             }
         }
 
-        *self.disk.borrow_mut() = text;
+        *self.disk.borrow_mut() = read.ok();
     }
 
     /// Follow the changes others make to the file (an editor, a script).
@@ -243,16 +250,16 @@ impl Store {
 
         monitor.connect_changed(move |_, _, _, _| {
             let Some(store) = weak.upgrade() else { return };
-            let text = store.read_file();
+            let read = store.read_file();
 
             // Our own write, or an event that changed nothing.
-            if text == *store.disk.borrow() {
+            if read.as_ref().ok() == store.disk.borrow().as_ref() {
                 return;
             }
 
             // The file wins over what was not written yet.
             store.dirty.set(false);
-            store.load(text);
+            store.load(read);
             store.notify();
         });
 
@@ -426,7 +433,7 @@ impl Store {
     ) -> Result<(), String> {
         if self.broken.get() {
             return Err(format!(
-                "{} cannot be read as TOML; fix it by hand first",
+                "{} cannot be read; fix it by hand first",
                 self.path.display()
             ));
         }
@@ -535,7 +542,7 @@ impl Store {
             return;
         }
 
-        *self.disk.borrow_mut() = text;
+        *self.disk.borrow_mut() = Some(text);
         self.apply();
     }
 
@@ -550,7 +557,7 @@ impl Store {
             return;
         }
 
-        *self.disk.borrow_mut() = HEADER.to_string();
+        *self.disk.borrow_mut() = Some(HEADER.to_string());
         *self.doc.borrow_mut() = HEADER.parse().unwrap_or_default();
     }
 
@@ -572,9 +579,26 @@ impl Store {
         }
 
         let temporary = target.with_extension("toml.tmp");
-        std::fs::write(&temporary, text)?;
 
-        std::fs::rename(&temporary, &target).inspect_err(|_| {
+        let replace = || {
+            let mut file = std::fs::File::create(&temporary)?;
+
+            // The new file is the user's old one to everybody else: one
+            // that was made private stays private.
+            if let Ok(old) = std::fs::metadata(&target) {
+                let _ = file.set_permissions(old.permissions());
+            }
+
+            file.write_all(text.as_bytes())?;
+
+            // On disk before it takes the place of the old file, which a
+            // crash would otherwise leave empty.
+            file.sync_all()?;
+
+            std::fs::rename(&temporary, &target)
+        };
+
+        replace().inspect_err(|_| {
             let _ = std::fs::remove_file(&temporary);
         })
     }

@@ -142,6 +142,22 @@ pub fn owner_change(msg: &zbus::Message) -> Option<(String, String, String)> {
     msg.body().deserialize().ok()
 }
 
+/// The `NameOwnerChanged` signals of one name. The name is matched by the bus
+/// daemon (it is the signal's first argument): every program that connects
+/// to a bus or leaves it changes the owner of a name, and none of that is
+/// delivered here.
+async fn owner_changes_of(conn: &Connection, name: &str) -> zbus::Result<zbus::MessageStream> {
+    let rule = zbus::MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .sender(DBUS)?
+        .interface(DBUS)?
+        .member("NameOwnerChanged")?
+        .arg(0, name.to_string())?
+        .build();
+
+    zbus::MessageStream::for_match_rule(rule, conn, Some(64)).await
+}
+
 /// Run `f` whenever the service called `name` starts or stops, until the
 /// returned task is aborted.
 pub async fn on_owner_change(
@@ -149,10 +165,24 @@ pub async fn on_owner_change(
     name: &'static str,
     f: impl Fn() + 'static,
 ) -> Option<glib::JoinHandle<()>> {
-    let stream = owner_changes(conn).await.ok()?;
+    let stream = owner_changes_of(conn, name).await.ok()?;
+    Some(glib::spawn_future_local(for_each(stream, move |_| f())))
+}
 
-    Some(glib::spawn_future_local(for_each(stream, move |msg| {
-        if owner_change(&msg).is_some_and(|(changed, _, _)| changed == name) {
+/// Run `f` whenever the property `prop` of the interface `iface` changes on
+/// any object of `sender`, until the returned task is aborted. Changes of
+/// the interface's other properties are looked at and dropped.
+pub async fn on_property_change(
+    conn: &Connection,
+    sender: &str,
+    iface: &str,
+    prop: &'static str,
+    f: impl Fn() + 'static,
+) -> zbus::Result<glib::JoinHandle<()>> {
+    let stream = property_changes(conn, sender, iface, None).await?;
+
+    Ok(glib::spawn_future_local(for_each(stream, move |msg| {
+        if changed_props(&msg).is_some_and(|p| p.contains_key(prop)) {
             f();
         }
     })))

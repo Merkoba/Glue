@@ -517,17 +517,22 @@ impl Dispatch<ZwlrOutputManagerV1, ()> for Wm {
         use zwlr_output_manager_v1::Event;
 
         match event {
-            Event::Head { head } => state.monitors.heads.push(Head::new(head)),
+            Event::Head { head } => {
+                state.monitors.heads.push(Head::new(head));
+
+                // A monitor that is plugged in again comes back the way the
+                // compositor sets a new one, and what its section asks of it
+                // is then word for word what was asked the last time.
+                state.monitors.forget_attempt();
+            }
             Event::Done { serial } => {
                 state.monitors.serial = Some(serial);
                 state.monitors.settled = true;
                 state.reconcile_monitors();
             }
-            Event::Finished => {
-                state.monitors.manager = None;
-                state.monitors.serial = None;
-                state.monitors.heads.clear();
-            }
+            // Nothing asked of this manager is answered any more, and
+            // nothing known through it holds for another one.
+            Event::Finished => state.monitors = Monitors::default(),
             _ => {}
         }
     }
@@ -582,6 +587,10 @@ impl Dispatch<ZwlrOutputHeadV1, ()> for Wm {
             Event::Finished => {
                 let head = monitors.heads.remove(index);
                 monitors.original.retain(|(name, _)| *name != head.name);
+
+                // The same as for a monitor that comes (see `Event::Head` of
+                // the manager): the others may have to move for it.
+                monitors.attempted = None;
 
                 // Objects from before version 3 cannot be let go of.
                 for mode in &head.modes {

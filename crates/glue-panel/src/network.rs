@@ -264,6 +264,19 @@ impl Network {
                 Err(e) => log::warn!("network: cannot watch the connection state: {e}"),
             }
 
+            // The root object lists a connection from the moment it starts
+            // to come up, and need not change again when it is up: a VPN
+            // takes seconds to get there and, without a default route of
+            // its own, changes nothing else. The state of the connections
+            // themselves is as quiet as the root object: it only changes
+            // while one comes or goes.
+            let d = debounce.clone();
+            let watch = dbus::on_property_change(&conn, NM, ACTIVE, "State", move || d.trigger());
+
+            if let Err(e) = watch.await {
+                log::warn!("network: cannot watch the connections: {e}");
+            }
+
             // NetworkManager starting or stopping.
             let _ = dbus::on_owner_change(&conn, NM, move || debounce.trigger()).await;
 
