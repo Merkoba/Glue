@@ -114,9 +114,9 @@ crates/glue-panel
   src/modules.rs             right-side indicators: keyboard layout, network (`wifi`), Bluetooth (+ popups, state on the icons), volume on the clock,
                              modifier + wheel to grow/shrink the focused window
   src/clock.rs               clock module: volume on the panel, right click to show the desktop, "more" popup with live date and time,
-                             buttons (calendar, launcher, clipboard history, show desktop, settings, mixer, lock, system and network monitors,
-                             files, screenshot, terminal, About), hosts the notification history,
-                             exit row (lock, log out, suspend, reboot, shut down)
+                             buttons (calendar, launcher, clipboard history, show desktop, settings, mixer, lock, files, terminal, screenshot,
+                             system and network monitors, About), hosts the notification history,
+                             exit row (lock, log out, sleep, reboot, shut down)
   src/notify.rs              org.freedesktop.Notifications server (D-Bus), popups that are up, history,
                              do-not-disturb, body markup
   src/notify_view.rs         notification popups (overlay layer surface on the focused monitor) and the

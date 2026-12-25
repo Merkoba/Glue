@@ -4,10 +4,10 @@
 //! "more" popup: the date and the time, live down to the second, which open
 //! the calendar; two rows of icons on either side of them for what has no
 //! place of its own on the panel (the launcher, the clipboard history,
-//! showing the desktop, the settings, the mixer and the lock; the system and
-//! network monitors, the files, the screenshot, the terminal and the About
+//! showing the desktop, the settings, the mixer and the lock; the files, the
+//! terminal, the screenshot, the system and network monitors and the About
 //! window); the notification history; and at the bottom the way
-//! out (lock, log out, suspend, reboot, shut down).
+//! out (lock, log out, sleep, reboot, shut down).
 
 use crate::notify_view::History;
 use crate::ui::{self, Indicator};
@@ -108,9 +108,9 @@ pub fn clock(hub: &Rc<Hub>) -> gtk::Widget {
     // Two rows of icons on either side of them, each icon only when there
     // is something behind it. Left what glue does itself: the launcher, the
     // clipboard history and showing the desktop, below them the settings,
-    // the mixer and the lock. Right the tools: the system and network
-    // monitors and the files, below them the screenshot, the terminal and,
-    // last of all, what there is to know about glue.
+    // the mixer and the lock. Right the tools: the files, the terminal and
+    // the screenshot, below them what there is to look up: the system and
+    // network monitors and, last of all, what there is to know about glue.
     let (left, [left_top, left_bottom]) = corner_rows(gtk::Align::Start);
     let (right, [right_top, right_bottom]) = corner_rows(gtk::Align::End);
 
@@ -199,6 +199,60 @@ pub fn clock(hub: &Rc<Hub>) -> gtk::Widget {
         process::spawn_shell(LOCK_COMMAND)
     }));
 
+    let icons = [
+        "system-file-manager-symbolic",
+        "folder-symbolic",
+        "user-home-symbolic",
+        "system-file-manager",
+    ];
+
+    // The home folder, in whatever file manager is the default.
+    right_top.append(&corner(&popover, &icons, "Files", || {
+        util::open_folder(&glib::home_dir())
+    }));
+
+    // The terminal is the program at the front of the launcher's command
+    // for terminal programs ("alacritty -e" -> "alacritty").
+    let terminal = hub.cfg.launcher.terminal.split_whitespace().next();
+
+    if let Some(terminal) = terminal.map(str::to_string) {
+        let icons = [
+            "utilities-terminal-symbolic",
+            "terminal-symbolic",
+            "utilities-terminal",
+        ];
+
+        let tooltip = hint(hub, "Terminal", &format!("spawn {terminal}"));
+
+        right_top.append(&corner(&popover, &icons, &tooltip, move || {
+            process::spawn_shell(&terminal)
+        }));
+    }
+
+    let screenshot = hub.cfg.panel.screenshot_command.trim().to_string();
+
+    if !screenshot.is_empty() {
+        let icons = [
+            "camera-photo-symbolic",
+            "applets-screenshooter-symbolic",
+            "screenshooter-symbolic",
+            "camera-symbolic",
+            "camera-photo",
+        ];
+
+        let tooltip = hint(hub, "Screenshot", &format!("spawn {screenshot}"));
+
+        // A moment later, for the popup to be off the screen by the time
+        // the picture is taken.
+        right_top.append(&corner(&popover, &icons, &tooltip, move || {
+            let screenshot = screenshot.clone();
+
+            glib::timeout_add_local_once(SCREENSHOT_DELAY, move || {
+                process::spawn_shell(&screenshot)
+            });
+        }));
+    }
+
     let monitor = hub.cfg.panel.monitor_command.trim().to_string();
 
     if !monitor.is_empty() {
@@ -211,7 +265,7 @@ pub fn clock(hub: &Rc<Hub>) -> gtk::Widget {
 
         let tooltip = hint(hub, "System monitor", &format!("spawn {monitor}"));
 
-        right_top.append(&corner(&popover, &icons, &tooltip, move || {
+        right_bottom.append(&corner(&popover, &icons, &tooltip, move || {
             process::spawn_shell(&monitor)
         }));
     }
@@ -230,62 +284,8 @@ pub fn clock(hub: &Rc<Hub>) -> gtk::Widget {
 
         let tooltip = hint(hub, "Network monitor", &format!("spawn {network}"));
 
-        right_top.append(&corner(&popover, &icons, &tooltip, move || {
+        right_bottom.append(&corner(&popover, &icons, &tooltip, move || {
             process::spawn_shell(&network)
-        }));
-    }
-
-    let icons = [
-        "system-file-manager-symbolic",
-        "folder-symbolic",
-        "user-home-symbolic",
-        "system-file-manager",
-    ];
-
-    // The home folder, in whatever file manager is the default.
-    right_top.append(&corner(&popover, &icons, "Files", || {
-        util::open_folder(&glib::home_dir())
-    }));
-
-    let screenshot = hub.cfg.panel.screenshot_command.trim().to_string();
-
-    if !screenshot.is_empty() {
-        let icons = [
-            "camera-photo-symbolic",
-            "applets-screenshooter-symbolic",
-            "screenshooter-symbolic",
-            "camera-symbolic",
-            "camera-photo",
-        ];
-
-        let tooltip = hint(hub, "Screenshot", &format!("spawn {screenshot}"));
-
-        // A moment later, for the popup to be off the screen by the time
-        // the picture is taken.
-        right_bottom.append(&corner(&popover, &icons, &tooltip, move || {
-            let screenshot = screenshot.clone();
-
-            glib::timeout_add_local_once(SCREENSHOT_DELAY, move || {
-                process::spawn_shell(&screenshot)
-            });
-        }));
-    }
-
-    // The terminal is the program at the front of the launcher's command
-    // for terminal programs ("alacritty -e" -> "alacritty").
-    let terminal = hub.cfg.launcher.terminal.split_whitespace().next();
-
-    if let Some(terminal) = terminal.map(str::to_string) {
-        let icons = [
-            "utilities-terminal-symbolic",
-            "terminal-symbolic",
-            "utilities-terminal",
-        ];
-
-        let tooltip = hint(hub, "Terminal", &format!("spawn {terminal}"));
-
-        right_bottom.append(&corner(&popover, &icons, &tooltip, move || {
-            process::spawn_shell(&terminal)
         }));
     }
 
@@ -481,7 +481,7 @@ fn exit_row(hub: &Rc<Hub>, popover: &gtk::Popover) -> gtk::Stack {
     let toggle = gtk::Button::with_label("Exit");
     toggle.add_css_class("flat");
     toggle.add_css_class("exit-toggle");
-    toggle.set_tooltip_text(Some("Lock, log out, suspend, reboot or shut down"));
+    toggle.set_tooltip_text(Some("Lock, log out, sleep, reboot or shut down"));
     stack.add_named(&toggle, Some(EXIT_CLOSED));
     let options = gtk::Box::new(gtk::Orientation::Horizontal, 2);
     options.set_homogeneous(true);
@@ -503,8 +503,8 @@ fn exit_row(hub: &Rc<Hub>, popover: &gtk::Popover) -> gtk::Stack {
 
     options.append(&exit_option(
         popover,
-        "Suspend",
-        "Sleep, to wake up where you left",
+        "Sleep",
+        "Suspend, to wake up where you left",
         || power::request(Power::Suspend),
     ));
 

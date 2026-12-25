@@ -15,7 +15,7 @@ use std::path::PathBuf;
 use std::rc::{Rc, Weak};
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::time::Duration;
-use zbus::fdo::RequestNameFlags;
+use zbus::fdo::{DBusProxy, NameAcquiredStream, RequestNameFlags};
 use zbus::message::Header;
 use zbus::object_server::SignalEmitter;
 use zbus::zvariant::Value;
@@ -678,6 +678,24 @@ async fn send_signals(conn: Connection, rx: async_channel::Receiver<Outgoing>) {
     }
 }
 
+/// Notice the bus handing the name over, which it does when the service
+/// that had it exits: the history says so right away then, instead of when
+/// the first notification arrives.
+async fn watch_name(notifications: Weak<Notifications>, mut acquired: NameAcquiredStream) {
+    while let Some(signal) = futures_util::StreamExt::next(&mut acquired).await {
+        // The connection's own unique name is announced the same way.
+        if !signal.args().is_ok_and(|args| args.name.as_str() == NAME) {
+            continue;
+        }
+
+        let Some(notifications) = notifications.upgrade() else {
+            break;
+        };
+
+        notifications.took_over();
+    }
+}
+
 /// Become the session's notification service and feed what arrives to
 /// `notifications`, for as long as that exists.
 async fn serve(notifications: Weak<Notifications>) {
@@ -701,6 +719,13 @@ async fn serve(notifications: Weak<Notifications>) {
         log::warn!("notifications: cannot set up the service: {e}");
         return;
     }
+
+    // Listened for before the name is asked for, so that getting it later
+    // is never missed.
+    let acquired = match DBusProxy::new(&conn).await {
+        Ok(bus) => bus.receive_name_acquired().await,
+        Err(e) => Err(e),
+    };
 
     // Without "do not queue": if another notification service has the name,
     // this one is next in line and takes over when that one exits (as when
@@ -736,16 +761,19 @@ async fn serve(notifications: Weak<Notifications>) {
         crate::util::spawn(send_signals(conn.clone(), out_rx));
     }
 
+    match acquired {
+        Ok(acquired) => crate::util::spawn(watch_name(notifications.clone(), acquired)),
+        // Not fatal: the first call that arrives tells as much, below.
+        Err(e) => log::debug!("notifications: cannot watch the name {NAME}: {e}"),
+    }
+
     while let Ok(event) = rx.recv().await {
         let Some(notifications) = notifications.upgrade() else {
             break;
         };
 
         // Calls only arrive here while the name is ours.
-        if notifications.foreign.replace(false) {
-            log::info!("notifications: the other notification service is gone; taking over");
-            notifications.changed.emit();
-        }
+        notifications.took_over();
 
         match event {
             Event::Notify(incoming) => notifications.receive(*incoming),
@@ -788,6 +816,14 @@ impl Notifications {
     /// Whether another program shows the session's notifications.
     pub fn is_foreign(&self) -> bool {
         self.foreign.get()
+    }
+
+    /// The bus name is ours (now): notifications arrive here.
+    fn took_over(&self) {
+        if self.foreign.replace(false) {
+            log::info!("notifications: the other notification service is gone; taking over");
+            self.changed.emit();
+        }
     }
 
     pub fn dnd(&self) -> bool {
