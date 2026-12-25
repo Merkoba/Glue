@@ -14,6 +14,14 @@ const MAX_BACKLOG: usize = 4 << 20;
 /// Longest request line a client may send; anything longer drops it.
 const MAX_LINE: usize = 64 << 10;
 
+/// Most clients connected at a time; further ones are turned away. Far more
+/// than a session has (the panel, the settings window, a few `gluectl`), and
+/// far fewer than the open files the window manager may have: a program that
+/// keeps connecting without ever closing must not use those up, which would
+/// also leave the listener ready to be read, and the main loop spinning, for
+/// good.
+const MAX_CLIENTS: usize = 64;
+
 /// One connected client and what is still to be read from and written to it.
 struct Client {
     stream: UnixStream,
@@ -160,6 +168,13 @@ impl IpcServer {
         loop {
             match self.listener.accept() {
                 Ok((stream, _)) => {
+                    // Dropping the stream closes it: the client sees the end
+                    // of the connection in place of an answer.
+                    if self.clients.iter().flatten().count() >= MAX_CLIENTS {
+                        log::warn!("ipc: too many clients; turning one away");
+                        continue;
+                    }
+
                     if stream.set_nonblocking(true).is_err() {
                         continue;
                     }

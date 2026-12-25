@@ -281,6 +281,14 @@ impl View {
 
     /// Hand what was typed to be checked, and take it out of the field.
     fn submit(&self) {
+        // One check at a time, and PAM takes seconds over a wrong password:
+        // what is typed and entered meanwhile (the right one, usually) stays
+        // in the field for the next Enter, instead of being thrown away
+        // unchecked without a word.
+        if self.shared.auth.checking() {
+            return;
+        }
+
         // The copy of the text made here is freed without being wiped; the
         // field's own buffer and the `Secret` do wipe theirs.
         let Some(password) = Secret::new(&self.entry.text()) else {
