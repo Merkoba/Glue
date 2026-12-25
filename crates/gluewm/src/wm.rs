@@ -123,7 +123,10 @@ pub struct Wm {
 
     // Input configuration.
     pub keyboards: Vec<XkbKeyboard>,
+    /// The keymap the keyboards are given: the last one river accepted.
     pub keymap: Option<Keymap>,
+    /// A keymap sent to river that it has not answered yet.
+    pub keymap_pending: Option<Keymap>,
     pub input_devices: Vec<RiverInputDeviceV1>,
     pub libinput_devices: Vec<LibinputDevice>,
     pub layout: u32,
@@ -189,6 +192,7 @@ impl Wm {
             next_id: 1,
             keyboards: Vec::new(),
             keymap: None,
+            keymap_pending: None,
             input_devices: Vec::new(),
             libinput_devices: Vec::new(),
             layout: 0,

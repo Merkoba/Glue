@@ -588,7 +588,7 @@ impl Dispatch<RiverXkbKeymapV1, ()> for Wm {
         _: &QueueHandle<Self>,
     ) {
         // Results for a keymap that was already replaced do not matter.
-        if state.keymap.as_ref().map(|k| &k.proxy) != Some(proxy) {
+        if state.keymap_pending.as_ref().map(|k| &k.proxy) != Some(proxy) {
             return;
         }
 
@@ -683,10 +683,15 @@ impl Dispatch<RiverLibinputConfigV1, ()> for Wm {
         _: &QueueHandle<Self>,
     ) {
         if let river_libinput_config_v1::Event::LibinputDevice { id } = event {
+            // A river that does not send `done` yet (version 1) never says
+            // when a device has told everything: such a device is configured
+            // as its abilities come in (see below).
+            let ready = id.version() < 2;
+
             state.libinput_devices.push(LibinputDevice {
                 proxy: id,
                 caps: LibinputCaps::default(),
-                ready: false,
+                ready,
             });
         }
     }
@@ -717,10 +722,14 @@ impl Dispatch<RiverLibinputDeviceV1, ()> for Wm {
 
         let dev = &mut state.libinput_devices[index];
 
+        // Whether an ability the settings go by was just told.
+        let mut told = true;
+
         match event {
             Event::Removed => {
                 state.libinput_devices.remove(index);
                 proxy.destroy();
+                return;
             }
             Event::TapSupport { finger_count } => dev.caps.tap = finger_count > 0,
             Event::NaturalScrollSupport { supported } => dev.caps.natural_scroll = supported != 0,
@@ -730,8 +739,14 @@ impl Dispatch<RiverLibinputDeviceV1, ()> for Wm {
             Event::Done if !dev.ready => {
                 dev.ready = true;
                 state.apply_libinput(index);
+                return;
             }
-            _ => {}
+            _ => told = false,
+        }
+
+        // Without `done` to wait for, the settings follow each ability.
+        if told && proxy.version() < 2 {
+            state.apply_libinput(index);
         }
     }
 }

@@ -407,6 +407,5 @@ pub struct LibinputDevice {
 
 pub struct Keymap {
     pub proxy: RiverXkbKeymapV1,
-    pub ok: bool,
     pub _fd: OwnedFd,
 }

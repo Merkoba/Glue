@@ -536,8 +536,9 @@ impl Wm {
             seat.theme_sent = false;
         }
 
+        // The layout in use goes back to the first one when river takes the
+        // new keymap (input.rs), not before: until then the old one is on.
         if keyboard_changed {
-            self.layout = 0;
             self.rebuild_keymap();
         }
 

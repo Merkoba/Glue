@@ -45,7 +45,8 @@ fn keymap_fd(text: &str) -> std::io::Result<OwnedFd> {
 
 impl Wm {
     /// Compile the configured layouts and hand the keymap to river. Until
-    /// river confirms it, keyboards keep whatever keymap they have.
+    /// river confirms it, the keyboards keep the keymap they have, and so
+    /// does this: a keymap that does not come about changes nothing.
     pub fn rebuild_keymap(&mut self) {
         let Some(xkb_config) = &self.xkb_config else {
             return;
@@ -88,41 +89,45 @@ impl Wm {
 
         let proxy = xkb_config.create_keymap(fd.as_fd(), KeymapFormat::TextV1, &self.qh, ());
 
-        if let Some(old) = self.keymap.replace(Keymap {
-            proxy,
-            ok: false,
-            _fd: fd,
-        }) {
+        // One that river has not answered yet is no longer wanted.
+        if let Some(stale) = self.keymap_pending.replace(Keymap { proxy, _fd: fd }) {
+            stale.proxy.destroy();
+        }
+    }
+
+    /// River accepted (or rejected) the keymap that was sent last.
+    pub fn keymap_result(&mut self, ok: bool, message: Option<String>) {
+        let Some(new) = self.keymap_pending.take() else {
+            return;
+        };
+
+        if !ok {
+            log::error!(
+                "keyboard: river rejected the keymap: {}; keeping the current one",
+                message.unwrap_or_default()
+            );
+
+            new.proxy.destroy();
+            return;
+        }
+
+        if let Some(old) = self.keymap.replace(new) {
             old.proxy.destroy();
         }
+
+        // A keymap starts on its first layout.
+        self.layout = 0;
 
         for k in &mut self.keyboards {
             k.configured = false;
         }
+
+        self.configure_keyboards();
     }
 
-    /// River accepted (or rejected) the keymap we sent.
-    pub fn keymap_result(&mut self, ok: bool, message: Option<String>) {
-        if ok {
-            if let Some(k) = &mut self.keymap {
-                k.ok = true;
-            }
-
-            self.configure_keyboards();
-        } else {
-            log::error!(
-                "keyboard: river rejected the keymap: {}",
-                message.unwrap_or_default()
-            );
-
-            if let Some(k) = self.keymap.take() {
-                k.proxy.destroy();
-            }
-        }
-    }
-
+    /// Give the keymap in use to the keyboards that do not have it yet.
     pub fn configure_keyboards(&mut self) {
-        let Some(keymap) = self.keymap.as_ref().filter(|k| k.ok) else {
+        let Some(keymap) = &self.keymap else {
             return;
         };
 
@@ -142,6 +147,7 @@ impl Wm {
         }
     }
 
+    /// Switch every keyboard to the layout at `index` of the configured ones.
     pub fn set_layout(&mut self, index: u32) {
         if index as usize >= self.cfg.keyboard.layouts.len() {
             return;
@@ -168,6 +174,8 @@ impl Wm {
         }
     }
 
+    /// Apply the libinput settings to one device, once it said what it can
+    /// do.
     pub fn apply_libinput(&mut self, index: usize) {
         let input = &self.cfg.input;
 
