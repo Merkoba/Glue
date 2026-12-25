@@ -4,8 +4,10 @@
 //! `[monitor."..."]` section of config.toml, which gluewm applies. Every
 //! change has to be confirmed within a few seconds, or the section goes back
 //! to what it was: a mode the monitor cannot show must not need a second,
-//! working monitor to get out of.
+//! working monitor to get out of. Under the cards, the brightness of the
+//! built-in screen (brightness.rs).
 
+use crate::brightness::Brightness;
 use crate::rows::{on_commit, wheel_scrolls_page};
 use crate::store::Store;
 use crate::wm;
@@ -56,6 +58,8 @@ pub struct Displays {
     /// Said in the place of the cards when there are none to show.
     status: gtk::Label,
     cards: gtk::Box,
+    /// The slider of the backlight, on a machine that has one.
+    brightness: Option<Rc<Brightness>>,
     /// The monitors the cards show, to tell when they have to be built
     /// again; `None` has them built again whatever gluewm says.
     shown: RefCell<Option<Vec<MonitorState>>>,
@@ -63,7 +67,7 @@ pub struct Displays {
 }
 
 /// A line of a card: what it sets on the left, its control on the right.
-fn line(label: &str, hint: &str, control: &impl IsA<gtk::Widget>) -> gtk::Box {
+pub(crate) fn line(label: &str, hint: &str, control: &impl IsA<gtk::Widget>) -> gtk::Box {
     let name = gtk::Label::new(Some(label));
     name.set_xalign(0.0);
     let texts = gtk::Box::new(gtk::Orientation::Vertical, 2);
@@ -167,6 +171,11 @@ impl Displays {
         widget.append(&status);
         let cards = gtk::Box::new(gtk::Orientation::Vertical, 0);
         widget.append(&cards);
+        let brightness = Brightness::new();
+
+        if let Some(brightness) = &brightness {
+            widget.append(&brightness.widget);
+        }
 
         let page = Rc::new_cyclic(|me| Displays {
             me: me.clone(),
@@ -176,6 +185,7 @@ impl Displays {
             trial_text,
             status,
             cards,
+            brightness,
             shown: RefCell::default(),
             trial: RefCell::default(),
         });
@@ -253,8 +263,13 @@ impl Displays {
         }
     }
 
-    /// Ask gluewm for the monitors and build the cards when they changed.
+    /// Ask gluewm for the monitors and build the cards when they changed;
+    /// the brightness may have changed as well (its keys).
     fn refresh(&self) {
+        if let Some(brightness) = &self.brightness {
+            brightness.sync();
+        }
+
         let monitors = match wm::monitors() {
             Ok(monitors) => monitors,
             Err(e) => {

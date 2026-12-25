@@ -38,8 +38,9 @@ in
 
   config = lib.mkIf cfg.enable (lib.mkMerge [
     {
-      # playerctl: the default media key bindings run it.
-      environment.systemPackages = [ cfg.package pkgs.playerctl ];
+      # playerctl, brightnessctl: the default media and brightness key
+      # bindings run them (and the brightness slider of glue-settings).
+      environment.systemPackages = [ cfg.package pkgs.playerctl pkgs.brightnessctl ];
       services.displayManager.sessionPackages = [ cfg.package ];
       # glue-session.target, which brings up graphical-session.target (the
       # portal service and other session services only start with it).

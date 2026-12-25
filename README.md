@@ -156,7 +156,9 @@ one the pointer is on if you moved the pointer to another monitor since.
 | Super + Shift + P  | restart the panel              |
 | Super + Shift + E  | end the session                |
 
-Volume and media keys work out of the box (through `wpctl` and `playerctl`).
+Volume and media keys work out of the box (through `wpctl` and `playerctl`),
+and so do the brightness keys of a laptop (through `brightnessctl`); the
+brightness also has a slider on the Displays page of the settings window.
 
 ### The panel
 
@@ -320,7 +322,7 @@ See `[lock]` in the config to leave out the wallpaper or the media buttons.
 ### Requirements
 
 At run time: [river] 0.4 or newer, and for the full experience
-`jabo` (screenshots), `curl` (titles of copied links), `wpctl` (WirePlumber), `playerctl`, NetworkManager and BlueZ. An icon theme
+`jabo` (screenshots), `curl` (titles of copied links), `wpctl` (WirePlumber), `playerctl`, `brightnessctl` (laptops), NetworkManager and BlueZ. An icon theme
 with symbolic icons (Adwaita, Breeze, Papirus, ...) should be installed.
 
 Password prompts need polkit running as a system service, with its
@@ -379,7 +381,7 @@ your system configuration and enable its module:
 }
 ```
 
-That installs the package (and `playerctl`, for the media keys), registers
+That installs the package (and `playerctl` and `brightnessctl`, for the media and brightness keys), registers
 the session and `glue-session.target`, adds the lock screen's PAM service,
 and enables polkit, the portal backends of the session and screen sharing.
 Screen sharing (OBS, browsers) goes through xdg-desktop-portal-wlr, set to
@@ -396,7 +398,7 @@ build of glue.
 { inputs, pkgs, ... }:
 let glue = inputs.glue.packages.${pkgs.stdenv.hostPlatform.system}.default; in
 {
-  environment.systemPackages = [ glue pkgs.playerctl ];
+  environment.systemPackages = [ glue pkgs.playerctl pkgs.brightnessctl ];
   services.displayManager.sessionPackages = [ glue ];
   # glue-lock needs a PAM service to check the password.
   security.pam.services.glue-lock = { };

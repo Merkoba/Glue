@@ -172,6 +172,8 @@ crates/glue-settings
                              for a binding, taking keys over from another, add / turn off / reset
   src/displays.rs            displays page: a card per monitor (asked of gluewm), its [monitor."..."] section,
                              changes taken back unless kept
+  src/brightness.rs          displays page: brightness of the built-in screen (sysfs backlight, set by
+                             running brightnessctl)
   src/window.rs              the window: sidebar, search, pages, about page, problem and panel restart bars
 
 IPC  (JSON lines over $XDG_RUNTIME_DIR/glue-$WAYLAND_DISPLAY.sock or $GLUE_SOCKET)

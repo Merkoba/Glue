@@ -5,6 +5,7 @@
 //! desktop, pickers, notifications, lock, calendar, about).
 
 mod bindings;
+mod brightness;
 mod displays;
 mod pages;
 mod rows;

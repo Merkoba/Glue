@@ -187,6 +187,7 @@ its keys to `"none"`.
 | XF86AudioRaiseVolume / LowerVolume | `spawn wpctl set-volume ... 1%+` / `1%-` |
 | XF86AudioMute, XF86AudioMicMute | `spawn wpctl set-mute ... toggle` |
 | XF86AudioPlay / Pause / Next / Prev / Stop | `spawn playerctl ...` |
+| XF86MonBrightnessUp / Down | `spawn brightnessctl ... set 5%+` / `5%-` (screen brightness) |
 | Super + l | `spawn glue-lock` (lock the screen, see [`[lock]`](#lock); any other ext-session-lock client works too: `spawn swaylock -f -c 000000`, hyprlock, gtklock, ...) |
 | Super + Shift + r | `reload` |
 | Super + Shift + p | `spawn pkill -x glue-panel` (restart the panel) |

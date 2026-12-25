@@ -66,6 +66,7 @@ textview.lines { padding: 6px 8px; }
 .display { margin-top: 18px; }
 .display-name { font-weight: bold; }
 .display-status { opacity: 0.6; margin-top: 18px; }
+.brightness-problem { color: #ffb86b; font-size: @FONT_SMALL@px; margin: 6px 4px 0 4px; }
 .trial-bar {
   background-color: @ACCENT_30@;
   border-radius: 10px;

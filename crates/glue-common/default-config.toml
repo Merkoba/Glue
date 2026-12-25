@@ -198,6 +198,11 @@ pointer_speed = 0.0
 "XF86AudioPrev" = "spawn playerctl previous"
 "XF86AudioStop" = "spawn playerctl stop"
 
+# Screen brightness (laptops). --exponent makes the steps look even;
+# --min-value keeps the last step down from turning the backlight off.
+"XF86MonBrightnessUp" = "spawn brightnessctl --exponent set 5%+"
+"XF86MonBrightnessDown" = "spawn brightnessctl --exponent --min-value set 5%-"
+
 # Session.
 # Lock the screen with glue-lock (see [lock]). Any other ext-session-lock
 # client works too: "spawn swaylock -f -c 000000", hyprlock, gtklock, ...
