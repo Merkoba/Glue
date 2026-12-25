@@ -91,6 +91,21 @@ fn connector_name(drm: &str) -> &str {
     }
 }
 
+/// Whether a connector is one of a built-in screen, which has a backlight
+/// and is not asked over DDC/CI.
+fn built_in(connector: &str) -> bool {
+    ["eDP", "LVDS", "DSI"]
+        .iter()
+        .any(|kind| connector.starts_with(kind))
+}
+
+/// The line of a card that says why its monitor has no brightness to set.
+fn unavailable(why: &str) -> gtk::Box {
+    let nothing = gtk::Label::new(Some("Not available"));
+    nothing.add_css_class("setting-hint");
+    line("Brightness", why, &nothing)
+}
+
 /// Whether opening an i2c bus fails for want of permission.
 fn denied(bus: u32) -> bool {
     let opened = OpenOptions::new()
@@ -244,18 +259,23 @@ impl Ddc {
         }
     }
 
-    /// The line of a monitor's card for its brightness, if the monitor on
-    /// that connector can be asked for it.
+    /// The line of a monitor's card for its brightness: a slider if the
+    /// monitor on that connector can be asked for it, what is in the way
+    /// where that is known, and none for a monitor that just does not answer.
     pub fn row(&self, connector: &str) -> Option<gtk::Box> {
+        // Said on the card: nothing else tells why there is no slider.
+        if self.missing.get() {
+            let why = "Takes ddcutil, which could not be run: see the README";
+            return (!built_in(connector)).then(|| unavailable(why));
+        }
+
         let found = self.found.borrow().get(connector).copied()?;
 
         let bus = match found {
             Found::Bus(bus) => bus,
             Found::Denied(bus) => {
-                let nothing = gtk::Label::new(Some("Not available"));
-                nothing.add_css_class("setting-hint");
-                let hint = format!("/dev/i2c-{bus} may not be opened: see the README");
-                return Some(line("Brightness", &hint, &nothing));
+                let why = format!("/dev/i2c-{bus} may not be opened: see the README");
+                return Some(unavailable(&why));
             }
         };
 
