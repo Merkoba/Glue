@@ -115,7 +115,9 @@ pub enum DragTarget {
 
 /// Decide what dragging to pointer position (`px`, `py`) on a monitor means.
 ///
-/// `edge` is how close to a screen edge the pointer must be. `corner` is how
+/// `screen` is the area the zones lie along: the work area of the monitor,
+/// so that the bottom zone starts above the panel instead of under it.
+/// `edge` is how close to an edge of it the pointer must be. `corner` is how
 /// far along an edge, measured from a screen corner, still counts as that
 /// corner. A corner is reported whenever the pointer touches one open edge
 /// within the corner span, so both "slide along the top into the corner" and

@@ -70,7 +70,7 @@ minimize, maximize and close. Drag the window's edges or corners to resize it. A
 
 | Key              | Default       | Meaning |
 |------------------|---------------|---------|
-| `edge_threshold` | `16`          | How close (px) the pointer must get to a screen edge during a drag to snap. |
+| `edge_threshold` | `16`          | How close (px) the pointer must get to a screen edge (the panel's edge at the bottom) during a drag to snap. |
 | `corner_size`    | `200`         | How far (px) from a screen corner, along either edge, still means "corner" (quarter) rather than "half". |
 | `preview_color`  | `"#4c9df340"` | Fill of the rectangle previewing where the window will land. |
 | `magnet`         | `12`          | While moving or resizing a window, its edges stick to the screen edges and the panel when within this many px. `0` turns it off. |

@@ -350,8 +350,12 @@ impl Wm {
             right: !blocked(r.right(), ptr.1),
         };
 
+        // The zones are measured from the work area, not the monitor: the
+        // edge a window can be dragged to is the panel's, and a zone hidden
+        // under the panel would only be reached with the title bar behind it.
+        // Whether an edge is open is still a matter of the monitor itself.
         geom::drag_target(
-            r,
+            out.work_area(),
             ptr.0,
             ptr.1,
             self.cfg.snap.edge_threshold,

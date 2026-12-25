@@ -51,7 +51,7 @@ titlebar_foreground = "#e8eaed"
 
 [snap]
 # Dragging a window so the POINTER gets this close (px) to a screen edge
-# snaps it to that half of the screen.
+# (at the bottom, the edge of the panel) snaps it to that half of the screen.
 edge_threshold = 16
 # Corners: if the pointer is at an edge AND within this distance (px) of a
 # corner, the window snaps to that quarter instead of a half.
