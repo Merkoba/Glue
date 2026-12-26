@@ -1,14 +1,16 @@
-//! The card at the bottom of the lock screen: what is playing, with
-//! previous / play / next, and the volume of the default output.
+//! The card at the bottom of the lock screen: what is playing (with its
+//! album art, when it has any), previous / play / next, and the volume of
+//! the default output.
 //!
 //! Nothing in it takes the keyboard focus, which stays with the password
 //! field whatever is clicked.
 
+use crate::art;
 use crate::Shared;
 use glue_services::audio::Audio;
 use glue_services::mpris::{Mpris, Player};
-use gtk::glib;
 use gtk::prelude::*;
+use gtk::{gio, glib};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -22,6 +24,10 @@ pub struct Media {
     pub root: gtk::Box,
     /// Title, artist and the buttons; hidden while nothing plays.
     player_box: gtk::Box,
+    /// The album art, in the frame that rounds its corners; the frame is
+    /// hidden while the track has none.
+    art_frame: gtk::Box,
+    art: gtk::Image,
     title: gtk::Label,
     artist: gtk::Label,
     previous: gtk::Button,
@@ -36,6 +42,10 @@ pub struct Media {
     audio: Option<Rc<Audio>>,
     /// Bus name of the player that is shown, which the buttons act on.
     shown: RefCell<Option<String>>,
+    /// The art that is shown or being read: its URL and the track it is of.
+    art_key: RefCell<Option<ArtKey>>,
+    /// Stops the read of art that is no longer asked for.
+    art_cancel: RefCell<Option<gio::Cancellable>>,
     /// Set while the slider is moved to follow the audio server, so that
     /// the move is not taken for the user's and sent back.
     following: Cell<bool>,
@@ -44,6 +54,10 @@ pub struct Media {
     /// A look at the volume is scheduled for when the slider is let go.
     resync: Cell<bool>,
 }
+
+/// What tells one track's art from another's: the URL, and the title and
+/// artist with it, as some players write every track's art to the same file.
+type ArtKey = (String, String, String);
 
 /// A round button showing an icon, that never takes the keyboard focus.
 fn icon_button(icon: &str, size: i32, class: Option<&str>) -> (gtk::Button, gtk::Image) {
@@ -112,10 +126,28 @@ impl Media {
 
         // What is playing.
         let player_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        let track = gtk::Box::new(gtk::Orientation::Horizontal, 14);
+        track.set_halign(gtk::Align::Center);
+
+        // The frame clips the picture to its rounded corners.
+        let art_frame = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        art_frame.add_css_class("lock-art");
+        art_frame.set_overflow(gtk::Overflow::Hidden);
+        art_frame.set_valign(gtk::Align::Center);
+        art_frame.set_visible(false);
+
+        let art = gtk::Image::new();
+        art.set_pixel_size(art::SIDE);
+        art_frame.append(&art);
+        let names = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        names.set_valign(gtk::Align::Center);
         let title = line("lock-track-title");
         let artist = line("lock-track-artist");
-        player_box.append(&title);
-        player_box.append(&artist);
+        names.append(&title);
+        names.append(&artist);
+        track.append(&art_frame);
+        track.append(&names);
+        player_box.append(&track);
 
         let transport = gtk::Box::new(gtk::Orientation::Horizontal, 14);
         transport.add_css_class("lock-transport");
@@ -153,6 +185,8 @@ impl Media {
         let media = Rc::new(Media {
             root,
             player_box,
+            art_frame,
+            art,
             title,
             artist,
             previous,
@@ -166,6 +200,8 @@ impl Media {
             mpris: mpris.clone(),
             audio: shared.audio.clone(),
             shown: RefCell::default(),
+            art_key: RefCell::default(),
+            art_cancel: RefCell::default(),
             following: Cell::new(false),
             touched: Cell::new(None),
             resync: Cell::new(false),
@@ -216,7 +252,7 @@ impl Media {
     }
 
     /// Show the player there is to show, or hide that part of the card.
-    fn update_player(&self) {
+    fn update_player(self: &Rc<Self>) {
         let player = pick(&self.mpris.players(), self.shown.borrow().as_deref());
 
         if let Some(player) = &player {
@@ -242,9 +278,61 @@ impl Media {
             }));
         }
 
+        self.update_art(player.as_ref());
         self.player_box.set_visible(player.is_some());
         *self.shown.borrow_mut() = player.map(|p| p.bus);
         self.update_visibility();
+    }
+
+    /// Follow the art of the track that is shown. Art that is being read
+    /// leaves the card as it is until it is known whether there is any, so
+    /// that going from one track to the next does not make the card jump.
+    fn update_art(self: &Rc<Self>, player: Option<&Player>) {
+        let key = player
+            .filter(|p| art::readable(&p.art_url))
+            .map(|p| (p.art_url.clone(), p.title.clone(), p.artist.clone()));
+
+        if *self.art_key.borrow() == key {
+            return;
+        }
+
+        if let Some(cancel) = self.art_cancel.take() {
+            cancel.cancel();
+        }
+
+        *self.art_key.borrow_mut() = key.clone();
+
+        let Some(key) = key else {
+            self.show_art(None);
+            return;
+        };
+
+        let cancel = gio::Cancellable::new();
+        *self.art_cancel.borrow_mut() = Some(cancel.clone());
+        let weak = Rc::downgrade(self);
+
+        glib::spawn_future_local(async move {
+            let texture = art::load(key.0.clone(), cancel).await;
+            let Some(media) = weak.upgrade() else { return };
+
+            // Another track came up while this one's art was read.
+            if media.art_key.borrow().as_ref() != Some(&key) {
+                return;
+            }
+
+            media.art_cancel.take();
+            media.show_art(texture.as_ref());
+        });
+    }
+
+    /// Show a track's art next to its title, or the title alone in the
+    /// middle of the card.
+    fn show_art(&self, texture: Option<&gtk::gdk::Texture>) {
+        let xalign = if texture.is_some() { 0.0 } else { 0.5 };
+        self.art.set_paintable(texture);
+        self.art_frame.set_visible(texture.is_some());
+        self.title.set_xalign(xalign);
+        self.artist.set_xalign(xalign);
     }
 
     /// Show the volume there is, or hide its row without an audio server.

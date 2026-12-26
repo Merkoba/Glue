@@ -9,7 +9,11 @@
 #
 # Apply changes with `gluectl reload`: that covers the window manager and
 # the [desktop] section. The [panel] section needs a restart of glue-panel
-# (`pkill glue-panel`; the session restarts it).
+# (`pkill glue-panel`; the session restarts it). `gluectl check` says whether
+# your file has a mistake.
+#
+# For AI assistants: `gluectl ai` prints a guide to glue (what it is made of,
+# how settings are applied, every command and action). Run it first.
 
 [general]
 # Number of workspaces per monitor. Every monitor switches independently.
@@ -405,7 +409,8 @@ hemisphere = "north"
 # false gives the plain background color of the panel.
 wallpaper = true
 # Show what is playing, with previous / play / next buttons, and the volume
-# of the default output. Turn this off to keep titles off a locked screen.
+# of the default output. Turn this off to keep titles and covers off a
+# locked screen.
 media = true
 # Lock the screen before the computer sleeps (suspend, hibernate), so that it
 # wakes up asking for the password. glue-panel does this.

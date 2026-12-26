@@ -12,6 +12,8 @@ const HEADER: &str = "\
 # Window rules of glue: how the windows of an application open.
 # The window menu (right click on a title bar or a taskbar icon) writes this
 # file, and drops comments when it does. See docs/CONFIG.md for the keys.
+# After an edit by hand, `gluectl check` says whether there is a mistake in
+# it. An AI assistant that helps with this file should run `gluectl ai` first.
 ";
 
 /// The mode a rule opens windows in.

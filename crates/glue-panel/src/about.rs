@@ -34,6 +34,9 @@ const RESTART_WM: &str = "pkill -x gluewm";
 const PARTS: &str =
     "gluewm  ·  glue-panel  ·  glue-lock  ·  glue-settings  ·  glue-calendar  ·  gluectl";
 
+/// Under the parts: how an AI assistant gets to know glue.
+const AI_HINT: &str = "Working with an AI assistant? Have it run  gluectl ai  first";
+
 thread_local! {
     /// The window that is up, if any.
     static OPEN: glib::WeakRef<gtk::Window> = glib::WeakRef::new();
@@ -131,7 +134,14 @@ pub fn show(hub: &Rc<Hub>) {
     let parts = gtk::Label::new(Some(PARTS));
     parts.add_css_class("about-parts");
     parts.set_ellipsize(gtk::pango::EllipsizeMode::End);
-    body.append(&parts);
+    let ai_hint = gtk::Label::new(Some(AI_HINT));
+    ai_hint.add_css_class("about-parts");
+    ai_hint.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    ai_hint.set_tooltip_text(Some("Prints a guide to glue for an AI assistant"));
+    let notes = gtk::Box::new(gtk::Orientation::Vertical, 4);
+    notes.append(&parts);
+    notes.append(&ai_hint);
+    body.append(&notes);
     let settings = gtk::Button::with_label("Settings");
     let folder = gtk::Button::with_label("Config folder");
     let copy = gtk::Button::with_label("Copy details");

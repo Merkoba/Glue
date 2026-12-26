@@ -37,7 +37,8 @@ TOP LEVEL
 
 crates/glue-common  (shared by all binaries)
   src/lib.rs                 re-exports
-  src/action.rs              Action / SnapZone / Direction and the action string grammar (parse + tests)
+  src/action.rs              Action / SnapZone / Direction and the action string grammar (parse + tests),
+                             the action reference `gluectl ai` lists
   src/config.rs              Config types, load + merge of user config over embedded defaults
   src/config_edit.rs         changing config.toml in place (toml_edit): sections, values, the atomic write;
                              used by glue-settings store.rs and glue-panel desktop.rs
@@ -78,7 +79,10 @@ crates/gluewm
   src/ipc_server.rs          Unix socket server: clients, subscriptions, replies
 
 crates/gluectl
-  src/main.rs                commands: state, watch, layout, rules, monitors, default-config, [-w id] <action ...>
+  src/main.rs                commands: state, watch, layout, rules, monitors, default-config, check, ai, [-w id] <action ...>
+  src/ai.rs                  `gluectl ai`: the guide to glue for an AI assistant (prose, action list from
+                             glue-common action.rs, paths and config check of this machine)
+  src/check.rs               `gluectl check`: whether config.toml and rules.toml have a mistake
 
 crates/glue-services  (shared by the GTK programs that talk to the session: glue-panel, glue-lock)
   src/dbus.rs                zbus helpers, bookkeeping for services that only run while an applet is open
@@ -166,6 +170,7 @@ crates/glue-lock
   src/view.rs                lock surface of one monitor: hidden password entry, status line, popup guard
   src/ring.rs                the ring that answers typing: key arcs, check spinner, wrong-password flash and shake
   src/media.rs               media card: shown player with previous / play / next, volume slider and mute
+  src/art.rs                 album art of the track on the media card: reading it, what counts as art
   src/backdrop.rs            blurred, dimmed wallpaper of the workspace a monitor is on (asks gluewm once)
   src/sleep.rs               Sleep button: suspend from the lock screen, asked of logind (glue-services power.rs)
   src/style.rs               stylesheet generated from [panel] colors and font size
@@ -260,7 +265,7 @@ FLOWS
                       start activates the first over the session bus); reads [calendar] and [panel] colors
   lock                `spawn glue-lock` binding -> glue-lock -> river (ext-session-lock) -> view.rs per monitor;
                       password -> auth.rs -> pam.rs -> unlock; key press / pointer -> auth.rs -> pam.rs
-                      (service glue-lock-key) -> unlock; media.rs -> glue-services mpris.rs / audio.rs;
+                      (service glue-lock-key) -> unlock; media.rs -> glue-services mpris.rs / audio.rs, art.rs;
                       Sleep button -> sleep.rs -> glue-services power.rs -> logind (suspend)
   lock on sleep       logind PrepareForSleep -> glue-panel sleep.rs -> glue-lock, which says on its stdout when
                       the session is locked (process.rs LOCKED_NOTE) -> sleep.rs lets logind go on

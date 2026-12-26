@@ -8,7 +8,8 @@ A fast, opinionated floating desktop for Wayland.
 - **glue-panel** – a dark bottom panel: icon-only taskbar, system monitors,
   tray, keyboard layout, Wi-Fi, Bluetooth, battery, clock and volume. It also
   draws the wallpaper.
-- **gluectl** – command line control and scripting.
+- **gluectl** – command line control and scripting, and a guide to all of
+  it for an AI assistant (`gluectl ai`).
 - **glue-calendar** – a calendar window: months, what there is to know
   about a day (week, moon phase, zodiac signs, season) and a note for
   every day.
@@ -234,7 +235,8 @@ whether a monitor answers; some need DDC/CI turned on in their own menu.
   (`network_command`, `nethogs` by default) and **About**, which shows the version,
   the windows, workspace and uptime as they change, and what the machine
   is (system, kernel, processor, memory, disk, displays), with a button
-  that copies all of it for a bug report; below them is the
+  that copies all of it for a bug report, and a reminder of `gluectl ai`
+  (see [gluectl](#gluectl)); below them is the
   notification history, and at the bottom **Exit**: click it for Lock,
   Log out, Sleep, Reboot and Shut down (the last three need logind). Scroll over it to change the
   volume, middle click to mute, right click to show the desktop. When it is
@@ -306,7 +308,9 @@ checked an arc goes round, and a wrong one turns the ring red and shakes it.
   **volume** of the default output (drag the slider or turn the wheel over
   it; the speaker mutes). Music can be paused, skipped and turned down
   without unlocking. Any player that speaks MPRIS shows up there, the same
-  ones the taskbar has media buttons for.
+  ones the taskbar has media buttons for. The **album art** of the track is
+  next to its title when the player has one for it; a track without art
+  (or with a blank stand-in for it) shows its title alone.
 - Every monitor shows the lock screen, and the password can be typed on any.
 - `glue-lock --preview` shows it in an ordinary window and locks nothing: to
   look at it, and to see that it takes your password before you rely on it.
@@ -599,6 +603,7 @@ All settings and their defaults are documented in
 [docs/CONFIG.md](docs/CONFIG.md). `gluectl default-config` prints the
 complete default file. A mistake in the file never breaks the session: glue
 falls back to the defaults and shows a warning with the reason on the panel.
+`gluectl check` names the mistake too, and works without a session.
 
 Apply changes with `gluectl reload` (or Super + Shift + R); that includes
 the wallpaper and the [window rules](#window-rules) of `rules.toml`. Panel settings need a panel restart: `pkill glue-panel`.
@@ -617,11 +622,28 @@ gluectl watch                    # one JSON line per change, for scripts
 gluectl layout                   # where the monitors and the windows on screen are, as JSON
 gluectl rules                    # the window rules in use, as JSON
 gluectl monitors                 # the monitors, the modes they offer and how they are set, as JSON
+gluectl check                    # whether config.toml and rules.toml have a mistake (exit status 1 if so)
+gluectl ai                       # a guide to glue for an AI assistant
 ```
 
 The same socket (`$XDG_RUNTIME_DIR/glue-$WAYLAND_DISPLAY.sock`, one JSON
 object per line) is what the panel uses; see
 `crates/glue-common/src/ipc.rs` for the message format.
+
+### With an AI assistant
+
+When an AI assistant helps you with glue (changing a setting, writing a
+window rule, scripting with `gluectl`), start with:
+
+> Run `gluectl ai` first.
+
+It prints a guide written for the assistant, from the version that is
+installed: what glue is made of, how settings are changed and what applies
+them, every command and action, how to read `gluectl state`, what to be
+careful with (ending the session, acting on the focused window), and where
+the files of this machine are. `gluectl check` is what the assistant, or
+you, runs after an edit by hand: it names a mistake in `config.toml` or
+`rules.toml` and fails when there is one, without needing a session.
 
 ## Status and limits
 

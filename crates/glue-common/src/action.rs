@@ -123,6 +123,129 @@ pub enum Action {
     Exit,
 }
 
+/// One line of the action reference: what `gluectl ai` lists.
+pub struct ActionHelp {
+    /// How the action is written, arguments included: `snap <zone>`.
+    pub usage: &'static str,
+    /// An action of that form that parses; what the tests check the entry by.
+    pub example: &'static str,
+    /// What it does, in a few words.
+    pub about: &'static str,
+}
+
+/// Shorthand for the entries of [`ACTION_HELP`].
+const fn help(usage: &'static str, example: &'static str, about: &'static str) -> ActionHelp {
+    ActionHelp {
+        usage,
+        example,
+        about,
+    }
+}
+
+/// Every action [`Action::parse`] takes, in the order of the reference in
+/// docs/CONFIG.md. A new verb in `parse` gets an entry here.
+pub const ACTION_HELP: &[ActionHelp] = &[
+    help(
+        "snap <zone>",
+        "snap left",
+        "snap the window: top-left, top, top-right, left, right, bottom-left, bottom, bottom-right",
+    ),
+    help("maximize", "maximize", "toggle maximize"),
+    help("fullscreen", "fullscreen", "toggle fullscreen"),
+    help("minimize", "minimize", "hide the window"),
+    help("close", "close", "ask the window to close"),
+    help("center", "center", "un-snap and center the window"),
+    help(
+        "grow [N]",
+        "grow 10",
+        "center the window and make it N percent of the work area larger (5 without N)",
+    ),
+    help("shrink [N]", "shrink 10", "the same, smaller"),
+    help(
+        "toggle-above",
+        "toggle-above",
+        "keep the window above others, or stop",
+    ),
+    help(
+        "toggle-sticky",
+        "toggle-sticky",
+        "show the window on all workspaces, or stop",
+    ),
+    help(
+        "workspace <prev|next|N>",
+        "workspace 2",
+        "switch the workspace of the current monitor (N counts from 1)",
+    ),
+    help(
+        "move-to-workspace <prev|next|N>",
+        "move-to-workspace next",
+        "move the window to that workspace and follow it",
+    ),
+    help(
+        "move-to-output <prev|next>",
+        "move-to-output next",
+        "move the window to another monitor",
+    ),
+    help(
+        "focus-next",
+        "focus-next",
+        "focus the next window of the workspace, most recently used first",
+    ),
+    help("focus-prev", "focus-prev", "the same, backwards"),
+    help(
+        "activate",
+        "activate",
+        "show and focus a window, switching workspace if needed (with -w <id>)",
+    ),
+    help(
+        "activate-or-minimize",
+        "activate-or-minimize",
+        "what a taskbar click does: activate, or minimize when already focused",
+    ),
+    help(
+        "show-desktop",
+        "show-desktop",
+        "minimize the windows of the workspace, in two steps",
+    ),
+    help(
+        "window-menu",
+        "window-menu",
+        "show the panel's menu of the window",
+    ),
+    help(
+        "next-layout",
+        "next-layout",
+        "switch to the next keyboard layout",
+    ),
+    help(
+        "layout <N>",
+        "layout 1",
+        "switch to keyboard layout N (counts from 1)",
+    ),
+    help(
+        "spawn <command>",
+        "spawn alacritty",
+        "run a shell command, detached",
+    ),
+    help(
+        "launcher",
+        "launcher",
+        "show or hide the panel's application launcher",
+    ),
+    help(
+        "clipboard",
+        "clipboard",
+        "show or hide the panel's clipboard history",
+    ),
+    help("reload", "reload", "read config.toml and rules.toml again"),
+    help("exit", "exit", "end the session: every application closes"),
+    help(
+        "none",
+        "none",
+        "nothing; as a binding, takes a default binding away",
+    ),
+];
+
 impl Action {
     pub fn parse(s: &str) -> Result<Action, String> {
         let s = s.trim();
@@ -239,5 +362,24 @@ mod tests {
         assert!(Action::parse("close now").is_err());
         assert!(Action::parse("move-to-output 2").is_err());
         assert!(Action::parse("bogus").is_err());
+    }
+
+    /// The reference lists actions that exist, each written as its example is.
+    #[test]
+    fn help_entries_parse() {
+        for entry in ACTION_HELP {
+            assert!(
+                Action::parse(entry.example).is_ok(),
+                "example '{}' does not parse",
+                entry.example
+            );
+
+            assert_eq!(
+                entry.usage.split(' ').next(),
+                entry.example.split(' ').next(),
+                "usage and example of '{}' name different actions",
+                entry.usage
+            );
+        }
     }
 }

@@ -33,6 +33,7 @@ window.glue-lock {
   border: 1px solid @FG_10@;
   background-color: @BG_55@;
 }
+.lock-art { border-radius: 8px; }
 .lock-track-title { font-weight: 600; }
 .lock-track-artist { font-size: @FONT_SMALL@px; opacity: 0.65; }
 .lock-transport { margin-top: 12px; }

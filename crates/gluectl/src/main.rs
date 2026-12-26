@@ -1,5 +1,8 @@
 //! gluectl: talk to a running gluewm.
 
+mod ai;
+mod check;
+
 use glue_common::ipc::{self, Reply, Request};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
@@ -15,6 +18,8 @@ Usage:
   gluectl rules                  print the window rules in use as JSON
   gluectl monitors               print the monitors, their modes and settings as JSON
   gluectl default-config         print the built-in default configuration
+  gluectl check                  say whether config.toml and rules.toml have a mistake
+  gluectl ai                     print a guide to glue for an AI assistant
 
 Actions are the same as in config.toml key bindings, for example:
   gluectl snap left
@@ -46,6 +51,14 @@ fn run() -> Result<(), String> {
 
     if args[0] == "default-config" {
         return print(glue_common::config::DEFAULT_CONFIG).map(|_| ());
+    }
+
+    if args[0] == "check" && args.len() == 1 {
+        return print(&check::run()?).map(|_| ());
+    }
+
+    if args[0] == "ai" && args.len() == 1 {
+        return print(&ai::guide(USAGE)).map(|_| ());
     }
 
     let mut window = None;

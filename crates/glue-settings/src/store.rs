@@ -26,7 +26,9 @@ const PANEL_SECTIONS: [&str; 5] = ["panel", "launcher", "clipboard", "notificati
 const HEADER: &str = "\
 # Configuration of glue. Only what differs from the defaults has to be here;
 # `gluectl default-config` prints every option. Glue Settings writes this file
-# too, and leaves the comments in it alone.
+# too, and leaves the comments in it alone. After an edit by hand,
+# `gluectl check` says whether there is a mistake in it.
+# An AI assistant that helps with this file should run `gluectl ai` first.
 ";
 
 /// A value of the configuration, of the kinds the settings rows edit.

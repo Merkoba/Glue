@@ -43,6 +43,9 @@ pub struct Player {
     pub status: String,
     pub title: String,
     pub artist: String,
+    /// Where the player says the art of the track is (`mpris:artUrl`);
+    /// empty when it names none.
+    pub art_url: String,
     pub can_next: bool,
     pub can_previous: bool,
     pub can_control: bool,
@@ -97,12 +100,14 @@ fn apply_player_props(player: &mut Player, props: &Props) {
     if let Some(Value::Dict(meta)) = props.get("Metadata").map(|v| dbus::unwrap_variant(v)) {
         player.title.clear();
         player.artist.clear();
+        player.art_url.clear();
 
         for (key, value) in meta.iter() {
             let Value::Str(key) = key else { continue };
 
             match (key.as_str(), dbus::unwrap_variant(value)) {
                 ("xesam:title", Value::Str(s)) => player.title = s.to_string(),
+                ("mpris:artUrl", Value::Str(s)) => player.art_url = s.to_string(),
                 ("xesam:artist", Value::Array(a)) => {
                     let names: Vec<String> = a
                         .iter()

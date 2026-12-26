@@ -7,6 +7,7 @@
 //! the screen stays locked. So everything that can fail is done before the
 //! lock is asked for, and nothing after it may panic.
 
+mod art;
 mod auth;
 mod backdrop;
 mod media;

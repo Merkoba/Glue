@@ -11,5 +11,5 @@ pub mod process;
 pub mod rules;
 pub mod wallpaper;
 
-pub use action::{Action, Direction, SnapZone};
+pub use action::{Action, ActionHelp, Direction, SnapZone, ACTION_HELP};
 pub use config::Config;
