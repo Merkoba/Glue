@@ -2,6 +2,8 @@
 
 A fast, opinionated floating desktop for Wayland.
 
+![](img/screenshot.jpg)
+
 - **gluewm** – a window manager for the [river] compositor. Windows float.
   Nothing is tiled automatically, but any window can be snapped to a half or
   a quarter of the screen by dragging it to an edge or with the numpad.
